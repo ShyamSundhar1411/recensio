@@ -9,12 +9,14 @@ with the validity, version and segment of its whole record, `window_of` and
 its offsets; `record(id)` finds a window or a whole record by id.
 """
 
+from bisect import bisect_right
+from datetime import date
 from typing import Any, Iterable, Mapping
 
 from recensio.extract import QUERY, EntityExtractor, Extraction, RegexExtractor
 from recensio.filters import AsOf, Filter, matches, point_in_time
 from recensio.graph import Edge, KnowledgeGraph, rec_node
-from recensio.records import Record
+from recensio.records import Record, date_int
 from recensio.retrieval.bm25 import BM25, Tokenizer
 from recensio.retrieval.embed import Embedder
 from recensio.retrieval.index import BruteForceIndex
@@ -65,6 +67,7 @@ class Corpus:
         self._dense: dict[str, BruteForceIndex] = {}
         self._masks: dict[Any, list[bool]] = {}
         self._mask_hits = 0
+        self._bounds: list[int] | None = None
         self._mask_misses = 0
 
     def __len__(self) -> int:
@@ -137,8 +140,42 @@ class Corpus:
         return out
 
     def mask(self, ctx: Any) -> list[bool] | None:
-        """The validity mask for a channel context (its date, scope, overlays)."""
-        return self.valid_mask(ctx.filter())
+        """The validity mask for a channel context (its date, scope, overlays).
+
+        Validity only changes at the dates records start or end, so every
+        date between two such boundaries gets the same mask: it is cached
+        by boundary, not by date, and a search on any day between two
+        revisions reuses it (and BM25's snapshot statistics with it)."""
+        f = ctx.filter()
+        if f is None:
+            return None
+        key = (
+            "pit",
+            ctx.scope,
+            tuple(sorted(ctx.overlaid)),
+            ctx.basis_field,
+            self._bucket(ctx.as_of),
+        )
+        return self._cached_mask(key, f)
+
+    def _bucket(self, as_of: AsOf) -> Any:
+        if as_of is None:
+            return None
+        if self._bounds is None:
+            ends = set()
+            for r in self.records.values():
+                md = r.flat()
+                ends.add(md["rc_valid_from"])
+                ends.add(md["rc_valid_to"])
+            self._bounds = sorted(ends)
+        if isinstance(as_of, date):
+            return bisect_right(self._bounds, date_int(as_of))
+        return tuple(
+            sorted(
+                (basis, bisect_right(self._bounds, date_int(d)))
+                for basis, d in as_of.items()
+            )
+        )
 
     def mask_stats(self) -> tuple[int, int]:
         """(hits, misses) of the mask cache."""

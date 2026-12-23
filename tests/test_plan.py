@@ -150,3 +150,34 @@ async def test_the_plan_span_and_the_search_span_carry_the_plan():
         assert s["recensio.plan.fingerprint"] == plan.fingerprint
     finally:
         tracing.uninstrument()
+
+
+async def test_masks_are_shared_by_every_date_between_two_boundaries():
+    from recensio.filters import point_in_time
+    from recensio.retrieval import Context
+
+    led = await ledger()
+    corpus = await led.corpus()
+
+    def ctx(on, scope=None):
+        return Context(corpus=corpus, as_of=on, scope=scope)
+
+    a = corpus.mask(ctx(D(2025, 2, 1)))
+    b = corpus.mask(ctx(D(2025, 6, 30)))  # same interval: no revision between
+    assert a is b and corpus.mask_stats() == (1, 1)
+    c = corpus.mask(ctx(D(2025, 7, 1)))  # the revision's day
+    assert c is not a and corpus.mask_stats() == (1, 2)
+    for on in (
+        D(2024, 12, 31),
+        D(2025, 1, 1),
+        D(2025, 6, 30),
+        D(2025, 7, 1),
+        D(2030, 1, 1),
+    ):
+        for scope in (None, "team"):
+            want = corpus.valid_mask(point_in_time(on, scope))
+            assert corpus.mask(ctx(on, scope)) == want
+    per_basis = {"signed": D(2025, 2, 1), "*": D(2025, 8, 1)}
+    assert corpus.mask(Context(corpus=corpus, as_of=per_basis)) == corpus.valid_mask(
+        point_in_time(per_basis)
+    )

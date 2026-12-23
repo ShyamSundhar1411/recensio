@@ -93,7 +93,7 @@ class CostOptimizer(RuleOptimizer):
             inner = unwrap(e.channel)
             if type(inner).__name__ == "External" and getattr(inner, "can_push", False):
                 push = s < self.pushdown_below
-                if push != bool(getattr(inner, "prefilter", False)):
+                if push != bool(getattr(inner, "pushdown", False)):
                     e.channel = _with(inner, pushdown=push)
                 d.decide(
                     "pushdown",

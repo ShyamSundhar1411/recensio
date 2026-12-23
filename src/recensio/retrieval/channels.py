@@ -5,6 +5,7 @@ with `seeded = True` run after the others and see their fused hits in
 `ctx.seeds` (the graph channel expands from them).
 """
 
+import inspect
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Mapping, Protocol, Sequence
@@ -272,14 +273,45 @@ def to_hit(item: Any, rank: int) -> Hit:
 
 @dataclass
 class External:
-    """Wrap any existing retriever: `async search(query, k)`."""
+    """Wrap any existing retriever: `async search(query, k)`.
+
+    If its search also takes `where` (`async search(query, k, where=...)`),
+    `pushdown=True` passes the point-in-time filter (a `recensio.filters`
+    tree, or what `translate` turns it into, for a store with its own filter
+    language) so the store returns only records in force; the pipeline still
+    checks every hit. The cost optimizer turns pushdown on when few records
+    are in force."""
 
     retriever: Searchable
     name: str = "external"
     seeded: bool = False
+    pushdown: bool = False
+    translate: Any = None  # Callable[[Filter], Any]
+
+    @property
+    def can_push(self) -> bool:
+        search = getattr(self.retriever, "search", None)
+        if search is None:
+            return False
+        try:
+            params = inspect.signature(search).parameters
+        except (TypeError, ValueError):
+            return False
+        return "where" in params or any(
+            p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
+        )
+
+    @property
+    def prefilter(self) -> bool:
+        return self.pushdown and self.can_push
 
     async def retrieve(self, query: str, ctx: Context) -> list[Hit]:
-        items = await self.retriever.search(query, ctx.limit)
+        f = ctx.filter() if self.prefilter else None
+        if f is not None:
+            where = self.translate(f) if self.translate else f
+            items = await self.retriever.search(query, ctx.limit, where=where)
+        else:
+            items = await self.retriever.search(query, ctx.limit)
         hits = []
         for rank, item in enumerate(items):
             hit = to_hit(item, rank)

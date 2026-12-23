@@ -103,3 +103,57 @@ async def test_channel_spans_carry_the_estimates():
         assert span.attributes["recensio.latency_ms"] >= 0
     finally:
         tracing.uninstrument()
+
+
+class Store:
+    """A store holding the ledger's records; filters when given `where`."""
+
+    def __init__(self, corpus):
+        self.corpus = corpus
+        self.wheres = []
+
+    async def search(self, query, k, where=None):
+        from recensio.filters import matches
+
+        self.wheres.append(where)
+        rows = [r for r in self.corpus.records.values() if "refunds" in r.text]
+        if where is not None:
+            rows = [r for r in rows if matches(where, r.flat())]
+        return [
+            {"id": r.id, "text": r.text, "score": 1.0 / (i + 1)}
+            for i, r in enumerate(rows)
+        ][:k]
+
+
+async def test_an_external_store_gets_the_filter_when_few_records_are_in_force():
+    from recensio.retrieval import External, Pipeline
+
+    led = await ledger()
+    corpus = await led.corpus()
+    store = Store(corpus)
+    pipe = Pipeline([External(store, name="store")])
+    opt = CostOptimizer(pushdown_below=0.6)  # 6 of 12 in force: s = 0.5
+    plan = await pipe.explain(
+        "refunds", 4, corpus=corpus, as_of=D(2025, 3, 1), optimizer=opt
+    )
+    scan = by(plan, "store")
+    assert scan.filter == "pushdown" and scan.depth_factor == 1.0
+    assert any(
+        d.rule == "pushdown" and "filter in the store" in d.action
+        for d in plan.decisions
+    )
+    hits = await pipe.search(
+        "refunds", 4, corpus=corpus, as_of=D(2025, 3, 1), optimizer=opt
+    )
+    assert store.wheres[-1] is not None and len(hits) == 4
+    assert all(h.valid_from == D(2025, 1, 1) for h in hits)
+
+    unplanned = await pipe.search("refunds", 4, corpus=corpus, as_of=D(2025, 3, 1))
+    assert store.wheres[-1] is None  # default: no pushdown, post-filtered
+    assert all(h.valid_from == D(2025, 1, 1) for h in unplanned)
+
+    roomy = CostOptimizer()  # s = 0.5 is not below 0.5: post-filter, deeper
+    plan = await pipe.explain(
+        "refunds", 4, corpus=corpus, as_of=D(2025, 3, 1), optimizer=roomy
+    )
+    assert by(plan, "store").filter == "post" and by(plan, "store").depth_factor == 2.0

@@ -1,0 +1,38 @@
+{
+  "name": "recensio-docs",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "predev": "cp ../docs/assets/logo.svg public/logo.svg",
+    "dev": "next dev --port 3210",
+    "prebuild": "cp ../docs/assets/logo.svg public/logo.svg",
+    "build": "next build",
+    "postbuild": "bun scripts/redirects.mjs",
+    "gen:api": "cd .. && uv run --no-project --with griffe python website/scripts/gen_api.py",
+    "types:check": "next typegen && tsc --noEmit"
+  },
+  "dependencies": {
+    "fumadocs-core": "17.0.4",
+    "fumadocs-mdx": "16.1.6",
+    "fumadocs-ui": "17.0.4",
+    "mermaid": "^13.0.0",
+    "next": "16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "mdast-util-to-string": "^4.0.0",
+    "unist-util-visit": "^5.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/mdx": "^2.0.14",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "postcss": "^8.5.35",
+    "tailwindcss": "^4.3.5",
+    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "@types/mdast": "^4.0.4",
+    "vfile": "^6.0.3"
+  }
+}

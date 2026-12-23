@@ -4,7 +4,8 @@ version = "0.1.0"
 description = "Versioned, point-in-time knowledge for agents: revisions stored as differences, answers pinned to the version in force on their date, on top of any RAG."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "TBD" }
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = ["pydantic>=2.6"]
 keywords = ["rag", "retrieval", "versioning", "bitemporal", "knowledge-graph", "agents"]
 classifiers = [

@@ -335,4 +335,4 @@ package itself.
 
 ## License
 
-Not yet chosen. Until a licence file is added, all rights are reserved by the author.
+MIT. See [LICENSE](LICENSE).

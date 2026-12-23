@@ -10,6 +10,11 @@ All notable changes to Recensio are recorded here. The project follows
   its effective date, pins it would supersede, saved-query top-k changes) as
   an `ImpactReport` with `summary()`.
 
+- `recensio.attest`: evidence bundles (`attest`, `EvidenceBundle`,
+  `verify_bundle`) with canonical JSON, a sha256 digest, an optional
+  HMAC-SHA256 signature over a caller-provided key, and ledger-backed
+  verification.
+
 ## [0.1.0] - 2026-12-23
 
 First release.

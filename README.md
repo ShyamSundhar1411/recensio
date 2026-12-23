@@ -312,6 +312,38 @@ The `ImpactReport` holds:
 A draft is analysed as if it were published now; nothing is written.
 
 
+## Evidence bundles
+
+`attest` turns what an answer relied on into a portable, verifiable record:
+
+```python
+from recensio.attest import attest, verify_bundle, EvidenceBundle
+
+hits = await ledger.search("notice period", as_of=case_date)
+bundle = await attest(hits, ledger, subject="case-1042", query="notice period",
+                      as_of=case_date, key=signing_key)        # key is optional
+save(bundle.to_json())
+...
+result = await verify_bundle(EvidenceBundle.from_json(raw), ledger, key=signing_key)
+assert result.ok, result.problems
+```
+
+A bundle carries each segment's exact text and sha256, its document, version
+id and number, `valid_from`/`valid_to`, why it was found and its graph path,
+plus the `as_of`, `known_at` and scope used and the creation time. A
+`Resolution` can be attested too. `to_json()` is canonical (sorted keys, no
+whitespace) and `digest` is the sha256 of the content. With a key, an
+HMAC-SHA256 `signature` covers the digest; the key is the caller's and is
+never stored. `verify_bundle` re-checks the digest and signature and, given a
+ledger, that each segment's text still matches the store and that the
+document still resolves the same way (it reports a withdrawn version or a
+backdated correction).
+
+The bundle is tamper-evident; the stored history is not yet. A hash chain
+across versions, so a verified bundle also proves the history it came from
+was not rewritten, is a planned core change.
+
+
 ## Customising for your project
 
 - **Units of change**: pick a segmenter per document (`Lines`, `Paragraphs`,

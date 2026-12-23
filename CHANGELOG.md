@@ -5,6 +5,40 @@ All notable changes to Recensio are recorded here. The project follows
 
 ## [Unreleased]
 
+- Retrieval at a date ranks as an index of that date's snapshot would. The
+  point-in-time filter now applies to each channel's list before fusion,
+  and BM25 and the exact channel push it down: BM25 scores only records in
+  force, with the snapshot's document count, frequencies and mean length.
+  Superseded and not-yet-valid copies no longer take ranks from the version
+  in force, and a past ranking no longer depends on later text. The trace
+  still lists what was withheld (`Dropped.stage == "pushdown"`, from an
+  unfiltered lexical probe that runs only when tracing). This changes
+  rankings; `BM25(prefilter=False)` and `Exact(prefilter=False)` restore
+  their old candidate generation.
+- Equal RRF scores break on the weighted sum of min-max normalised channel
+  scores before the record id.
+- `Dedupe` (on by default; `Pipeline(dedupe=None)` turns it off) collapses
+  repeated passages after the filter: the same normalised text, or token-set
+  Jaccard >= 0.9. One hit stands for the group at its best rank (with no
+  `as_of`, the open, latest copy), keeps every channel that found a copy,
+  and lists the others in `Hit.duplicates`. Rounds record `collapsed`, and
+  a `recensio.dedupe` span reports it.
+- Long records are searched as windows: the corpus cuts records over 1000
+  characters (`segment.Windows`) into overlapping windows that end at
+  sentence ends, keeping the whole record's validity, version and segment,
+  plus `window_of` and `start` / `end` offsets (`rc_window_of`, `rc_start`,
+  `rc_end`). Ledger segments, versions and sinks are unchanged;
+  `Corpus.record(id)` still finds whole records. `windows=None` on
+  `Ledger`, `Corpus` and `HybridRetriever` turns it off.
+- `Hit.citation()`: document key and id, version number and id, the date
+  the text took effect, segment id and character span, the same from every
+  channel. External hits known to the corpus take the ledger's provenance.
+  The LangChain document, MCP hit, tracing documents and eval hit views
+  carry `start`, `end` and `window_of`.
+- `examples/quality/`: a small deterministic ledger and golden set for
+  duplicates, a long one-line document and grounding, run through
+  `python -m recensio.eval` or as a test.
+
 - `tracing.instrument(..., backends=("langfuse",))` (or
   `RECENSIO_TRACE_BACKENDS`) writes only the chosen backends' attributes, so
   Langfuse, which keeps every raw attribute as metadata, no longer gets each

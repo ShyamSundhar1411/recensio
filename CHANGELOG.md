@@ -5,6 +5,13 @@ All notable changes to Recensio are recorded here. The project follows
 
 ## [Unreleased]
 
+- `recensio.studio` (extra `[studio]`): a web console over any ledger
+  (overview, documents with version graph, as-of and known-at sliders and
+  diffs, timeline, entity graph, retrieval playground with per-channel scores
+  and dropped candidates, evaluation reports, impact), read-only by default;
+  `python -m recensio.studio --store URL` or `--demo`, and `mount_studio(app,
+  ledger, ...)` with `auth_dependency`, `scope_resolver` and `roles` hooks.
+  See `docs/studio.md`.
 - `recensio.query`: a query parser for dates (absolute, relative, ranges,
   "before the last change"), entities, intent, expansions with a weighted
   lexicon and light morphology, sub-queries; `ExpandingRetriever` wraps any

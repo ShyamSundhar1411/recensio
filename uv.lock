@@ -1260,6 +1260,12 @@ sqlalchemy = [
     { name = "aiosqlite" },
     { name = "sqlalchemy", extra = ["asyncio"] },
 ]
+studio = [
+    { name = "aiosqlite" },
+    { name = "fastapi" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
+    { name = "uvicorn" },
+]
 
 [package.dev-dependencies]
 dev = [
@@ -1277,13 +1283,17 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aiosqlite", marker = "extra == 'sqlalchemy'", specifier = ">=0.20" },
+    { name = "aiosqlite", marker = "extra == 'studio'", specifier = ">=0.20" },
     { name = "fastapi", marker = "extra == 'fastapi'", specifier = ">=0.110" },
+    { name = "fastapi", marker = "extra == 'studio'", specifier = ">=0.110" },
     { name = "langchain-core", marker = "extra == 'langchain'", specifier = ">=0.3" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.4.1" },
     { name = "pydantic", specifier = ">=2.6" },
     { name = "sqlalchemy", extras = ["asyncio"], marker = "extra == 'sqlalchemy'", specifier = ">=2.0" },
+    { name = "sqlalchemy", extras = ["asyncio"], marker = "extra == 'studio'", specifier = ">=2.0" },
+    { name = "uvicorn", marker = "extra == 'studio'", specifier = ">=0.30" },
 ]
-provides-extras = ["sqlalchemy", "fastapi", "langchain", "mcp"]
+provides-extras = ["sqlalchemy", "fastapi", "langchain", "mcp", "studio"]
 
 [package.metadata.requires-dev]
 dev = [

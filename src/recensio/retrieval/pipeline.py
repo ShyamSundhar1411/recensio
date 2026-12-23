@@ -67,7 +67,12 @@ DEFAULT_WEIGHTS = {
 
 @dataclass
 class RRF:
-    """score(h) = sum over channels c of weight[c] / (k + rank_c(h))."""
+    """score(h) = sum over channels c of weight[c] / (k + rank_c(h)).
+
+    Equal scores (mirrored ranks across channels) break on the weighted sum
+    of each channel's min-max normalised score, then on id: the hit with the
+    stronger evidence wins, not the one whose content hash sorts first.
+    """
 
     k: int = 60
     weights: Mapping[str, float] = field(default_factory=lambda: dict(DEFAULT_WEIGHTS))
@@ -76,10 +81,15 @@ class RRF:
     def __call__(self, results: Sequence[tuple[str, list[Hit]]]) -> list[Hit]:
         merged: dict[str, Hit] = {}
         scores: dict[str, float] = {}
+        evidence: dict[str, float] = {}
         for channel, hits in results:
             weight = self.weights.get(channel, 1.0)
+            raw = [h.channel_scores.get(channel, h.score) for h in hits]
+            lo, hi = (min(raw), max(raw)) if raw else (0.0, 0.0)
             for rank, hit in enumerate(hits):
                 scores[hit.id] = scores.get(hit.id, 0.0) + weight / (self.k + rank + 1)
+                norm = (raw[rank] - lo) / (hi - lo) if hi > lo else 1.0
+                evidence[hit.id] = evidence.get(hit.id, 0.0) + weight * norm
                 current = merged.get(hit.id)
                 if current is None:
                     merged[hit.id] = hit.model_copy(deep=True)
@@ -97,6 +107,7 @@ class RRF:
             key=lambda h: (
                 0 if self.pin_exact and "exact" in h.why else 1,
                 -h.score,
+                -round(evidence[h.id], 9),
                 h.id,
             )
         )

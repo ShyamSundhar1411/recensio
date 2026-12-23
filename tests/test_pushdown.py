@@ -120,3 +120,36 @@ async def test_a_superseded_candidate_does_not_take_a_fusion_rank():
         ("a-old", "superseded")
     ]
     assert trace.last.channels[0].hits[0].id == "a-old"  # what the channel said
+
+
+def scored(i, channel, score):
+    h = hit(i, channel)
+    h.score = score
+    h.channel_scores = {channel: score}
+    return h
+
+
+def test_rrf_ties_break_on_normalised_channel_scores_not_ids():
+    # mirrored ranks give equal RRF scores; "z-strong" has the stronger evidence
+    fused = RRF()(
+        [
+            (
+                "lexical",
+                [
+                    scored("z-strong", "lexical", 9.0),
+                    scored("a-weak", "lexical", 3.0),
+                    scored("m", "lexical", 1.0),
+                ],
+            ),
+            (
+                "dense",
+                [
+                    scored("a-weak", "dense", 0.30),
+                    scored("z-strong", "dense", 0.29),
+                    scored("m", "dense", 0.1),
+                ],
+            ),
+        ]
+    )
+    assert fused[0].score == fused[1].score
+    assert [h.id for h in fused][:2] == ["z-strong", "a-weak"]

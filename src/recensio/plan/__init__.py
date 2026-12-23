@@ -19,6 +19,12 @@ from recensio.plan.model import (
     Scan,
     explain_text,
 )
+from recensio.plan.optimizers import (  # noqa: E402
+    PRESETS,
+    Legacy,
+    Preset,
+    RuleOptimizer,
+)
 from recensio.plan.planner import (
     Depth,
     Draft,
@@ -29,7 +35,12 @@ from recensio.plan.planner import (
     make_plan,
 )
 
-OPTIMIZERS: dict[str, Any] = {"none": Identity}
+OPTIMIZERS: dict[str, Any] = {
+    "none": Identity,
+    "rule": RuleOptimizer,
+    "legacy": Legacy,
+    **{name: (lambda n=name: Preset(n)) for name in PRESETS if name != "legacy"},
+}
 
 
 def resolve(optimizer: Any) -> Any:
@@ -54,9 +65,13 @@ __all__ = [
     "Depth",
     "Draft",
     "Identity",
+    "Legacy",
     "Optimizer",
+    "PRESETS",
     "Plan",
     "PlanContext",
+    "Preset",
+    "RuleOptimizer",
     "Scan",
     "execute",
     "explain_text",

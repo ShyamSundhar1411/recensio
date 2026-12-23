@@ -925,6 +925,7 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
                 d = _hit_out(dr.hit, 300)
                 d.update(
                     reason=dr.reason,
+                    stage=dr.stage,
                     fused_rank=fused_rank.get(dr.hit.id),
                     channels=ranks.get(dr.hit.id, {}),
                 )

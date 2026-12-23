@@ -21,6 +21,7 @@ from recensio.retrieval.index import BruteForceIndex
 from recensio.segment import Windows
 
 DEFAULT_WINDOWS = Windows()
+MASKS_KEPT = 64  # point-in-time masks cached per corpus (one per date and scope)
 
 
 class Corpus:
@@ -62,6 +63,7 @@ class Corpus:
         self._bm25: BM25 | None = None
         self._graph: KnowledgeGraph | None = None
         self._dense: dict[str, BruteForceIndex] = {}
+        self._masks: dict[str, list[bool]] = {}
 
     def __len__(self) -> int:
         return len(self.records)
@@ -131,6 +133,20 @@ class Corpus:
                 if above not in out:
                     out.append(above)
         return out
+
+    def valid_mask(self, f: Filter | None) -> list[bool] | None:
+        """For each record in BM25 order, whether `f` keeps it (cached per
+        filter; None when there is no filter)."""
+        if f is None:
+            return None
+        key = repr(f)
+        mask = self._masks.get(key)
+        if mask is None:
+            mask = [matches(f, self.records[i].flat()) for i in self.bm25.ids]
+            if len(self._masks) >= MASKS_KEPT:
+                self._masks.pop(next(iter(self._masks)))
+            self._masks[key] = mask
+        return mask
 
     def filter(self, as_of: AsOf, scope: str | None) -> Filter:
         return point_in_time(

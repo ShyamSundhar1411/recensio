@@ -64,11 +64,13 @@ class Exact:
 
     Records that *define* a named entity rank first, then records that
     mention it, then the same for its ancestors in a hierarchy (a code's
-    heading, then its chapter). Ties break on BM25.
+    heading, then its chapter). Ties break on BM25. With `prefilter`, only
+    records in force at `as_of` for the scope are candidates.
     """
 
     name: str = "exact"
     seeded: bool = False
+    prefilter: bool = True
 
     async def retrieve(self, query: str, ctx: Context) -> list[Hit]:
         corpus = _require(ctx)
@@ -76,12 +78,21 @@ class Exact:
         if not ordered:
             return []
         graph = corpus.graph
-        lexical = dict(corpus.bm25.search(query, len(corpus)))
+        valid = corpus.valid_mask(ctx.filter()) if self.prefilter else None
+        lexical = dict(corpus.bm25.search(query, len(corpus), valid))
+        if valid is not None:
+            keep = {i for i, ok in zip(corpus.bm25.ids, valid) if ok}
         seen: set[str] = set()
         hits: list[Hit] = []
         for rank_group, entity in enumerate(ordered):
             for relation in ("defines", "mentions", "cites"):
-                ids = [i for i in graph.records_for(entity, relation) if i not in seen]
+                ids = [
+                    i
+                    for i in graph.records_for(entity, relation)
+                    if i not in seen
+                    and i in corpus.records
+                    and (valid is None or i in keep)
+                ]
                 ids.sort(key=lambda i: (-lexical.get(i, 0.0), i))
                 for i in ids:
                     seen.add(i)
@@ -92,14 +103,20 @@ class Exact:
 
 @dataclass
 class BM25:
+    """BM25 over the corpus. With `prefilter`, the point-in-time filter is
+    pushed down: only records in force are scored, with the statistics of
+    that snapshot (see `recensio.retrieval.bm25`)."""
+
     name: str = "lexical"
     seeded: bool = False
+    prefilter: bool = True
 
     async def retrieve(self, query: str, ctx: Context) -> list[Hit]:
         corpus = _require(ctx)
+        valid = corpus.valid_mask(ctx.filter()) if self.prefilter else None
         return [
             Hit.from_record(corpus.records[i], s, self.name)
-            for i, s in corpus.bm25.search(query, ctx.limit)
+            for i, s in corpus.bm25.search(query, ctx.limit, valid)
         ]
 
 

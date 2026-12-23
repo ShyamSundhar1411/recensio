@@ -11,8 +11,14 @@
 After the filter, repeated passages are collapsed into one hit (`Dedupe`;
 `dedupe=None` turns it off), keeping the copy in force.
 
-Each channel is asked for `k * oversample` candidates *before* the
-point-in-time filter. If filtering leaves fewer than `k` and a channel may
+The point-in-time filter applies to each channel's list *before* fusion,
+so a fused rank is a rank among candidates in force: a superseded or
+not-yet-valid copy never takes a position from the version that answers.
+BM25, exact and dense push the filter further down (scored over the
+snapshot in force), so a search at a date ranks as an index of that
+snapshot alone would.
+
+Each channel is asked for `k * oversample` candidates. If filtering leaves fewer than `k` and a channel may
 have more, the pipeline asks again with twice the depth (up to `max_rounds`),
 so neither the filter nor collapsing repeats starves the results.
 """
@@ -21,7 +27,7 @@ import asyncio
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Awaitable, Callable, Iterable, Mapping, Sequence
+from typing import Awaitable, Callable, Iterable, Mapping, Sequence, Sized
 
 from recensio import tracing
 from recensio.filters import AsOf, matches, point_in_time
@@ -189,14 +195,14 @@ class Pipeline:
                 )
             )
             if later:
-                ctx.seeds = [h for h in self.fuse(results) if self.filter.keep(h, ctx)]
+                ctx.seeds = self.fuse(self._valid(results, ctx))
                 results += list(
                     zip(
                         [c.name for c in later],
                         await asyncio.gather(*(c.retrieve(query, ctx) for c in later)),
                     )
                 )
-            kept = [h for h in self.fuse(results) if self.filter.keep(h, ctx)]
+            kept = self.fuse(self._valid(results, ctx))
             if self.dedupe is not None:
                 kept, _ = self.dedupe(kept, as_of is not None)
             saturated = any(len(hits) >= limit for _, hits in results)
@@ -207,6 +213,20 @@ class Pipeline:
             reranked = self.rerank(query, kept)
             kept = await reranked if asyncio.iscoroutine(reranked) else reranked
         return kept[:k]
+
+    def _valid(
+        self, results: Sequence[tuple[str, list[Hit]]], ctx: Context
+    ) -> list[tuple[str, list[Hit]]]:
+        """Each channel's list with the hits the filter refuses taken out."""
+        memo: dict[str, bool] = {}
+
+        def keep(h: Hit) -> bool:
+            ok = memo.get(h.id)
+            if ok is None:
+                ok = memo[h.id] = self.filter.keep(h, ctx)
+            return ok
+
+        return [(name, [h for h in hits if keep(h)]) for name, hits in results]
 
     async def _spanned(
         self,
@@ -299,28 +319,47 @@ class Pipeline:
             runs = list(await asyncio.gather(*(timed(c, ctx) for c in first)))
             results = [(r.name, r.hits) for r in runs]
             if later:
-                ctx.seeds = [h for h in self.fuse(results) if self.filter.keep(h, ctx)]
+                ctx.seeds = self.fuse(self._valid(results, ctx))
                 rnd.seeds = [h.id for h in ctx.seeds]
                 more = list(await asyncio.gather(*(timed(c, ctx) for c in later)))
                 runs += more
                 results += [(r.name, r.hits) for r in more]
             rnd.channels = runs
-            with tracing.span("recensio.fuse", "span", _fuse_attrs(self.fuse)) as s:
-                t0 = time.perf_counter()
-                fused = self.fuse(results)
-                trace.stages_ms["fuse"] = (time.perf_counter() - t0) * 1000
-                tracing.set_attrs(s, {"round": len(trace.rounds), "fused": len(fused)})
-            rnd.fused = fused
-            kept = []
             with tracing.span(
                 "recensio.filter", "span", {"round": len(trace.rounds)}
             ) as s:
-                for h in fused:
-                    if self.filter.keep(h, ctx):
-                        kept.append(h)
-                    else:
-                        rnd.dropped.append(Dropped(h, drop_reason(h, ctx)))
-                _filter_out(s, rnd, kept)
+                t0 = time.perf_counter()
+                valid = self._valid(results, ctx)
+                kept_ids = {h.id for _, hits in valid for h in hits}
+                seen: set[str] = set()
+                for _, hits in results:
+                    for h in hits:
+                        if h.id not in kept_ids and h.id not in seen:
+                            seen.add(h.id)
+                            rnd.dropped.append(Dropped(h, drop_reason(h, ctx)))
+                if (
+                    corpus is not None
+                    and ctx.filter() is not None
+                    and any(getattr(c, "prefilter", False) for c in self.channels)
+                ):
+                    for i, score in corpus.bm25.search(query, limit):
+                        if i in kept_ids or i in seen:
+                            continue
+                        h = Hit.from_record(corpus.records[i], score, "lexical")
+                        if not self.filter.keep(h, ctx):
+                            seen.add(i)
+                            rnd.dropped.append(
+                                Dropped(h, drop_reason(h, ctx), "pushdown")
+                            )
+                trace.stages_ms["filter"] = (time.perf_counter() - t0) * 1000
+                _filter_out(s, rnd, kept_ids)
+            with tracing.span("recensio.fuse", "span", _fuse_attrs(self.fuse)) as s:
+                t0 = time.perf_counter()
+                fused = self.fuse(valid)
+                trace.stages_ms["fuse"] = (time.perf_counter() - t0) * 1000
+                tracing.set_attrs(s, {"round": len(trace.rounds), "fused": len(fused)})
+            rnd.fused = fused
+            kept = list(fused)
             if self.dedupe is not None:
                 attrs = {"round": len(trace.rounds), **_dedupe_attrs(self.dedupe)}
                 with tracing.span("recensio.dedupe", "span", attrs) as s:
@@ -390,7 +429,7 @@ def _dedupe_out(span, rnd: Round, kept: list[Hit]) -> None:
     )
 
 
-def _filter_out(span, rnd: Round, kept: list[Hit]) -> None:
+def _filter_out(span, rnd: Round, kept: Sized) -> None:
     if span is None:
         return
     reasons: dict[str, int] = {}
@@ -407,7 +446,12 @@ def _filter_out(span, rnd: Round, kept: list[Hit]) -> None:
     tracing.set_io(
         span,
         "output",
-        {"dropped": [{"id": d.hit.id, "reason": d.reason} for d in rnd.dropped]},
+        {
+            "dropped": [
+                {"id": d.hit.id, "reason": d.reason, "stage": d.stage}
+                for d in rnd.dropped
+            ]
+        },
     )
 
 

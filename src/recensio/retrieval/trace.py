@@ -3,9 +3,9 @@
     trace = SearchTrace()
     hits = await pipe.search("refund window", k=5, corpus=corpus, as_of=d, trace=trace)
     last = trace.rounds[-1]
-    last.channels        # per channel: its ranked hits, before fusion and filtering
-    last.fused           # the fused list, before the point-in-time filter
-    last.dropped         # what the filter removed, each with a reason
+    last.channels        # per channel: its ranked hits, as the channel returned them
+    last.dropped         # what the point-in-time filter removed, each with a reason
+    last.fused           # the fused list of what is in force (filtered first)
     last.collapsed       # repeats folded into another hit (see `Dedupe`)
 
 Off by default: without `trace=` the pipeline runs exactly as before. The
@@ -40,8 +40,18 @@ class ChannelRun:
 
 @dataclass
 class Dropped:
+    """A candidate the point-in-time filter removed.
+
+    `stage` is "filter" when a channel returned it and the filter took it out
+    of that channel's list, or "pushdown" when a channel that filters while
+    it searches (BM25, exact, dense) never returned it: the trace then finds
+    it with an unfiltered lexical probe, so you can still see what was
+    withheld and why. The probe runs only when tracing; results are the same.
+    """
+
     hit: Hit
     reason: str
+    stage: str = "filter"
 
 
 @dataclass

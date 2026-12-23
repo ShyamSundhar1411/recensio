@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-labelledby="t d">
+  <title id="t">Recensio</title>
+  <desc id="d">A document's versions on a timeline. Two cases on different dates each resolve to the version in force on their own date.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1412"/>
+      <stop offset="1" stop-color="#0f1f1b"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#a3e635"/>
+      <stop offset="0.5" stop-color="#34d399"/>
+      <stop offset="1" stop-color="#2dd4bf"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#ffffff" stroke-opacity="0.035"/>
+    </pattern>
+  </defs>
+  <rect width="1280" height="420" rx="20" fill="url(#bg)"/>
+  <rect width="1280" height="420" rx="20" fill="url(#grid)"/>
+
+  <g font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+    <text x="72" y="150" font-size="76" font-weight="700" fill="#f0fdf4" letter-spacing="-2">Recensio</text>
+    <rect x="76" y="172" width="120" height="5" rx="2.5" fill="url(#accent)"/>
+    <text x="72" y="228" font-size="26" fill="#d1fae5" fill-opacity="0.92">Versioned, point-in-time knowledge for agents.</text>
+    <text x="72" y="266" font-size="20" fill="#a7f3d0" fill-opacity="0.65">Revisions stored as differences · answers pinned to the version in force</text>
+    <text x="72" y="294" font-size="20" fill="#a7f3d0" fill-opacity="0.65">on their date · on top of any RAG</text>
+    <text x="72" y="360" font-size="15" fill="#6ee7b7" fill-opacity="0.55" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">resolve(document, as_of=case_date, known_at=now)</text>
+  </g>
+
+  <!-- version timeline -->
+  <g transform="translate(760,0)" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">
+    <line x1="20" y1="210" x2="470" y2="210" stroke="#34d399" stroke-opacity="0.35" stroke-width="2"/>
+    <path d="M150 210 C 190 210, 200 140, 250 140 L 330 140" fill="none" stroke="#a3e635" stroke-opacity="0.55" stroke-width="2" stroke-dasharray="5 5"/>
+    <path d="M330 140 C 370 140, 375 210, 400 210" fill="none" stroke="#a3e635" stroke-opacity="0.55" stroke-width="2" stroke-dasharray="5 5"/>
+
+    <g>
+      <circle cx="60" cy="210" r="13" fill="#0b1412" stroke="#34d399" stroke-width="3"/>
+      <text x="60" y="250" font-size="14" fill="#d1fae5" text-anchor="middle">v1</text>
+      <text x="60" y="270" font-size="12" fill="#6ee7b7" fill-opacity="0.6" text-anchor="middle">Jan 2025</text>
+    </g>
+    <g>
+      <circle cx="230" cy="210" r="13" fill="#0b1412" stroke="#34d399" stroke-width="3"/>
+      <text x="230" y="250" font-size="14" fill="#d1fae5" text-anchor="middle">v2</text>
+      <text x="230" y="270" font-size="12" fill="#6ee7b7" fill-opacity="0.6" text-anchor="middle">Mar 2026</text>
+    </g>
+    <g>
+      <circle cx="290" cy="140" r="10" fill="#0b1412" stroke="#a3e635" stroke-width="2.5"/>
+      <text x="290" y="118" font-size="12" fill="#bef264" fill-opacity="0.8" text-anchor="middle">backdated fix</text>
+    </g>
+    <g>
+      <circle cx="400" cy="210" r="13" fill="#34d399" stroke="#34d399" stroke-width="3"/>
+      <text x="400" y="250" font-size="14" fill="#d1fae5" text-anchor="middle">v3</text>
+      <text x="400" y="270" font-size="12" fill="#6ee7b7" fill-opacity="0.6" text-anchor="middle">Sep 2026</text>
+    </g>
+
+    <!-- cases -->
+    <g>
+      <line x1="150" y1="320" x2="150" y2="226" stroke="#2dd4bf" stroke-width="1.5" stroke-dasharray="3 4"/>
+      <path d="M150 226 L 78 214" stroke="#2dd4bf" stroke-width="1.5" fill="none"/>
+      <rect x="96" y="320" width="108" height="34" rx="8" fill="#134e4a" stroke="#2dd4bf" stroke-opacity="0.6"/>
+      <text x="150" y="342" font-size="13" fill="#ccfbf1" text-anchor="middle">case · 2025</text>
+    </g>
+    <g>
+      <line x1="340" y1="320" x2="340" y2="226" stroke="#2dd4bf" stroke-width="1.5" stroke-dasharray="3 4"/>
+      <path d="M340 226 L 248 214" stroke="#2dd4bf" stroke-width="1.5" fill="none"/>
+      <rect x="286" y="320" width="108" height="34" rx="8" fill="#134e4a" stroke="#2dd4bf" stroke-opacity="0.6"/>
+      <text x="340" y="342" font-size="13" fill="#ccfbf1" text-anchor="middle">case · 2026</text>
+    </g>
+    <text x="20" y="80" font-size="13" fill="#6ee7b7" fill-opacity="0.55">each case reads the version in force on its own date</text>
+  </g>
+</svg>

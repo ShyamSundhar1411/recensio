@@ -45,6 +45,8 @@ nav:
       - Retrieval: retrieval.md
       - Storage growth: storage.md
       - For agents: agents.md
+      - Evaluating retrieval: evaluation.md
+      - Query understanding: query.md
       - Development: development.md
   - API reference:
       - Ledger: reference/ledger.md

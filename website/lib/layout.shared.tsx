@@ -6,10 +6,10 @@ export function baseOptions(): BaseLayoutProps {
   return {
     nav: {
       title: (
-        // the mark is the R of the name, as in the banner
-        <span className="inline-flex items-center text-[17px] font-semibold tracking-tight" aria-label={appName}>
-          <Logo className="-mr-[0.08em] size-[1.3em]" />
-          <span aria-hidden>ecensio</span>
+        // the hourglass mark beside the full name, sized to the capitals
+        <span className="inline-flex items-center gap-[0.42em] text-[17px] font-semibold tracking-tight" aria-label={appName}>
+          <Logo className="size-[0.86em] translate-y-[-0.03em]" />
+          <span aria-hidden>Recensio</span>
         </span>
       ),
     },

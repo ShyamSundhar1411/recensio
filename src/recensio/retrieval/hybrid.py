@@ -12,6 +12,7 @@ from recensio.extract import EntityExtractor
 from recensio.filters import AsOf
 from recensio.records import Record
 from recensio.retrieval.corpus import Corpus
+from recensio.retrieval.dedupe import Dedupe
 from recensio.retrieval.embed import Embedder
 from recensio.retrieval.hit import Hit
 from recensio.retrieval.pipeline import RRF, Pipeline, hybrid_graph, linear
@@ -28,10 +29,13 @@ class HybridRetriever:
         rrf_k: int = 60,
         oversample: int = 4,
         basis_field: str = "basis",
+        dedupe: Dedupe | None = Dedupe(),
     ) -> None:
         fuse = RRF(k=rrf_k, weights=dict(weights) if weights else RRF().weights)
         preset = hybrid_graph if graph else linear
-        self.pipeline: Pipeline = preset(embedder, fuse=fuse, oversample=oversample)
+        self.pipeline: Pipeline = preset(
+            embedder, fuse=fuse, oversample=oversample, dedupe=dedupe
+        )
         self.extractor = extractor
         self.basis_field = basis_field
         self.corpus: Corpus | None = None

@@ -20,6 +20,10 @@ class Hit(BaseModel):
         default_factory=list, description="Graph paths as (from, relation, to) triples"
     )
     channel_scores: dict[str, float] = Field(default_factory=dict)
+    duplicates: list[str] = Field(
+        default_factory=list,
+        description="Ids of hits with the same (or nearly the same) text folded into this one",
+    )
     document_id: str = ""
     document_key: str = ""
     segment_id: str = ""

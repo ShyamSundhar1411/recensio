@@ -4,13 +4,17 @@
         channels=[Exact(), BM25(), Dense(embedder), Graph(hops=2)],
         fuse=RRF(k=60, weights={"exact": 2.0, "graph": 0.7}),
         filter=PointInTime(),
+        dedupe=Dedupe(near=0.9),
     )
     hits = await pipe.search("approval limit", k=5, corpus=corpus, as_of=date(...))
+
+After the filter, repeated passages are collapsed into one hit (`Dedupe`;
+`dedupe=None` turns it off), keeping the copy in force.
 
 Each channel is asked for `k * oversample` candidates *before* the
 point-in-time filter. If filtering leaves fewer than `k` and a channel may
 have more, the pipeline asks again with twice the depth (up to `max_rounds`),
-so a filter never starves the results.
+so neither the filter nor collapsing repeats starves the results.
 """
 
 import asyncio
@@ -33,6 +37,7 @@ from recensio.retrieval.channels import (
     Searchable,
 )
 from recensio.retrieval.corpus import Corpus
+from recensio.retrieval.dedupe import Dedupe
 from recensio.retrieval.embed import CachedEmbedder, Embedder, HashingEmbedder
 from recensio.retrieval.hit import Hit
 from recensio.retrieval.index import VectorIndex
@@ -125,11 +130,13 @@ class Pipeline:
         rerank: Rerank | None = None,
         oversample: int = 4,
         max_rounds: int = 4,
+        dedupe: Dedupe | None = Dedupe(),
     ) -> None:
         self.channels = list(channels)
         self.fuse = fuse or RRF()
         self.filter = filter or PointInTime()
         self.rerank = rerank
+        self.dedupe = dedupe
         self.oversample = oversample
         self.max_rounds = max_rounds
 
@@ -190,6 +197,8 @@ class Pipeline:
                     )
                 )
             kept = [h for h in self.fuse(results) if self.filter.keep(h, ctx)]
+            if self.dedupe is not None:
+                kept, _ = self.dedupe(kept, as_of is not None)
             saturated = any(len(hits) >= limit for _, hits in results)
             if len(kept) >= k or not saturated:
                 break
@@ -234,6 +243,7 @@ class Pipeline:
                     "rounds": len(trace.rounds),
                     "hits": len(hits),
                     "dropped": len(last.dropped) if last else 0,
+                    "collapsed": len(last.collapsed) if last else 0,
                     "reranked": trace.reranked,
                     "latency_ms": round(trace.stages_ms.get("total", 0.0), 3),
                 },
@@ -311,6 +321,13 @@ class Pipeline:
                     else:
                         rnd.dropped.append(Dropped(h, drop_reason(h, ctx)))
                 _filter_out(s, rnd, kept)
+            if self.dedupe is not None:
+                attrs = {"round": len(trace.rounds), **_dedupe_attrs(self.dedupe)}
+                with tracing.span("recensio.dedupe", "span", attrs) as s:
+                    t0 = time.perf_counter()
+                    kept, rnd.collapsed = self.dedupe(kept, as_of is not None)
+                    trace.stages_ms["dedupe"] = (time.perf_counter() - t0) * 1000
+                    _dedupe_out(s, rnd, kept)
             rnd.kept = [h.id for h in kept]
             saturated = any(len(hits) >= limit for _, hits in results)
             rnd.saturated = saturated
@@ -343,6 +360,34 @@ def _fuse_attrs(fuse) -> dict:
     if not isinstance(fuse, RRF):
         return {"fusion": type(fuse).__name__}
     return {"fusion": "rrf", "rrf_k": fuse.k, "weights": dict(fuse.weights)}
+
+
+def _dedupe_attrs(dedupe: Dedupe) -> dict:
+    return {"near": dedupe.near if dedupe.near is not None else "off"}
+
+
+def _dedupe_out(span, rnd: Round, kept: list[Hit]) -> None:
+    if span is None:
+        return
+    tracing.set_attrs(
+        span,
+        {
+            "kept": len(kept),
+            "collapsed": len(rnd.collapsed),
+            "collapsed.exact": sum(c.reason == "exact" for c in rnd.collapsed),
+            "collapsed.near": sum(c.reason == "near" for c in rnd.collapsed),
+        },
+    )
+    tracing.set_io(
+        span,
+        "output",
+        {
+            "collapsed": [
+                {"id": c.hit.id, "into": c.into, "reason": c.reason}
+                for c in rnd.collapsed
+            ]
+        },
+    )
 
 
 def _filter_out(span, rnd: Round, kept: list[Hit]) -> None:
@@ -408,6 +453,7 @@ def filter_hits(hits: Iterable[Hit], f) -> list[Hit]:
 
 __all__ = [
     "DEFAULT_WEIGHTS",
+    "Dedupe",
     "Pipeline",
     "PointInTime",
     "RRF",

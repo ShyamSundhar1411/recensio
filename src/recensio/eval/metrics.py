@@ -25,7 +25,6 @@ matching lines cannot inflate nDCG past 1.
 """
 
 import math
-import re
 from datetime import date
 from typing import Iterable, Mapping, Sequence
 
@@ -33,6 +32,7 @@ from pydantic import BaseModel, Field
 
 from recensio.eval.golden import GoldenQuery, Target
 from recensio.filters import as_of_for
+from recensio.retrieval.dedupe import jaccard, normalise, token_set
 from recensio.retrieval.hit import Hit
 
 VIOLATIONS = ("not_yet_valid", "superseded", "wrong_scope", "must_not")
@@ -103,21 +103,18 @@ def violation(hit: Hit, query: GoldenQuery, basis_field: str = "basis") -> str |
     return None
 
 
-_WORDS = re.compile(r"\w+")
-
-
 def duplicate_flags(texts: Sequence[str], near: float = 0.9) -> list[bool]:
     """True for each text that repeats an earlier one (exactly, or with a
-    token-set Jaccard similarity of at least `near`)."""
+    token-set Jaccard similarity of at least `near`): the rule `Dedupe`
+    applies in the pipeline."""
     seen_exact: set[str] = set()
     seen_sets: list[frozenset[str]] = []
     out = []
     for text in texts:
-        norm = " ".join(text.casefold().split())
-        tokens = frozenset(_WORDS.findall(norm))
+        norm = normalise(text)
+        tokens = token_set(norm)
         dup = norm in seen_exact or any(
-            tokens and other and len(tokens & other) / len(tokens | other) >= near
-            for other in seen_sets
+            jaccard(tokens, other) >= near for other in seen_sets
         )
         out.append(dup)
         seen_exact.add(norm)

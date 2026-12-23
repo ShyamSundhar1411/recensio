@@ -14,6 +14,7 @@ from recensio.retrieval.channels import (
     to_hit,
 )
 from recensio.retrieval.corpus import Corpus
+from recensio.retrieval.dedupe import Collapsed, Dedupe
 from recensio.retrieval.embed import CachedEmbedder, Embedder, HashingEmbedder, cosine
 from recensio.retrieval.hit import Hit
 from recensio.retrieval.hybrid import HybridRetriever
@@ -35,9 +36,11 @@ __all__ = [
     "BruteForceIndex",
     "CachedEmbedder",
     "Channel",
+    "Collapsed",
     "Context",
     "Corpus",
     "DEFAULT_WEIGHTS",
+    "Dedupe",
     "Dense",
     "Embedder",
     "Exact",

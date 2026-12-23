@@ -78,6 +78,7 @@ from recensio.retrieval import (
     Channel,
     Context,
     Corpus,
+    Dedupe,
     Dense,
     Embedder,
     Exact,

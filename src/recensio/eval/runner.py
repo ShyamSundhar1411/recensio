@@ -167,6 +167,7 @@ def describe(target: Any) -> dict[str, Any]:
         "oversample": pipe.oversample,
         "max_rounds": pipe.max_rounds,
         "rerank": pipe.rerank is not None,
+        "dedupe": pipe.dedupe.near if pipe.dedupe is not None else None,
     }
 
 

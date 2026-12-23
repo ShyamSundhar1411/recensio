@@ -6,6 +6,7 @@
     last.channels        # per channel: its ranked hits, before fusion and filtering
     last.fused           # the fused list, before the point-in-time filter
     last.dropped         # what the filter removed, each with a reason
+    last.collapsed       # repeats folded into another hit (see `Dedupe`)
 
 Off by default: without `trace=` the pipeline runs exactly as before. The
 trace only observes; it never changes which hits come back or their order.
@@ -16,6 +17,7 @@ from dataclasses import dataclass, field
 from recensio.filters import as_of_for
 from recensio.records import GLOBAL_TAG, Record
 from recensio.retrieval.channels import Context
+from recensio.retrieval.dedupe import Collapsed
 from recensio.retrieval.hit import Hit
 
 # Why the point-in-time filter dropped a candidate.
@@ -52,6 +54,7 @@ class Round:
     fused: list[Hit] = field(default_factory=list)
     kept: list[str] = field(default_factory=list)
     dropped: list[Dropped] = field(default_factory=list)
+    collapsed: list[Collapsed] = field(default_factory=list)
     saturated: bool = False
 
 
@@ -95,6 +98,7 @@ def drop_reason(hit: Hit, ctx: Context) -> str:
 __all__ = [
     "DROP_REASONS",
     "ChannelRun",
+    "Collapsed",
     "Dropped",
     "Round",
     "SearchTrace",

@@ -152,7 +152,8 @@ async def test_trace_and_spans_agree(spans):
             for s in by_name(exporter, "recensio.filter")
             if s.attributes["recensio.round"] == rnd_index
         ][0]
-        assert flt.attributes["recensio.kept"] == len(rnd.kept)
+        # kept by the filter: what the round kept, plus the repeats collapsed
+        assert flt.attributes["recensio.kept"] == len(rnd.kept) + len(rnd.collapsed)
         assert flt.attributes["recensio.dropped"] == len(rnd.dropped)
         dropped = json.loads(flt.attributes["output.value"])["dropped"]
         assert [(d["id"], d["reason"]) for d in dropped] == [
@@ -361,3 +362,40 @@ def test_backends_validation(spans, monkeypatch):
     monkeypatch.setenv("RECENSIO_TRACE_BACKENDS", "langfuse, generic")
     tracing.instrument(provider)
     assert tracing._state.backends == {"langfuse", "generic"}
+
+
+async def test_dedupe_span_lists_what_was_collapsed(spans):
+    exporter, _ = spans
+    ledger = Ledger(MemoryStore(), segmenter=Lines())
+    await ledger.create_document(
+        "a",
+        "A",
+        "contact support\nrefund window is 14 days",
+        effective_from=D(2025, 1, 1),
+    )
+    await ledger.create_document(
+        "b", "B", "contact support\nshipping takes a week", effective_from=D(2025, 1, 1)
+    )
+    exporter.clear()
+    trace = SearchTrace()
+    corpus = await ledger.corpus()
+    hits = await hybrid_graph().search(
+        "contact support", 3, corpus=corpus, as_of=D(2025, 6, 1), trace=trace
+    )
+    rnd = trace.last
+    assert len(rnd.collapsed) == 1
+    span = [
+        s
+        for s in by_name(exporter, "recensio.dedupe")
+        if s.attributes["recensio.round"] == len(trace.rounds)
+    ][0]
+    assert span.attributes["recensio.collapsed"] == 1
+    assert span.attributes["recensio.collapsed.exact"] == 1
+    assert span.attributes["recensio.kept"] == len(rnd.kept)
+    listed = json.loads(span.attributes["output.value"])["collapsed"]
+    assert listed == [
+        {"id": c.hit.id, "into": c.into, "reason": c.reason} for c in rnd.collapsed
+    ]
+    assert hits[0].duplicates == [rnd.collapsed[0].hit.id]
+    search = one(exporter, "recensio.search")
+    assert search.attributes["recensio.collapsed"] == 1

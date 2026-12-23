@@ -5,20 +5,24 @@ import { useMemo } from "react";
 import { api, type TimelineItem } from "@/lib/api";
 import { addDays, dayNumber, todayISO } from "@/lib/format";
 import { useStudio } from "@/lib/state";
+import { statuses, useTime } from "@/lib/time";
+import { fmtDay } from "@/components/rail";
 import { href, useParams } from "@/lib/url";
-import { Badge, Empty, ErrorNote, Field, Input, Panel, Select, Spinner, cx } from "@/components/ui";
+import { Badge, Empty, ErrorNote, Field, Input, Mark, PageHead, Panel, Select, Spinner, cx } from "@/components/ui";
 
-function tone(i: TimelineItem) {
-  if (i.status === "withdrawn") return "bg-del";
+function tone(i: TimelineItem, st?: string) {
+  if (st === "in force") return "bg-grad";
+  if (i.status === "withdrawn" || st === "withdrawn") return "bg-del";
   if (i.status === "draft") return "bg-draft";
-  if (i.future) return "bg-warn";
+  if (st === "scheduled") return "bg-panel !text-warn border border-dashed border-warn";
   if (i.scope) return "bg-pin";
-  return "bg-accent";
+  return "bg-faint";
 }
 
 export default function TimelinePage() {
   const { scope } = useStudio();
   const { get, set } = useParams();
+  const time = useTime();
   const q = useQuery({ queryKey: ["timeline", scope], queryFn: () => api.get<{ today: string; items: TimelineItem[] }>("/timeline", { scope }) });
   const kind = get("kind");
   const focus = get("focus");
@@ -28,6 +32,7 @@ export default function TimelinePage() {
   const today = todayISO();
   const from = get("from") || (allDates.length ? addDays(allDates.reduce((a, b) => (a < b ? a : b)), -20) : today);
   const to = get("to") || (allDates.length ? addDays([...allDates, today].reduce((a, b) => (a > b ? a : b)), 40) : today);
+  const { status } = useMemo(() => statuses(q.data?.items ?? [], time.asOf, time.knownAtISO, scope), [q.data, time.asOf, time.knownAtISO, scope]);
   const lo = dayNumber(from);
   const hi = Math.max(lo + 1, dayNumber(to));
   const x = (d: string) => `${((dayNumber(d) - lo) / (hi - lo)) * 100}%`;
@@ -60,8 +65,12 @@ export default function TimelinePage() {
 
   if (q.isLoading) return <Spinner />;
   const diffHref = (i: TimelineItem) => href("/documents/", { id: i.document_key, v: i.version_id, tab: i.parent_id ? "diff" : "text", from: i.parent_id, to: i.version_id, as_of: i.effective_from });
+  const live = items.filter((i) => status(i) === "in force").length;
   return (
-    <div className="space-y-3 p-4">
+    <div className="mx-auto max-w-[1320px] space-y-4 px-6 pb-10 pt-6">
+      <PageHead n="01" label={`Effective dates · the line is ${fmtDay(time.asOf)}`} title={<>{live} versions <em className="text-grad">in force</em> across {lanes.length} documents</>}>
+        Each mark is a version coming into force. Filled marks are in force on the rail&apos;s date; hatched orange ones are scheduled after it; faded ones were not yet learned{time.knownAt ? " as known then" : ""}.
+      </PageHead>
       <ErrorNote error={q.error} />
       <div className="flex flex-wrap items-end gap-2">
         <Field label="From"><Input type="date" value={from} onChange={(e) => set({ from: e.target.value })} className="w-[132px] font-mono" /></Field>
@@ -76,7 +85,7 @@ export default function TimelinePage() {
           <input type="checkbox" checked={changedOnly} onChange={(e) => set({ changed: e.target.checked ? null : "0" })} /> only documents with revisions
         </label>
         <div className="ml-auto flex gap-1 text-[11px]">
-          <Badge tone="accent">published</Badge><Badge tone="warn">future-dated</Badge><Badge tone="draft">draft</Badge><Badge tone="del">withdrawn</Badge><Badge tone="pin">scope overlay</Badge>
+          <Badge tone="accent">in force</Badge><Badge>superseded</Badge><Badge tone="warn">scheduled</Badge><Badge tone="draft">draft</Badge><Badge tone="del">withdrawn</Badge><Badge tone="pin">scope overlay</Badge>
         </div>
       </div>
       <Panel title={`Effective dates · ${lanes.length} documents`} bodyClass="p-0">
@@ -89,7 +98,8 @@ export default function TimelinePage() {
             ))}
           </div>
           <div className="pointer-events-none absolute top-0 bottom-0 ml-[220px] w-[calc(100%-220px)]">
-            <span className="absolute top-0 bottom-0 w-px bg-accent/50" style={{ left: x(today) }} />
+            <span className="absolute top-0 bottom-0 w-px border-l border-dashed border-brand/50" style={{ left: x(today) }} title="today" />
+            <span className="absolute top-0 bottom-0 w-[1.5px] bg-fg transition-[left] duration-300" style={{ left: x(time.asOf) }} title={`as of ${time.asOf}`} />
           </div>
           {lanes.length === 0 && <Empty>No documents in range.</Empty>}
           {lanes.map(([key, vs]) => (
@@ -107,9 +117,10 @@ export default function TimelinePage() {
                     href={diffHref(i)}
                     title={`v${i.number} · in force from ${i.effective_from}${i.future ? " (future)" : ""}\n${i.status}${i.scope ? " · scope overlay" : ""}\n+${i.added} −${i.removed}${i.note ? `\n${i.note}` : ""}`}
                     className={cx(
-                      "absolute top-1/2 grid h-4 min-w-4 -translate-x-1/2 -translate-y-1/2 place-items-center rounded px-0.5 font-mono text-[9px] font-semibold text-white ring-2 ring-panel hover:z-10 hover:scale-125",
-                      tone(i),
+                      "absolute top-1/2 grid h-4 min-w-4 -translate-x-1/2 -translate-y-1/2 place-items-center rounded px-0.5 font-mono text-[9px] font-semibold text-white ring-2 ring-panel transition-[transform,opacity] hover:z-10 hover:scale-125",
+                      tone(i, status(i)),
                       i.status === "draft" && "opacity-80",
+                      status(i) === "not learned yet" && "opacity-25",
                     )}
                     style={{ left: x(i.effective_from) }}
                   >
@@ -121,16 +132,17 @@ export default function TimelinePage() {
           ))}
         </div>
       </Panel>
-      <Panel title="What changed when" bodyClass="p-0">
+      <Mark n="02" label="What changed when" />
+      <Panel title="By month of effect" bodyClass="p-0">
         {byMonth.length === 0 && <Empty>No changes in range.</Empty>}
         {byMonth.map(([m, vs]) => (
           <div key={m} className="border-b border-line last:border-0">
-            <div className="bg-sunken px-3 py-1 font-mono text-[11px] font-semibold text-muted">{m}{m > today.slice(0, 7) && <Badge tone="warn" className="ml-2">future</Badge>}</div>
+            <div className="bg-sunken px-4 py-1 font-mono text-[11px] font-semibold text-muted">{m}{m > today.slice(0, 7) && <Badge tone="warn" className="ml-2">future</Badge>}</div>
             <ul>
               {vs.map((i) => (
                 <li key={i.version_id} className="flex items-center gap-2 px-3 py-1 text-[12px] hover:bg-sunken">
                   <span className="w-[84px] font-mono text-[11px] text-muted">{i.effective_from}</span>
-                  <span className={cx("size-2 rounded-full", tone(i))} />
+                  <span className={cx("size-2 rounded-full", tone(i, status(i)))} />
                   <Link href={diffHref(i)} className="font-mono text-accent hover:underline">{i.document_key} v{i.number}</Link>
                   <span className="font-mono text-[11px]"><span className="text-add">+{i.added}</span> <span className="text-del">−{i.removed}</span></span>
                   {i.status !== "published" && <Badge tone={i.status === "draft" ? "draft" : "del"}>{i.status}</Badge>}

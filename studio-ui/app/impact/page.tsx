@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { api, type DocDetail, type DocItem } from "@/lib/api";
 import { useStudio } from "@/lib/state";
 import { href, useParams } from "@/lib/url";
-import { Badge, Button, Empty, ErrorNote, Field, Panel, Select, Spinner, cx } from "@/components/ui";
+import { Badge, Button, Empty, ErrorNote, Field, PageHead, Panel, Select, Spinner, cx } from "@/components/ui";
 
 type Seg = { segment_id: string; text: string };
 type Ent = { entity: string; defining: boolean; added: string[]; removed: string[] };
@@ -55,8 +55,11 @@ export default function ImpactPage() {
   const r = rep.data;
 
   return (
-    <div className="space-y-3 p-4">
-      <div className="flex flex-wrap items-end gap-2 rounded-lg border border-line bg-panel p-3">
+    <div className="mx-auto max-w-[1320px] space-y-4 px-6 pb-10 pt-6">
+      <PageHead n="01" label="Before it ships" title={<>What a draft would <em className="text-grad">change</em></>}>
+        Segments, entities whose definitions change, graph neighbours on its date, pinned versions it would supersede, and how saved queries move. Nothing is written.
+      </PageHead>
+      <div className="rise flex flex-wrap items-end gap-2 rounded-xl border border-line bg-panel p-4 shadow-[var(--shadow)]">
         <Field label="Document">
           <Select value={document} onChange={(e) => set({ document: e.target.value, version: null })} className="w-[260px]">
             <option value="">choose…</option>
@@ -109,8 +112,8 @@ export default function ImpactPage() {
           <div className="grid gap-3 xl:grid-cols-2">
             <Panel title={`Changed segments: +${r.added.length} −${r.removed.length} ↕${r.moved.length}`} bodyClass="p-0">
               <ul className="max-h-[320px] overflow-auto scroll-thin font-mono text-[12px]">
-                {r.removed.map((s) => <li key={`r${s.segment_id}`} className="border-b border-line/50 bg-del-soft px-3 py-1 line-through decoration-del/40">− {s.text}</li>)}
-                {r.added.map((s) => <li key={`a${s.segment_id}`} className="border-b border-line/50 bg-add-soft px-3 py-1">+ {s.text}</li>)}
+                {r.removed.map((s) => <li key={`r${s.segment_id}`} className="ln-del border-b border-line/50 px-3 py-1">− <span className="ln-text">{s.text}</span></li>)}
+                {r.added.map((s) => <li key={`a${s.segment_id}`} className="ln-add border-b border-line/50 px-3 py-1">+ <span className="ln-text">{s.text}</span></li>)}
                 {r.moved.map((s) => <li key={`m${s.segment_id}`} className="border-b border-line/50 px-3 py-1 text-warn">↕ {s.text}</li>)}
                 {!r.added.length && !r.removed.length && !r.moved.length && <Empty>No changes against the parent.</Empty>}
               </ul>

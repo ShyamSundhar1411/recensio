@@ -1,7 +1,7 @@
 "use client";
 // Long texts: a virtualised line view with per-line provenance, and diffs.
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { DiffT, SegmentView } from "@/lib/api";
 import { cx } from "./ui";
 
@@ -30,32 +30,43 @@ export function ProvenanceText({
   onPick?: (versionId: string) => void;
 }) {
   const { parent, v } = useLines(segments);
+  // when the date moves, lines that arrive are highlighted in, as on the landing
+  const prev = useRef<Set<string> | null>(null);
+  const [fresh, setFresh] = useState<Set<string>>(new Set());
+  const ids = segments.map((s) => s.segment_id).join();
+  const uniform = segments.every((s) => s.since_version_id === segments[0]?.since_version_id);
+  useEffect(() => {
+    const now = new Set(segments.map((s) => s.segment_id));
+    if (prev.current) setFresh(new Set([...now].filter((x) => !prev.current!.has(x))));
+    prev.current = now;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ids]);
   return (
-    <div ref={parent} style={{ height: Math.max(48, Math.min(height, v.getTotalSize() + 4)) }} className="overflow-auto scroll-thin rounded-md border border-line bg-panel font-mono text-[12px]">
+    <div ref={parent} style={{ height: Math.max(48, Math.min(height, v.getTotalSize() + 4)) }} className="overflow-auto scroll-thin rounded-lg border border-line bg-panel text-[13px]">
       <div style={{ height: v.getTotalSize(), position: "relative" }}>
         {v.getVirtualItems().map((row) => {
           const s = segments[row.index];
-          const hl = highlight && s.since_version_id === highlight;
+          const hl = highlight && !uniform && s.since_version_id === highlight;
           return (
             <div
               key={row.key}
               data-index={row.index}
               ref={v.measureElement}
-              className={cx("absolute left-0 flex w-full border-b border-line/40 hover:bg-sunken", hl && "bg-accent-soft")}
+              className={cx("absolute left-0 flex w-full border-b border-line/50 hover:bg-sunken", hl && "bg-accent-soft", fresh.has(s.segment_id) && "ln-new")}
               style={{ transform: `translateY(${row.start}px)` }}
             >
-              <span className="w-10 shrink-0 select-none py-0.5 pr-2 text-right text-faint">{row.index + 1}</span>
+              <span className="w-10 shrink-0 select-none py-1 pr-2 text-right font-mono text-[11px] text-faint">{row.index + 1}</span>
               <button
                 type="button"
                 onClick={() => onPick?.(s.since_version_id)}
                 title={`Added in v${s.since_number ?? "?"}, in force from ${s.since_effective_from ?? "?"}\nsegment ${s.segment_id}`}
-                className="flex w-[118px] shrink-0 items-start gap-1.5 py-0.5 text-left text-[11px] text-muted hover:text-fg cursor-pointer"
+                className="flex w-[118px] shrink-0 items-start gap-1.5 py-1 text-left font-mono text-[10.5px] text-muted hover:text-fg cursor-pointer"
               >
                 <span className="mt-1 h-2.5 w-1 shrink-0 rounded-sm" style={{ background: versionColor(s.since_number) }} />
                 <span className="w-7">v{s.since_number ?? "?"}</span>
                 <span>{s.since_effective_from ?? "—"}</span>
               </button>
-              <span className="min-w-0 flex-1 whitespace-pre-wrap break-words py-0.5 pr-3 text-fg">{s.text || " "}</span>
+              <span className="min-w-0 flex-1 py-1 pr-3 text-fg"><span className="ln-text whitespace-pre-wrap break-words">{s.text || " "}</span></span>
             </div>
           );
         })}
@@ -142,19 +153,19 @@ export function DiffView({ diff, mode, height = 520, contextOnly }: { diff: Diff
       className={cx(
         "flex min-w-0 flex-1 border-line/40",
         side === "a" && "border-r",
-        changed && s && (side === "a" ? "bg-del-soft" : "bg-add-soft"),
+        changed && s && (side === "a" ? "ln-del" : "ln-add"),
         !s && changed && "bg-sunken",
       )}
     >
-      <span className={cx("w-5 shrink-0 select-none text-center", side === "a" ? "text-del" : "text-add")}>{changed && s ? (side === "a" ? "−" : "+") : ""}</span>
-      <span className="min-w-0 flex-1 whitespace-pre-wrap break-words py-0.5 pr-2">
-        {s?.text ?? ""}
+      <span className={cx("w-5 shrink-0 select-none py-1 text-center font-mono", side === "a" ? "text-del" : "text-warn")}>{changed && s ? (side === "a" ? "−" : "+") : ""}</span>
+      <span className="min-w-0 flex-1 py-1 pr-2">
+        <span className="ln-text whitespace-pre-wrap break-words">{s?.text ?? ""}</span>
         {s && moved.has(s.segment_id) && <span className="ml-2 rounded bg-warn-soft px-1 text-[10px] text-warn">moved</span>}
       </span>
     </div>
   );
   return (
-    <div ref={parent} style={{ height: Math.max(48, Math.min(height, v.getTotalSize() + 4)) }} className="overflow-auto scroll-thin rounded-md border border-line bg-panel font-mono text-[12px]">
+    <div ref={parent} style={{ height: Math.max(48, Math.min(height, v.getTotalSize() + 4)) }} className="overflow-auto scroll-thin rounded-lg border border-line bg-panel text-[13px]">
       {items.length === 0 && <div className="p-4 text-muted">No differences.</div>}
       <div style={{ height: v.getTotalSize(), position: "relative" }}>
         {v.getVirtualItems().map((vr) => {
@@ -177,11 +188,11 @@ export function DiffView({ diff, mode, height = 520, contextOnly }: { diff: Diff
               data-index={vr.index}
               ref={v.measureElement}
               style={style}
-              className={cx("absolute left-0 flex w-full border-b border-line/30", r.kind === "add" && "bg-add-soft", r.kind === "del" && "bg-del-soft")}
+              className={cx("absolute left-0 flex w-full border-b border-line/30", r.kind === "add" && "ln-add", r.kind === "del" && "ln-del")}
             >
-              <span className={cx("w-5 shrink-0 select-none text-center", r.kind === "add" ? "text-add" : "text-del")}>{r.kind === "add" ? "+" : r.kind === "del" ? "−" : ""}</span>
-              <span className={cx("min-w-0 flex-1 whitespace-pre-wrap break-words py-0.5 pr-2", r.kind === "del" && "line-through decoration-del/40")}>
-                {s.text}
+              <span className={cx("w-5 shrink-0 select-none py-1 text-center font-mono", r.kind === "add" ? "text-warn" : "text-del")}>{r.kind === "add" ? "+" : r.kind === "del" ? "−" : ""}</span>
+              <span className="min-w-0 flex-1 py-1 pr-2">
+                <span className="ln-text whitespace-pre-wrap break-words">{s.text}</span>
                 {isMoved && <span className="ml-2 rounded bg-warn-soft px-1 text-[10px] text-warn">moved</span>}
               </span>
             </div>

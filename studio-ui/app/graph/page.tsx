@@ -8,7 +8,7 @@ import { todayISO } from "@/lib/format";
 import { useStudio } from "@/lib/state";
 import { href, useParams } from "@/lib/url";
 import { cssVar } from "@/components/dag";
-import { AsOfSlider } from "@/components/time";
+import { fmtDay } from "@/components/rail";
 import { Badge, Button, Empty, ErrorNote, Field, Input, Panel, Select, Spinner, cx } from "@/components/ui";
 
 type Overview = { edges: number; relations: Record<string, number>; entities: number; top: { node: string; degree: number }[]; dates: string[] };
@@ -140,10 +140,9 @@ export default function GraphPage() {
   const visibleEdges = hood.data ? hood.data.edges.filter((e) => valid(e, asOf) && !hidden.has(e.relation)).length : 0;
   const pickedNode = hood.data?.nodes.find((n) => n.id === picked);
   const relations = Object.keys(ov.data?.relations ?? {});
-  const ticks = (ov.data?.dates ?? []).map((d) => ({ date: d, label: "·" }));
 
   return (
-    <div className="grid h-full grid-cols-[280px_minmax(0,1fr)] gap-3 p-4">
+    <div className="grid h-full grid-cols-[280px_minmax(0,1fr)] gap-4 px-6 py-5 max-md:grid-cols-1">
       <div className="space-y-3 overflow-auto scroll-thin">
         <Panel title="Find an entity">
           <Input data-search placeholder="code, rule, term…  /" value={search} onChange={(e) => setSearch(e.target.value)} className="w-full" />
@@ -219,12 +218,11 @@ export default function GraphPage() {
         )}
       </div>
       <div className="flex min-h-0 flex-col gap-2">
-        <div className="rounded-lg border border-line bg-panel px-3 py-1.5">
-          <Field label={`As of ${asOf} · ${visibleEdges} of ${hood.data?.edges.length ?? 0} edges in force`}>
-            <AsOfSlider value={asOf} onChange={(d) => set({ as_of: d })} ticks={ticks} />
-          </Field>
+        <div className="flex items-baseline gap-3 px-1">
+          <span className="serif text-[22px] leading-none">{visibleEdges} of {hood.data?.edges.length ?? 0} edges in force</span>
+          <span className="text-[12px] text-muted">on {fmtDay(asOf)}. Move the rail above; edges that leave fade out.</span>
         </div>
-        <div className="relative min-h-[420px] flex-1 overflow-hidden rounded-lg border border-line bg-panel">
+        <div className="relative min-h-[420px] flex-1 overflow-hidden rounded-xl border border-line bg-panel shadow-[var(--shadow)]">
           <div ref={box} className="h-full w-full" />
           <div className="pointer-events-none absolute inset-x-0 top-0">
             {!node && <Empty>Pick an entity on the left to explore its neighbourhood. Double-click a node to re-centre.</Empty>}

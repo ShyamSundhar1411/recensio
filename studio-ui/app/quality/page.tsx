@@ -5,7 +5,7 @@ import { useMemo } from "react";
 import { api } from "@/lib/api";
 import { fmtTime, num, pct } from "@/lib/format";
 import { href, useParams } from "@/lib/url";
-import { Badge, Empty, ErrorNote, Field, Panel, Select, Spinner, Stat, cx } from "@/components/ui";
+import { Badge, Empty, ErrorNote, Field, PageHead, Panel, Select, Spinner, Stat, cx } from "@/components/ui";
 
 // The report schema written by recensio.eval (Report, Metrics, QueryResult).
 type Metrics = {
@@ -77,7 +77,8 @@ export default function QualityPage() {
   if (list.isLoading) return <Spinner />;
   if (!list.data?.enabled || reports.length === 0)
     return (
-      <div className="space-y-3 p-4">
+      <div className="mx-auto max-w-[1320px] space-y-4 px-6 pb-10 pt-6">
+        <PageHead n="01" label="Retrieval quality" title={<>Is retrieval getting <em className="text-grad">better</em>?</>} />
         <Panel title="No evaluation reports yet">
           <p className="mb-2 text-[13px] text-muted">
             {list.data?.enabled
@@ -100,7 +101,8 @@ export default function QualityPage() {
   };
 
   return (
-    <div className="space-y-3 p-4">
+    <div className="mx-auto max-w-[1320px] space-y-4 px-6 pb-10 pt-6">
+      <PageHead n="01" label="Retrieval quality" title={<>Is retrieval getting <em className="text-grad">better</em>?</>} />
       <div className="flex flex-wrap items-end gap-2">
         <Field label="Report">
           <Select value={name} onChange={(e) => set({ r: e.target.value })}>

@@ -6,7 +6,8 @@ import { api, type DroppedT, type HitT, type SearchResult } from "@/lib/api";
 import { num, todayISO } from "@/lib/format";
 import { useStudio } from "@/lib/state";
 import { href, useParams } from "@/lib/url";
-import { knownAtParam } from "@/components/time";
+import { knownAtISO, useTime } from "@/lib/time";
+import { fmtDay } from "@/components/rail";
 import { Badge, Button, Empty, ErrorNote, Field, Input, Panel, Select, Spinner, Tabs, cx } from "@/components/ui";
 
 const CHANNELS = ["exact", "lexical", "dense", "graph", "external"];
@@ -29,7 +30,7 @@ function useSearch(params: { query: string; as_of: string; known_at: string; k: 
       api.post<SearchResult>("/search", {
         query: params.query,
         as_of: params.as_of || null,
-        known_at: knownAtParam(params.known_at),
+        known_at: knownAtISO(params.known_at, params.as_of || todayISO()),
         k: params.k,
         preset: params.preset,
         scope: params.scope,
@@ -43,8 +44,9 @@ export default function PlaygroundPage() {
   const { meta, scope } = useStudio();
   const { get, set } = useParams();
   const query = get("q");
-  const asOf = get("as_of");
-  const knownAt = get("known_at");
+  const time = useTime();
+  const asOf = time.asOf;
+  const knownAt = time.knownAt;
   const k = Number(get("k", "8")) || 8;
   const preset = get("preset", "hybrid_graph");
   const cmp = (get("cmp") || "none") as "none" | "date" | "preset";
@@ -62,7 +64,7 @@ export default function PlaygroundPage() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    set({ q: draft.q.trim(), as_of: draft.as_of, known_at: draft.known_at, k: draft.k }, true);
+    set({ q: draft.q.trim(), k: draft.k }, true);
   };
 
   const [marks, setMarks] = useState<Record<string, Mark>>({});
@@ -80,19 +82,15 @@ export default function PlaygroundPage() {
   }, [a.data, b.data]);
 
   return (
-    <div className="space-y-3 p-4">
-      <form onSubmit={submit} className="flex flex-wrap items-end gap-2 rounded-lg border border-line bg-panel p-3">
+    <div className="mx-auto max-w-[1320px] space-y-4 px-6 pb-10 pt-6">
+      <form onSubmit={submit} className="rise flex flex-wrap items-end gap-2 rounded-xl border border-line bg-panel p-4 shadow-[var(--shadow)]">
         <Field label="Query" className="min-w-[280px] flex-1">
           <Input data-search autoFocus placeholder="Ask what an agent would ask…  /" value={draft.q} onChange={(e) => setDraft({ ...draft, q: e.target.value })} />
         </Field>
-        <Field label="As of">
-          <span className="flex gap-1">
-            <Input type="date" value={draft.as_of} onChange={(e) => setDraft({ ...draft, as_of: e.target.value })} className="w-[132px] font-mono" />
-            <Button type="button" size="sm" variant="ghost" className="h-7" onClick={() => setDraft({ ...draft, as_of: todayISO() })}>today</Button>
+        <Field label="On">
+          <span className="flex h-7 items-center whitespace-nowrap rounded-md border border-dashed border-line-strong px-2 font-mono text-[11.5px] text-muted" title="Set with the as-of rail and known_at above">
+            {fmtDay(asOf)} · {knownAt ? "as known then" : "known now"}
           </span>
-        </Field>
-        <Field label="Known at (UTC)">
-          <Input type="datetime-local" value={draft.known_at} onChange={(e) => setDraft({ ...draft, known_at: e.target.value })} className="w-[178px] font-mono" />
         </Field>
         <Field label="k">
           <Input type="number" min={1} max={50} value={draft.k} onChange={(e) => setDraft({ ...draft, k: e.target.value })} className="w-[60px]" />
@@ -492,7 +490,7 @@ function GoldenPanel({
         id: id.trim() || null,
         query,
         as_of: asOf || null,
-        known_at: knownAtParam(knownAt),
+        known_at: knownAtISO(knownAt, asOf || todayISO()),
         scope,
         k,
         expected: entries.filter(([, m]) => m === "expected").map(([hid]) => target(hits.get(hid)!)),

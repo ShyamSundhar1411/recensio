@@ -1,0 +1,94 @@
+site_name: Recensio
+site_description: A temporal knowledge base for AI agents. Full document history as small changes, queryable as of any date, on top of any RAG.
+site_url: https://shyamsundhar1411.github.io/recensio/
+repo_url: https://github.com/ShyamSundhar1411/recensio
+repo_name: ShyamSundhar1411/recensio
+edit_uri: edit/master/docs/
+copyright: MIT licensed
+
+theme:
+  name: material
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: teal
+      accent: green
+      toggle:
+        icon: material/weather-night
+        name: Dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: teal
+      accent: green
+      toggle:
+        icon: material/weather-sunny
+        name: Light mode
+  features:
+    - navigation.instant
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+    - content.action.edit
+  icon:
+    repo: fontawesome/brands/github
+
+nav:
+  - Home: index.md
+  - Guides:
+      - Concepts: concepts.md
+      - Integrating with your RAG: integration.md
+      - Retrieval: retrieval.md
+      - Storage growth: storage.md
+      - For agents: agents.md
+      - Development: development.md
+  - API reference:
+      - Ledger: reference/ledger.md
+      - Data model: reference/model.md
+      - Segmenters and diff: reference/segmenters.md
+      - Versions and resolution: reference/versions.md
+      - Retrieval: reference/retrieval.md
+      - Graph and entities: reference/graph.md
+      - Filters: reference/filters.md
+      - Change sets and sinks: reference/sinks.md
+      - Stores: reference/stores.md
+      - Retention and archive: reference/retention.md
+      - Impact, evidence and MCP: reference/agents.md
+      - Adapters: reference/adapters.md
+  - Changelog: https://github.com/ShyamSundhar1411/recensio/blob/master/CHANGELOG.md
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+          options:
+            show_source: false
+            show_root_heading: true
+            show_root_full_path: false
+            members_order: source
+            docstring_style: google
+            filters: ["!^_"]
+            show_signature_annotations: true
+            separate_signature: true
+            merge_init_into_class: true

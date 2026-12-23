@@ -2,7 +2,7 @@
 
 > Tests, tooling and releases.
 >
-> [← Back to the README](../README.md)
+> [← Home](index.md)
 
 ## Development
 

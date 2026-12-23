@@ -2,7 +2,7 @@
 
 > Three ways in, change sets and sinks, storage adapters and the optional HTTP and LangChain layers.
 >
-> [← Back to the README](../README.md)
+> [← Home](index.md)
 
 ## Use it on top of your RAG
 

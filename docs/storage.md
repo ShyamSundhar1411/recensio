@@ -2,7 +2,7 @@
 
 > Snapshots, pins, compaction, archive and tiers.
 >
-> [← Back to the README](../README.md)
+> [← Home](index.md)
 
 ## Storage growth
 

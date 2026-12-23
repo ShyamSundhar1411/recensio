@@ -2,7 +2,7 @@
 
 > What a change touches, proof of what an answer relied on, and tools any agent can call.
 >
-> [← Back to the README](../README.md)
+> [← Home](index.md)
 
 ## Impact analysis
 

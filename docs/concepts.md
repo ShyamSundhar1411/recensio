@@ -2,7 +2,7 @@
 
 > Documents, segments, versions, the DAG and how resolution works.
 >
-> [← Back to the README](../README.md)
+> [← Home](index.md)
 
 ## Concepts
 

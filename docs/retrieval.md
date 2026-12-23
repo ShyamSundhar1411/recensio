@@ -2,7 +2,7 @@
 
 > The composable hybrid pipeline: exact, BM25, dense and graph channels, fusion and point-in-time filtering.
 >
-> [← Back to the README](../README.md)
+> [← Home](index.md)
 
 ## Read side: a composable pipeline
 

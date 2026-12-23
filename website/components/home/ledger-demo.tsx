@@ -13,22 +13,22 @@ import { Sky } from './sky';
  * as_of wins, ties go to the latest published, and known_at hides what was published after it.
  * ---------------------------------------------------------------------------------------------- */
 
-const day = (s: string) => Math.round(Date.parse(`${s}T00:00:00Z`) / 864e5);
+export const day = (s: string) => Math.round(Date.parse(`${s}T00:00:00Z`) / 864e5);
 const RANGE: [number, number] = [day('2024-12-01'), day('2026-04-01')];
 const pct = (d: number) => ((Math.min(Math.max(d, RANGE[0]), RANGE[1]) - RANGE[0]) / (RANGE[1] - RANGE[0])) * 100;
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const toDate = (d: number) => new Date(d * 864e5);
-const fmt = (d: number) => {
+export const fmt = (d: number) => {
   const x = toDate(d);
   return `${x.getUTCDate()} ${MONTHS[x.getUTCMonth()]} ${x.getUTCFullYear()}`;
 };
-const py = (d: number) => {
+export const py = (d: number) => {
   const x = toDate(d);
   return `${x.getUTCFullYear()}, ${x.getUTCMonth() + 1}, ${x.getUTCDate()}`;
 };
 
-type LineKey = 'a30' | 'a14' | 'a21' | 'b' | 'c' | 'd' | 'd5' | 'e';
-const LINES: Record<LineKey, { text: string; v: number }> = {
+export type LineKey = 'a30' | 'a14' | 'a21' | 'b' | 'c' | 'd' | 'd5' | 'e';
+export const LINES: Record<LineKey, { text: string; v: number }> = {
   a30: { text: 'Refunds are accepted within 30 days of purchase.', v: 1 },
   a14: { text: 'Refunds are accepted within 14 days of purchase.', v: 2 },
   a21: { text: 'Refunds are accepted within 21 days of purchase.', v: 3 },
@@ -39,7 +39,7 @@ const LINES: Record<LineKey, { text: string; v: number }> = {
   e: { text: 'Digital goods: 7 days, if not downloaded.', v: 4 },
 };
 
-const VERSIONS = [
+export const VERSIONS = [
   { n: 1, eff: day('2025-01-01'), pub: day('2024-12-20'), lines: ['a30', 'b', 'd'] as LineKey[], note: 'first version' },
   { n: 2, eff: day('2025-05-01'), pub: day('2025-04-22'), lines: ['a14', 'b', 'c', 'd'] as LineKey[], note: 'revision' },
   { n: 3, eff: day('2025-05-01'), pub: day('2025-07-10'), lines: ['a21', 'b', 'c', 'd'] as LineKey[], note: 'fix to v2' },
@@ -51,7 +51,7 @@ const AS_OF = day('2025-06-01');
 const EARLY = day('2025-06-15');
 const LEARNED = day('2025-07-10');
 
-function resolve(asOf: number, knownAt: number) {
+export function resolve(asOf: number, knownAt: number) {
   let best: (typeof VERSIONS)[number] | null = null;
   for (const v of VERSIONS) {
     if (v.pub > knownAt || v.eff > asOf) continue;
@@ -170,7 +170,7 @@ function scene(tab: number, t: number) {
 
 /* ---------------------------------------------------------------------------------------------- */
 
-function useReducedMotion() {
+export function useReducedMotion() {
   const [reduced, setReduced] = useState(false);
   useEffect(() => {
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -202,7 +202,7 @@ function Tick({ value, run }: { value: number; run: boolean }) {
   return <>{shown}</>;
 }
 
-function Hourglass({ className }: { className?: string }) {
+export function Hourglass({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 100 100" className={className} aria-hidden>
       <g fill="currentColor">
@@ -385,8 +385,6 @@ function Timeline({ s, tab }: { s: ReturnType<typeof scene>; tab: number }) {
   );
 }
 
-const ROW = 30;
-
 function Rows({ rows, tab }: { rows: Row[]; tab: number }) {
   // the first render of a tab does not flash; later changes do
   const seen = useRef<Set<string>>(new Set());
@@ -405,20 +403,20 @@ function Rows({ rows, tab }: { rows: Row[]; tab: number }) {
   });
   let i = 0;
   return (
-    <div className="relative h-[150px] overflow-hidden">
+    <div className="rc-rows relative overflow-hidden">
       {rows.map((r) => {
         const index = r.gone ? rows.indexOf(r) : i++;
         return (
           <div
             key={r.key}
-            className={`rc-row absolute inset-x-0 flex h-[30px] items-center gap-2.5 px-3 sm:px-4 ${r.gone ? 'is-gone' : ''} ${
+            className={`rc-row absolute inset-x-0 flex items-center gap-2.5 px-3 sm:px-4 ${r.gone ? 'is-gone' : ''} ${
               r.muted ? 'is-muted' : ''
             } ${flashing.has(r.key) ? 'is-flash' : ''} ${tab === 0 ? 'is-enter' : ''}`}
-            style={{ transform: `translateY(${index * ROW}px)` } as CSSProperties}
+            style={{ '--i': index } as CSSProperties}
           >
             <span className={`rc-vtag shrink-0 rounded px-1.5 font-mono text-[10.5px] leading-[18px] ${r.v === 3 ? 'is-fix' : ''}`}>v{r.v}</span>
             {r.op ? <span className={`rc-op w-2 shrink-0 font-mono text-[12px] ${r.op === '-' ? 'is-del' : ''}`}>{r.op === '-' ? '−' : '+'}</span> : null}
-            <span className={`truncate text-[12.5px] ${r.op === '-' ? 'rc-del' : ''}`}>{r.text}</span>
+            <span className={`rc-row-text text-[12.5px] ${r.op === '-' ? 'rc-del' : ''}`}>{r.text}</span>
             {r.note ? <span className="rc-note shrink-0 rounded-full px-1.5 text-[10.5px] leading-[17px] max-sm:hidden">{r.note}</span> : null}
           </div>
         );
@@ -464,7 +462,7 @@ function CodeCard({ s, tab }: { s: ReturnType<typeof scene>; tab: number }) {
           in force {v ? fmt(v.eff) : ''} · {v?.note}
         </span>
       </div>
-      <div className="rc-c-text mt-1 truncate font-sans text-[12.5px]">{line ? LINES[line].text : ''}</div>
+      <div className="rc-c-text mt-1 font-sans sm:truncate text-[12.5px]">{line ? LINES[line].text : ''}</div>
     </div>
   );
 }

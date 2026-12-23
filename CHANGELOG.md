@@ -1,0 +1,31 @@
+# Changelog
+
+All notable changes to Recensio are recorded here. The project follows
+[Semantic Versioning](https://semver.org/).
+
+## [0.1.0] - 2026-12-23
+
+First release.
+
+- Version DAG of documents stored as segment-level set differences
+  (add, remove, move) with fractional order keys; patience diff; three-way
+  merge against the lowest common ancestor that refuses conflicts.
+- Bitemporal resolution (`effective_from` and `published_at`), drafts,
+  withdrawal with cascade, scope overlays carried forward onto global
+  revisions.
+- Segmenters: `Lines`, `Paragraphs`, `ExternalChunks`; normalisation before
+  hashing so re-formatted re-ingests are no-ops; `ingest(..., since=)` for
+  upstream syncs.
+- Write side: `ChangeSet`s per publish and withdrawal, `CallbackSink`,
+  `IndexSink`, `ChromaSink`, `replay`.
+- Read side: backend-neutral point-in-time filter with Chroma, SQL,
+  Elasticsearch and Qdrant translators; `post_filter`; `wrap`.
+- Retrieval pipeline: `Exact`, `BM25`, `Dense`, `Graph`, `External` channels,
+  RRF fusion, oversampled point-in-time filtering, presets `linear()` and
+  `hybrid_graph()`, `HybridRetriever`, LangChain retriever.
+- Versioned knowledge graph derived from segments with pluggable entity
+  extraction (`RegexExtractor`).
+- Storage: snapshots, pins, compaction plans, hash-chained archive and
+  restore, stale retirement, stats and alerts.
+- Stores: `MemoryStore`, `SqlAlchemyStore` (prefix-configurable tables).
+- Optional FastAPI router.

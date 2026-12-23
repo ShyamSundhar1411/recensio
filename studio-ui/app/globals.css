@@ -1,0 +1,108 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Inter, Roboto, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-sunken: var(--sunken);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-add: var(--add);
+  --color-add-soft: var(--add-soft);
+  --color-del: var(--del);
+  --color-del-soft: var(--del-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-draft: var(--draft);
+  --color-draft-soft: var(--draft-soft);
+  --color-pin: var(--pin);
+  --color-pin-soft: var(--pin-soft);
+}
+
+:root {
+  --bg: #f7f7f8;
+  --panel: #ffffff;
+  --sunken: #f1f1f3;
+  --line: #e4e4e8;
+  --line-strong: #d0d0d7;
+  --fg: #17171c;
+  --muted: #5d5d6b;
+  --faint: #8e8e9b;
+  --accent: #3b5bdb;
+  --accent-soft: #e8edff;
+  --add: #1f7a3f;
+  --add-soft: #e3f4e8;
+  --del: #c0362c;
+  --del-soft: #fbe7e5;
+  --warn: #a85d00;
+  --warn-soft: #fdf0dc;
+  --draft: #7048c8;
+  --draft-soft: #efe9fb;
+  --pin: #0e7490;
+  --pin-soft: #e0f3f7;
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #0f1013;
+  --panel: #16171b;
+  --sunken: #1c1d22;
+  --line: #26272e;
+  --line-strong: #33343d;
+  --fg: #e8e8ec;
+  --muted: #a0a0ad;
+  --faint: #6c6c79;
+  --accent: #7c96ff;
+  --accent-soft: #1d2440;
+  --add: #5cc98a;
+  --add-soft: #15281d;
+  --del: #ff7b70;
+  --del-soft: #33191a;
+  --warn: #f0a640;
+  --warn-soft: #2e2213;
+  --draft: #b39bff;
+  --draft-soft: #241c3a;
+  --pin: #4fc3dc;
+  --pin-soft: #12282e;
+  color-scheme: dark;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+input[type="date"]::-webkit-calendar-picker-indicator {
+  opacity: 0.6;
+}
+.dark input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(1);
+}
+
+input[type="range"] {
+  accent-color: var(--accent);
+}
+
+.scroll-thin {
+  scrollbar-width: thin;
+}

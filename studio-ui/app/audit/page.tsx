@@ -51,7 +51,7 @@ function Rows({ pins, asOfLabel }: { pins: AuditPin[]; asOfLabel: string }) {
         <tbody>
           {pins.map((p, i) => {
             const v = p.version;
-            const changed = p.now.version_id && p.now.version_id !== v.id;
+            const changed = p.now.version_id && p.now.version_id !== v.id && p.now.status !== "other scope";
             const seen = p.created_at.slice(0, 16);
             return (
               <tr key={p.id} className="rise border-b border-line/70 align-top last:border-0 hover:bg-sunken" style={{ "--d": `${Math.min(i, 12) * 25}ms` } as React.CSSProperties}>
@@ -60,13 +60,14 @@ function Rows({ pins, asOfLabel }: { pins: AuditPin[]; asOfLabel: string }) {
                   <Link href={href("/documents/", { id: p.document.key, v: v.id })} className="font-medium hover:text-accent">
                     {p.document.title}
                   </Link>
-                  <div className="font-mono text-[11px] text-muted">
+                  <div className="truncate font-mono text-[11px] text-muted" title={p.document.key}>
                     {p.document.key} · <span className="text-fg">v{v.number ?? "?"}</span>
                     {v.effective_from && <> · in force from {v.effective_from}</>}
                   </div>
                 </td>
                 <td className="whitespace-nowrap px-2 py-2.5">
                   <span className={cx("font-medium", TONE[p.now.status])}>{p.now.status}</span>
+                  {p.now.status === "other scope" && <div className="text-[11px] text-muted">an overlay of another scope</div>}
                   {changed && p.now.number !== null && (
                     <div className="font-mono text-[11px] text-muted">
                       now v{p.now.number} · since {p.now.effective_from}
@@ -128,7 +129,7 @@ export default function AuditPage() {
   });
   const data = a.data;
   const byId = useMemo(() => new Map((data?.pins ?? []).map((p) => [p.id, p])), [data]);
-  const superseded = (data?.pins ?? []).filter((p) => p.now.status !== "in force").length;
+  const superseded = (data?.pins ?? []).filter((p) => ["superseded", "withdrawn", "nothing in force"].includes(p.now.status)).length;
   const asOfLabel = time.isToday ? "today" : fmtDay(time.asOf);
 
   return (

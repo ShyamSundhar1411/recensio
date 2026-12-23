@@ -1226,7 +1226,7 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
             choice = choose(vmap, as_of, scope, known_at)
             now = choice.primary if choice else None
             if v is None:
-                st = "compacted"
+                st = "compacted" if p.version_id not in elsewhere else "other scope"
             elif v.withdrawn_at is not None and (
                 known_at is None or v.withdrawn_at <= known_at
             ):
@@ -1246,10 +1246,17 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
                 "effective_from": now.effective_from if now else None,
             }
 
+        # pinned versions this scope cannot see (another scope's overlay)
+        elsewhere: dict[str, Version] = {}
+        for p in pins:
+            if p.version_id not in vmaps.get(p.document_id, {}):
+                found = await ledger.store.get_version(p.version_id)
+                if found is not None:
+                    elsewhere[p.version_id] = found
         rows = []
         for p in pins:
             vmap = vmaps.get(p.document_id, {})
-            v = vmap.get(p.version_id)
+            v = vmap.get(p.version_id) or elsewhere.get(p.version_id)
             d = docs[p.document_id]
             rows.append(
                 {

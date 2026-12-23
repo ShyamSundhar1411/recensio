@@ -28,6 +28,12 @@ its full history as a chain of small changes, and any question can be asked
 knew at the time, and which version an answer relied on. It runs **on top of
 the RAG you already have**.
 
+**Time is settled before the agent sees anything.** Instead of a mix of old and
+new versions, superseded text and corrections it has to untangle, the agent
+receives only what was valid at the requested time, from one consistent
+snapshot, each passage tagged with its version and why it was found. It gets
+less context, all of it grounded, and nothing to reconcile.
+
 *The name: Latin* recensio, *a critically revised version of a text.*
 
 ## The problem
@@ -324,7 +330,7 @@ Using `impact()` and `attest()` from Python is covered in
 | [Retrieval](docs/retrieval.md) | Channels, fusion, presets, entities and the graph |
 | [Storage growth](docs/storage.md) | Snapshots, pins, compaction, archive, tiers, stats |
 | [For agents](docs/agents.md) | Impact analysis, evidence bundles, the MCP server |
-| [API reference](docs/api-reference.md) | Public classes and functions |
+| [API reference](https://shyamsundhar1411.github.io/recensio/reference/ledger/) | Generated from the code's docstrings |
 | [Development](docs/development.md) | Tests, tooling, releases |
 | [Changelog](CHANGELOG.md) | What changed in each release |
 

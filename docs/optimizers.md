@@ -1,5 +1,9 @@
 # Optimizers, presets and EXPLAIN
 
+> Planned searches: how an optimizer chooses channels, depth and weights, and how to read the plan.
+>
+> [← Home](index.md)
+
 A search can be *planned*: an optimizer looks at the query, the pipeline and
 the corpus, decides how to run it (which channels, how deep, which weights,
 what query text the text channels score), and records each choice. The

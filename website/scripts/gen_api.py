@@ -34,7 +34,11 @@ BRANCH = "master"
 PAGES: list[tuple[str, str, list[str]]] = [
     ("ledger", "Ledger", ["recensio.ledger.Ledger"]),
     ("model", "Data model", ["recensio.model", "recensio.records"]),
-    ("segmenters", "Segmenters and diff", ["recensio.segment", "recensio.diff", "recensio.keys"]),
+    (
+        "segmenters",
+        "Segmenters and diff",
+        ["recensio.segment", "recensio.diff", "recensio.keys"],
+    ),
     ("versions", "Versions and resolution", ["recensio.dag", "recensio.resolve"]),
     (
         "retrieval",
@@ -48,6 +52,18 @@ PAGES: list[tuple[str, str, list[str]]] = [
             "recensio.retrieval.index",
             "recensio.retrieval.bm25",
             "recensio.retrieval.trace",
+        ],
+    ),
+    (
+        "planner",
+        "Planner and optimizers",
+        [
+            "recensio.plan",
+            "recensio.plan.model",
+            "recensio.plan.planner",
+            "recensio.plan.optimizers",
+            "recensio.plan.cost",
+            "recensio.plan.tune",
         ],
     ),
     (
@@ -72,20 +88,34 @@ PAGES: list[tuple[str, str, list[str]]] = [
             "recensio.query.timeparse",
             "recensio.query.lexicon",
             "recensio.query.expand",
+            "recensio.query.stopwords",
         ],
     ),
     ("tracing", "Tracing", ["recensio.tracing"]),
     ("graph", "Graph and entities", ["recensio.graph", "recensio.extract"]),
     ("filters", "Filters", ["recensio.filters"]),
     ("sinks", "Change sets and sinks", ["recensio.changes", "recensio.store.edges"]),
-    ("stores", "Stores", ["recensio.store.base", "recensio.store.memory", "recensio.store.sqlalchemy"]),
+    (
+        "stores",
+        "Stores",
+        ["recensio.store.base", "recensio.store.memory", "recensio.store.sqlalchemy"],
+    ),
     ("retention", "Retention and archive", ["recensio.retention", "recensio.archive"]),
     (
         "agents",
         "Impact, evidence and MCP",
-        ["recensio.impact", "recensio.attest", "recensio.mcp.server", "recensio.mcp.tools"],
+        [
+            "recensio.impact",
+            "recensio.attest",
+            "recensio.mcp.server",
+            "recensio.mcp.tools",
+        ],
     ),
-    ("adapters", "Adapters", ["recensio.adapters.chroma", "recensio.adapters.langchain", "recensio.fastapi"]),
+    (
+        "adapters",
+        "Adapters",
+        ["recensio.adapters.chroma", "recensio.adapters.langchain", "recensio.fastapi"],
+    ),
 ]
 
 SIGNATURE_WIDTH = 80
@@ -111,7 +141,9 @@ def code_cell(text: object) -> str:
 
 def source_url(obj: griffe.Object) -> str:
     path = Path(obj.filepath).resolve().relative_to(ROOT).as_posix()
-    line = f"#L{obj.lineno}" if obj.lineno and obj.kind is not griffe.Kind.MODULE else ""
+    line = (
+        f"#L{obj.lineno}" if obj.lineno and obj.kind is not griffe.Kind.MODULE else ""
+    )
     return f"{REPO}/blob/{BRANCH}/{path}{line}"
 
 
@@ -132,7 +164,11 @@ def format_parameter(param: griffe.Parameter) -> str:
         griffe.ParameterKind.var_positional,
         griffe.ParameterKind.var_keyword,
     ):
-        text += f" = {param.default}" if param.annotation is not None else f"={param.default}"
+        text += (
+            f" = {param.default}"
+            if param.annotation is not None
+            else f"={param.default}"
+        )
     return text
 
 
@@ -169,7 +205,12 @@ def signature(prefix: str, name: str, params: list[str], suffix: str = "") -> st
 
 def callable_params(func: griffe.Function) -> list[griffe.Parameter]:
     params = list(func.parameters)
-    if params and params[0].name in ("self", "cls") and func.parent and func.parent.is_class:
+    if (
+        params
+        and params[0].name in ("self", "cls")
+        and func.parent
+        and func.parent.is_class
+    ):
         params = params[1:]
     return params
 
@@ -211,8 +252,15 @@ def render_docstring(obj: griffe.Object) -> list[str]:
         value = section.value
         if kind is griffe.DocstringSectionKind.text:
             out.append(value.strip())
-        elif kind in (griffe.DocstringSectionKind.parameters, griffe.DocstringSectionKind.other_parameters):
-            title = "Parameters" if kind is griffe.DocstringSectionKind.parameters else "Other parameters"
+        elif kind in (
+            griffe.DocstringSectionKind.parameters,
+            griffe.DocstringSectionKind.other_parameters,
+        ):
+            title = (
+                "Parameters"
+                if kind is griffe.DocstringSectionKind.parameters
+                else "Other parameters"
+            )
             rows = ["| Name | Type | Default | Description |", "|---|---|---|---|"]
             for p in value:
                 rows.append(
@@ -223,7 +271,9 @@ def render_docstring(obj: griffe.Object) -> list[str]:
         elif kind in (griffe.DocstringSectionKind.attributes,):
             rows = ["| Name | Type | Description |", "|---|---|---|"]
             for a in value:
-                rows.append(f"| `{cell(a.name)}` | {code_cell(a.annotation or '')} | {cell(a.description)} |")
+                rows.append(
+                    f"| `{cell(a.name)}` | {code_cell(a.annotation or '')} | {cell(a.description)} |"
+                )
             out.append("**Attributes**\n\n" + "\n".join(rows))
         elif kind in (
             griffe.DocstringSectionKind.returns,
@@ -233,13 +283,20 @@ def render_docstring(obj: griffe.Object) -> list[str]:
             title = kind.value.capitalize()
             rows = ["| Type | Description |", "|---|---|"]
             for r in value:
-                rows.append(f"| {code_cell(r.annotation or '')} | {cell(r.description)} |")
+                rows.append(
+                    f"| {code_cell(r.annotation or '')} | {cell(r.description)} |"
+                )
             out.append(f"**{title}**\n\n" + "\n".join(rows))
-        elif kind in (griffe.DocstringSectionKind.raises, griffe.DocstringSectionKind.warns):
+        elif kind in (
+            griffe.DocstringSectionKind.raises,
+            griffe.DocstringSectionKind.warns,
+        ):
             title = "Raises" if kind is griffe.DocstringSectionKind.raises else "Warns"
             rows = ["| Exception | Description |", "|---|---|"]
             for r in value:
-                rows.append(f"| {code_cell(r.annotation or '')} | {cell(r.description)} |")
+                rows.append(
+                    f"| {code_cell(r.annotation or '')} | {cell(r.description)} |"
+                )
             out.append(f"**{title}**\n\n" + "\n".join(rows))
         elif kind is griffe.DocstringSectionKind.examples:
             parts = ["**Examples**"]
@@ -251,7 +308,10 @@ def render_docstring(obj: griffe.Object) -> list[str]:
             out.append("\n\n".join(parts))
         elif kind is griffe.DocstringSectionKind.admonition:
             title = value.title or value.kind.capitalize()
-            body = "\n".join(f"> {line}" if line else ">" for line in value.contents.strip().splitlines())
+            body = "\n".join(
+                f"> {line}" if line else ">"
+                for line in value.contents.strip().splitlines()
+            )
             out.append(f"> **{title}**\n>\n{body}")
         elif kind is griffe.DocstringSectionKind.deprecated:
             out.append(f"> **Deprecated** {value.version or ''}: {value.description}")
@@ -277,17 +337,28 @@ def attribute_row(attr: griffe.Attribute) -> tuple[str, str, str, str]:
             description = match.group(2)
         factory = FIELD_FACTORY.search(value)
         plain = FIELD_DEFAULT.search(value)
-        default = f"{factory.group(1).strip()}()" if factory else (plain.group(1).strip() if plain else "")
+        default = (
+            f"{factory.group(1).strip()}()"
+            if factory
+            else (plain.group(1).strip() if plain else "")
+        )
     if len(default) > 60:
         default = default[:57] + "..."
     return attr.name, str(attr.annotation or ""), default, description
 
 
 def attribute_table(attrs: list[griffe.Attribute], title: str) -> str:
-    rows = [f"**{title}**", "", "| Name | Type | Default | Description |", "|---|---|---|---|"]
+    rows = [
+        f"**{title}**",
+        "",
+        "| Name | Type | Default | Description |",
+        "|---|---|---|---|",
+    ]
     for attr in attrs:
         name, annotation, default, description = attribute_row(attr)
-        rows.append(f"| `{cell(name)}` | {code_cell(annotation)} | {code_cell(default)} | {cell(description)} |")
+        rows.append(
+            f"| `{cell(name)}` | {code_cell(annotation)} | {code_cell(default)} | {cell(description)} |"
+        )
     return "\n".join(rows)
 
 
@@ -333,13 +404,24 @@ def render_class(cls: griffe.Class, level: int, qualname: str) -> list[str]:
         out.append("Bases: " + ", ".join(f"`{b}`" for b in bases))
     out += render_docstring(cls)
     members = own_members(cls)
-    attrs = [m for m in members if isinstance(m, griffe.Attribute) and is_shown_attribute(m)]
+    attrs = [
+        m for m in members if isinstance(m, griffe.Attribute) and is_shown_attribute(m)
+    ]
     if attrs:
-        out.append(attribute_table(attrs, "Fields" if any("pydantic" in b.lower() or b == "BaseModel" for b in bases) else "Attributes"))
+        out.append(
+            attribute_table(
+                attrs,
+                "Fields"
+                if any("pydantic" in b.lower() or b == "BaseModel" for b in bases)
+                else "Attributes",
+            )
+        )
     out.append(f"[Source]({source_url(cls)})")
     for member in members:
         if isinstance(member, griffe.Function) and documented(member):
-            out += render_function(member, min(level + 1, 6), f"{cls.name}.{member.name}")
+            out += render_function(
+                member, min(level + 1, 6), f"{cls.name}.{member.name}"
+            )
         elif isinstance(member, griffe.Class) and documented(member):
             out += render_class(member, min(level + 1, 6), f"{cls.name}.{member.name}")
     return out
@@ -350,14 +432,30 @@ def render_module(mod: griffe.Module, level: int) -> list[str]:
     out += render_docstring(mod)
     out.append(f"[Source]({source_url(mod)})")
     members = own_members(mod)
-    attrs = [m for m in members if isinstance(m, griffe.Attribute) and (documented(m) or "module-attribute" in m.labels)]
+    attrs = [
+        m
+        for m in members
+        if isinstance(m, griffe.Attribute)
+        and (documented(m) or "module-attribute" in m.labels)
+    ]
     attrs = [a for a in attrs if not a.name.isupper() or documented(a)]
     if attrs:
-        rows = ["**Module attributes**", "", "| Name | Value | Description |", "|---|---|---|"]
+        rows = [
+            "**Module attributes**",
+            "",
+            "| Name | Value | Description |",
+            "|---|---|---|",
+        ]
         for attr in attrs:
             name, annotation, default, description = attribute_row(attr)
-            value = f"{annotation} = {default}" if annotation and default else annotation or default
-            rows.append(f"| `{cell(name)}` | {code_cell(value)} | {cell(description)} |")
+            value = (
+                f"{annotation} = {default}"
+                if annotation and default
+                else annotation or default
+            )
+            rows.append(
+                f"| `{cell(name)}` | {code_cell(value)} | {cell(description)} |"
+            )
         out.append("\n".join(rows))
     for member in members:
         if isinstance(member, griffe.Class) and documented(member):
@@ -374,8 +472,12 @@ def yaml_string(text: str) -> str:
 def render_page(package: griffe.Module, slug: str, title: str, paths: list[str]) -> str:
     objects = [package[path.removeprefix("recensio.")] for path in paths]
     names = [f"`{p}`" for p in paths]
-    listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
-    description = f"Reference for {listed.replace('`', '')}, generated from the docstrings."
+    listed = (
+        names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    )
+    description = (
+        f"Reference for {listed.replace('`', '')}, generated from the docstrings."
+    )
     body: list[str] = []
     for obj in objects:
         if isinstance(obj, griffe.Module):
@@ -397,12 +499,16 @@ def render_page(package: griffe.Module, slug: str, title: str, paths: list[str])
 
 
 def main() -> int:
-    package = griffe.load("recensio", search_paths=[str(SRC)], docstring_parser="google")
+    package = griffe.load(
+        "recensio", search_paths=[str(SRC)], docstring_parser="google"
+    )
     if OUT.exists():
         shutil.rmtree(OUT)
     OUT.mkdir(parents=True)
     for slug, title, paths in PAGES:
-        (OUT / f"{slug}.md").write_text(render_page(package, slug, title, paths), encoding="utf-8")
+        (OUT / f"{slug}.md").write_text(
+            render_page(package, slug, title, paths), encoding="utf-8"
+        )
     meta = {"title": "API reference", "pages": [slug for slug, _, _ in PAGES]}
     (OUT / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
     print(f"wrote {len(PAGES)} pages to {OUT.relative_to(ROOT)}")

@@ -1,0 +1,290 @@
+"""The three seams: segmenters, change sinks, and point-in-time on the read side."""
+
+from datetime import date
+
+import pytest
+
+from recensio import (
+    BruteForceIndex,
+    CallbackSink,
+    ExternalChunks,
+    HashingEmbedder,
+    Hit,
+    IndexSink,
+    Ledger,
+    Lines,
+    MemoryStore,
+    matches,
+    point_in_time,
+    to_chroma,
+    to_elasticsearch,
+    to_qdrant,
+    to_sql,
+)
+from recensio.records import GLOBAL_TAG
+
+D = date
+
+
+async def test_callback_sink_sees_each_change_and_replay_matches():
+    seen = []
+    ledger = Ledger(MemoryStore(), segmenter=Lines(), sinks=[CallbackSink(seen.append)])
+    doc, v1 = await ledger.create_document(
+        "p", "P", "a\nb", effective_from=D(2026, 1, 1)
+    )
+    v2 = await ledger.ingest(doc.id, "a\nB", effective_from=D(2026, 6, 1))
+    await ledger.withdraw(v2.id, "typo")
+    kinds = [(c.kind, c.version_number, len(c.added), len(c.updated)) for c in seen]
+    assert kinds == [("publish", 1, 2, 0), ("publish", 2, 1, 1), ("withdraw", 2, 0, 1)]
+    added = seen[1].added[0]
+    assert added.text == "B" and added.valid_from == D(2026, 6, 1)
+    assert seen[1].updated[0][1] == D(2026, 6, 1)  # "b" closed on the revision date
+    assert seen[2].removed == [added.id]  # the withdrawn interval disappears
+    assert seen[2].updated[0][1] is None  # and "b" is open again
+
+    replayed = []
+    assert await ledger.replay(CallbackSink(replayed.append)) == 3
+    assert [c.id for c in replayed] == [c.id for c in seen]
+    tail = []
+    await ledger.replay(CallbackSink(tail.append), since=v1.id)
+    assert [c.version_number for c in tail] == [2, 2]
+
+
+async def test_sinks_are_idempotent():
+    calls = []
+    sink = CallbackSink(calls.append)
+    ledger = Ledger(MemoryStore(), segmenter=Lines(), sinks=[sink])
+    await ledger.create_document("p", "P", "a", effective_from=D(2026, 1, 1))
+    await ledger.replay(sink)
+    assert len(calls) == 1
+
+
+async def test_index_sink_mirrors_into_a_vector_index():
+    index = BruteForceIndex()
+    ledger = Ledger(
+        MemoryStore(), segmenter=Lines(), sinks=[IndexSink(index, HashingEmbedder())]
+    )
+    doc, _ = await ledger.create_document(
+        "p", "P", "a\nb", effective_from=D(2026, 1, 1)
+    )
+    await ledger.ingest(doc.id, "a\nc", effective_from=D(2026, 6, 1))
+    assert await index.count() == 3
+    f = await ledger.filter_for(D(2026, 7, 1))
+    vec = (await HashingEmbedder().embed(["b"]))[0]
+    texts = {h.text for h in await index.query(vec, 10, f)}
+    assert texts == {"a", "c"}
+    f_old = await ledger.filter_for(D(2026, 2, 1))
+    assert {h.text for h in await index.query(vec, 10, f_old)} == {"a", "b"}
+
+
+async def test_edges_travel_in_change_sets():
+    from recensio import Pattern, RegexExtractor
+
+    seen = []
+    ledger = Ledger(
+        MemoryStore(),
+        segmenter=Lines(),
+        extractor=RegexExtractor([Pattern("rule", r"\b(R\d+)\b")]),
+        sinks=[CallbackSink(seen.append)],
+    )
+    doc, _ = await ledger.create_document(
+        "p", "P", "see R1", effective_from=D(2026, 1, 1), metadata={"entity": "doc:p"}
+    )
+    await ledger.ingest(doc.id, "see R2", effective_from=D(2026, 2, 1))
+    first = {(e.src, e.relation, e.dst) for e in seen[0].edges_added}
+    assert ("doc:p", "references", "rule:R1") in first
+    # the edge closes on the date its segment was replaced
+    assert any(
+        i.startswith("doc:p|references|rule:R1|") and d == D(2026, 2, 1)
+        for i, d in seen[1].edges_updated
+    )
+    edges_2 = {e.relation for e in seen[1].edges_added}
+    assert {"references", "supersedes"} <= edges_2
+
+
+def test_filter_translations():
+    f = point_in_time(D(2026, 6, 1), "acme", overlaid=["doc1"])
+    md_ok = {
+        "rc_scope": GLOBAL_TAG,
+        "rc_doc": "doc2",
+        "rc_valid_from": 20260101,
+        "rc_valid_to": 99991231,
+    }
+    assert matches(f, md_ok)
+    assert not matches(f, {**md_ok, "rc_doc": "doc1"})
+    assert not matches(f, {**md_ok, "rc_valid_to": 20260601})
+    chroma = to_chroma(f)
+    assert chroma == {
+        "$and": [
+            {
+                "$or": [
+                    {"rc_scope": {"$eq": "acme"}},
+                    {
+                        "$and": [
+                            {"rc_scope": {"$eq": GLOBAL_TAG}},
+                            {"rc_doc": {"$nin": ["doc1"]}},
+                        ]
+                    },
+                ]
+            },
+            {
+                "$and": [
+                    {"rc_valid_from": {"$lte": 20260601}},
+                    {"rc_valid_to": {"$gt": 20260601}},
+                ]
+            },
+        ]
+    }
+    sql, params = to_sql(f)
+    assert sql.startswith(
+        '(("rc_scope" = :p1 OR ("rc_scope" = :p2 AND "rc_doc" NOT IN (:p3)))'
+    )
+    assert params == {
+        "p1": "acme",
+        "p2": GLOBAL_TAG,
+        "p3": "doc1",
+        "p4": 20260601,
+        "p5": 20260601,
+    }
+    sql_n, args = to_sql(f, style="numeric")
+    assert "$5" in sql_n and len(args) == 5
+    es = to_elasticsearch(f)
+    assert es["bool"]["filter"][1]["bool"]["filter"][0] == {
+        "range": {"rc_valid_from": {"lte": 20260601}}
+    }
+    qd = to_qdrant(f)
+    assert {"key": "rc_valid_to", "range": {"gt": 20260601}} in qd["must"][1]["must"]
+
+
+def test_per_basis_dates():
+    f = point_in_time({"signed": D(2026, 1, 10), "*": D(2026, 3, 1)}, None)
+    base = {"rc_scope": GLOBAL_TAG, "rc_valid_from": 20260201, "rc_valid_to": 99991231}
+    assert not matches(
+        f, {**base, "basis": "signed"}
+    )  # in force only after the signing date
+    assert matches(f, {**base, "basis": "renewal"})  # falls back to "*"
+
+
+async def _two_versions():
+    ledger = Ledger(MemoryStore(), segmenter=Lines())
+    doc, _ = await ledger.create_document(
+        "terms",
+        "Terms",
+        "refund window: 30 days\nshipping: free",
+        effective_from=D(2025, 1, 1),
+    )
+    await ledger.ingest(
+        doc.id, "refund window: 14 days\nshipping: free", effective_from=D(2026, 1, 1)
+    )
+    return ledger
+
+
+async def test_post_filter_drops_what_was_not_in_force():
+    ledger = await _two_versions()
+    records = await ledger.records()
+    as_dicts = [{"id": r.id, "text": r.text, "metadata": r.flat()} for r in records]
+    kept = await ledger.post_filter(as_dicts, D(2026, 6, 1))
+    assert {h.text for h in kept} == {"refund window: 14 days", "shipping: free"}
+    ids_only = [{"id": r.id, "text": r.text} for r in records]  # no metadata: looked up
+    kept = await ledger.post_filter(ids_only, D(2025, 6, 1))
+    assert {h.text for h in kept} == {"refund window: 30 days", "shipping: free"}
+
+
+class FakeRAG:
+    """A host retriever that knows nothing about versions."""
+
+    def __init__(self, records):
+        self.records = records
+
+    async def search(self, query, k):
+        return [
+            {"id": r.id, "text": r.text, "score": 0.9 - i * 0.01, "metadata": r.flat()}
+            for i, r in enumerate(self.records)
+        ][:k]
+
+
+async def test_wrap_drops_a_superseded_segment():
+    ledger = await _two_versions()
+    rag = FakeRAG(await ledger.records())
+    wrapped = ledger.wrap(rag)
+    hits = await wrapped.search("refund window", k=5, as_of=D(2026, 6, 1))
+    texts = [h.text for h in hits]
+    assert "refund window: 30 days" not in texts
+    assert texts[0] == "refund window: 14 days"
+    assert set(hits[0].why) >= {"external", "lexical"}
+    assert hits[0].version_number == 2 and hits[0].valid_from == D(2026, 1, 1)
+    bare = ledger.wrap(rag, with_ledger=False)
+    assert [h.why for h in await bare.search("refund", k=1, as_of=D(2026, 6, 1))] == [
+        ["external"]
+    ]
+
+
+async def test_external_chunks_with_keys_version_by_key():
+    ledger = Ledger(MemoryStore())
+    chunks = ExternalChunks()
+    doc, v1 = await ledger.create_document(
+        "manual",
+        "Manual",
+        [
+            {"text": "Step one: open the lid", "key": "s1"},
+            {"text": "Step two: pour", "key": "s2"},
+        ],
+        effective_from=D(2026, 1, 1),
+        segmenter=chunks,
+    )
+    v2 = await ledger.ingest(
+        doc.id,
+        [
+            {"text": "Step one: open the lid", "key": "s1"},
+            {"text": "Step two: pour slowly", "key": "s2"},
+        ],
+        segmenter=chunks,
+        effective_from=D(2026, 2, 1),
+    )
+    assert (v2.added, v2.removed) == (1, 1)
+    d = await ledger.diff(v1.id, v2.id)
+    assert d.added[0].key == "s2" and d.added[0].order_key == d.removed[0].order_key
+
+
+def test_hit_from_flat_metadata_round_trips():
+    from recensio import Record
+
+    r = Record(
+        id="x",
+        text="t",
+        valid_from=D(2026, 1, 1),
+        document_id="d",
+        segment_id="s",
+        version_number=3,
+    )
+    hit = Hit.from_record(Record.from_flat("x", "t", r.flat()), 1.0, "dense")
+    assert (
+        hit.valid_from == D(2026, 1, 1)
+        and hit.version_number == 3
+        and hit.valid_to is None
+    )
+
+
+@pytest.mark.skipif(
+    __import__("importlib").util.find_spec("chromadb") is None,
+    reason="chromadb not installed",
+)
+async def test_chroma_sink_and_index_live():
+    import chromadb
+
+    from recensio.adapters.chroma import ChromaIndex, ChromaSink
+
+    col = chromadb.EphemeralClient().create_collection(
+        "rc_test", embedding_function=None, metadata={"hnsw:space": "cosine"}
+    )
+    emb = HashingEmbedder()
+    ledger = Ledger(MemoryStore(), segmenter=Lines(), sinks=[ChromaSink(col, emb)])
+    doc, _ = await ledger.create_document(
+        "p", "P", "a\nb", effective_from=D(2026, 1, 1)
+    )
+    await ledger.ingest(doc.id, "a\nc", effective_from=D(2026, 6, 1))
+    index = ChromaIndex(col)
+    hits = await index.query(
+        (await emb.embed(["b"]))[0], 10, await ledger.filter_for(D(2026, 7, 1))
+    )
+    assert {h.text for h in hits} == {"a", "c"}

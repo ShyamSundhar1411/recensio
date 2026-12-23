@@ -284,6 +284,34 @@ The router covers documents, versions (the DAG), diff, edit ops, ingest,
 merge, withdraw, publish, pin, point-in-time search, stats, compaction (a dry
 run by default) and archive.
 
+## Impact analysis
+
+Before a draft is published, ask what it would touch. `impact` is read-only:
+
+```python
+from recensio.impact import impact, SavedQuery
+
+draft = await ledger.ingest(doc.id, revised_text, effective_from=date(2026, 3, 1), draft=True)
+report = await impact(ledger, "refund-policy", draft.id,
+                      saved_queries=["refund window", SavedQuery(text="late returns", k=3)])
+print(report.summary())
+```
+
+The `ImpactReport` holds:
+
+- the segments the version adds, removes and moves against its first parent;
+- the entities whose defining segments change (and those only mentioned);
+- graph neighbours of those entities, one or two hops away (`hops=`), over
+  edges in force on the version's `effective_from`, each with its path;
+- pinned versions of the document it would supersede on or after
+  `effective_from`, with each pin's reason and ref and the dates affected, so
+  the decisions that relied on them can be re-checked;
+- for each saved query (text, `k`, optional `offset_days`), the top-k the day
+  before and the day of `effective_from`, and what entered or left.
+
+A draft is analysed as if it were published now; nothing is written.
+
+
 ## Customising for your project
 
 - **Units of change**: pick a segmenter per document (`Lines`, `Paragraphs`,

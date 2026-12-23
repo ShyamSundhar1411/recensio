@@ -3,6 +3,13 @@
 All notable changes to Recensio are recorded here. The project follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+- `recensio.impact.impact`: read-only impact analysis of a draft or version
+  (segments changed, entities redefined, graph neighbours over edges valid on
+  its effective date, pins it would supersede, saved-query top-k changes) as
+  an `ImpactReport` with `summary()`.
+
 ## [0.1.0] - 2026-12-23
 
 First release.

@@ -66,6 +66,7 @@ async def _run(args: argparse.Namespace) -> int:
         k=args.k,
         name=args.name or args.pipeline,
         metadata={"golden": args.golden, "factory": args.pipeline},
+        optimizer=args.optimizer,
     )
     if args.out:
         report.save(args.out, queries=not args.summary_only)
@@ -83,6 +84,10 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--k", type=int, default=10)
     run.add_argument("--name")
     run.add_argument("--tag", action="append", help="only queries with this tag")
+    run.add_argument(
+        "--optimizer",
+        help="plan each search: rule, cost, fast, balanced, audit-exact...",
+    )
     run.add_argument("--no-tags", action="store_true", help="overall row only")
     run.add_argument(
         "--summary-only", action="store_true", help="omit per-query detail"

@@ -83,6 +83,7 @@ class QueryResult(BaseModel):
     credited: int = Field(0, description="hits credited to a target")
     hits: list[HitView] = Field(default_factory=list)
     error: str | None = None
+    plan: str | None = Field(None, description="fingerprint of the plan, if planned")
 
 
 def violation(hit: Hit, query: GoldenQuery, basis_field: str = "basis") -> str | None:

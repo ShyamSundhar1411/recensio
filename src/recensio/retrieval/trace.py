@@ -73,7 +73,7 @@ def drop_reason(hit: Hit, ctx: Context) -> str:
     """Why `PointInTime` would refuse `hit` in this context."""
     record: Record | None = None
     if ctx.corpus is not None:
-        record = ctx.corpus.records.get(hit.id)
+        record = ctx.corpus.record(hit.id)
     if record is None and hit.has_provenance():
         record = hit.record()
     if record is None:

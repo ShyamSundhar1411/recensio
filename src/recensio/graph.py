@@ -107,6 +107,8 @@ class KnowledgeGraph:
         edges: list[Edge] = []
         for r in records:
             key = f"{r.document_id}:{r.segment_id}" if r.segment_id else r.id
+            if r.window_of:
+                key = f"{key}@{r.start}"
             if key not in cache:
                 cache[key] = extractor.extract(r.text, dict(r.metadata))
             edges.extend(edges_for(r, cache[key]))

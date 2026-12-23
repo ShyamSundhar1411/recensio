@@ -48,7 +48,8 @@ class Context:
 class Channel(Protocol):
     name: str
 
-    async def retrieve(self, query: str, ctx: Context) -> list[Hit]: ...
+    async def retrieve(self, query: str, ctx: Context) -> list[Hit]:
+        ...
 
 
 def _require(ctx: Context) -> Corpus:
@@ -129,7 +130,7 @@ class Dense:
         for r in results:
             if r.score < self.min_score:
                 continue
-            record = (ctx.corpus.records.get(r.id) if ctx.corpus else None) or (
+            record = (ctx.corpus.record(r.id) if ctx.corpus else None) or (
                 Record.from_flat(r.id, r.text, r.metadata)
             )
             hits.append(Hit.from_record(record, r.score, self.name))
@@ -138,7 +139,7 @@ class Dense:
 
 def _label(node: str, corpus: Corpus) -> str:
     if node.startswith("rec:"):
-        r = corpus.records.get(node[4:])
+        r = corpus.record(node[4:])
         if r is not None:
             return f"{r.document_key or r.document_id}#{r.segment_id[:8]}"
     return node
@@ -168,7 +169,7 @@ class Graph:
         def valid(edge: Edge) -> bool:
             ok = valid_cache.get(edge.record_id)
             if ok is None:
-                record = corpus.records.get(edge.record_id)
+                record = corpus.record(edge.record_id)
                 ok = record is not None and ctx.record_valid(record)
                 valid_cache[edge.record_id] = ok
             return ok
@@ -213,7 +214,8 @@ class Graph:
 
 
 class Searchable(Protocol):
-    async def search(self, query: str, k: int) -> Sequence[Any]: ...
+    async def search(self, query: str, k: int) -> Sequence[Any]:
+        ...
 
 
 def to_hit(item: Any, rank: int) -> Hit:
@@ -262,11 +264,9 @@ class External:
         hits = []
         for rank, item in enumerate(items):
             hit = to_hit(item, rank)
-            if not hit.has_provenance() and ctx.corpus and hit.id in ctx.corpus.records:
-                known = Hit.from_record(
-                    ctx.corpus.records[hit.id], hit.score, self.name
-                )
-                hit = known
+            known = ctx.corpus.record(hit.id) if ctx.corpus else None
+            if not hit.has_provenance() and known is not None:
+                hit = Hit.from_record(known, hit.score, self.name)
             hit.why = [self.name]
             hit.channel_scores = {self.name: hit.score}
             hits.append(hit)

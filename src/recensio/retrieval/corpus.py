@@ -2,17 +2,25 @@
 
 Any host can build one from its own records (worked examples, FAQs, chunks
 with validity); the ledger builds one per scope from its versions.
+
+Records longer than `windows.max_chars` are searched as bounded, overlapping
+windows (see `recensio.segment.Windows`): `records` holds the windows, each
+with the validity, version and segment of its whole record, `window_of` and
+its offsets; `record(id)` finds a window or a whole record by id.
 """
 
 from typing import Iterable, Mapping
 
 from recensio.extract import QUERY, EntityExtractor, Extraction, RegexExtractor
 from recensio.filters import AsOf, Filter, matches, point_in_time
-from recensio.graph import Edge, KnowledgeGraph
+from recensio.graph import Edge, KnowledgeGraph, rec_node
 from recensio.records import Record
 from recensio.retrieval.bm25 import BM25, Tokenizer
 from recensio.retrieval.embed import Embedder
 from recensio.retrieval.index import BruteForceIndex
+from recensio.segment import Windows
+
+DEFAULT_WINDOWS = Windows()
 
 
 class Corpus:
@@ -26,13 +34,29 @@ class Corpus:
         extra_edges: Iterable[Edge] = (),
         basis_field: str = "basis",
         extraction_cache: dict[str, Extraction] | None = None,
+        windows: Windows | None = DEFAULT_WINDOWS,
     ) -> None:
-        self.records: dict[str, Record] = {r.id: r for r in records}
+        self.windows = windows
+        # whole records that were cut into windows, and their windows' ids
+        self.whole: dict[str, Record] = {}
+        self.windows_of: dict[str, list[str]] = {}
+        self.records: dict[str, Record] = {}
+        for r in records:
+            spans = (
+                windows.spans(r.text) if windows is not None and not r.window_of else []
+            )
+            if len(spans) <= 1:
+                self.records[r.id] = r
+                continue
+            self.whole[r.id] = r
+            parts = [r.window(s, e) for s, e in spans]
+            self.windows_of[r.id] = [w.id for w in parts]
+            self.records.update((w.id, w) for w in parts)
         self.extractor = extractor or RegexExtractor()
         self.tokenizer = tokenizer or Tokenizer()
         # scope -> documents it overlays (their global records are hidden from it)
         self.overlaid = {s: set(d) for s, d in (overlaid or {}).items()}
-        self.extra_edges = list(extra_edges)
+        self.extra_edges = [self._onto_windows(e) for e in extra_edges]
         self.basis_field = basis_field
         self._extractions = extraction_cache if extraction_cache is not None else {}
         self._bm25: BM25 | None = None
@@ -41,6 +65,31 @@ class Corpus:
 
     def __len__(self) -> int:
         return len(self.records)
+
+    def record(self, record_id: str) -> Record | None:
+        """A searchable record (or window) by id, or a whole record that was
+        cut into windows."""
+        return self.records.get(record_id) or self.whole.get(record_id)
+
+    def _onto_windows(self, edge: Edge) -> Edge:
+        """An edge between whole records, re-attached to their first windows."""
+
+        def node(n: str) -> str:
+            ids = self.windows_of.get(n[4:]) if n.startswith("rec:") else None
+            return rec_node(ids[0]) if ids else n
+
+        src, dst = node(edge.src), node(edge.dst)
+        if (src, dst) == (edge.src, edge.dst):
+            return edge
+        return Edge(
+            src,
+            edge.relation,
+            dst,
+            edge.record_id,
+            edge.scope,
+            edge.valid_from,
+            edge.valid_to,
+        )
 
     @property
     def bm25(self) -> BM25:

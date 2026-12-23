@@ -110,7 +110,7 @@ class PointInTime:
     def keep(self, hit: Hit, ctx: Context) -> bool:
         record: Record | None = None
         if ctx.corpus is not None:
-            record = ctx.corpus.records.get(hit.id)
+            record = ctx.corpus.record(hit.id)
         if record is None and hit.has_provenance():
             record = hit.record()
         if record is None:

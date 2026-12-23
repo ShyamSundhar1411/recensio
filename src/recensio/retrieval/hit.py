@@ -32,10 +32,18 @@ class Hit(BaseModel):
     valid_from: date | None = None
     valid_to: date | None = None
     scope: str | None = None
+    start: int | None = Field(
+        None, description="Offset of `text` in the segment's text (inclusive)"
+    )
+    end: int | None = Field(None, description="Offset of its end (exclusive)")
+    window_of: str = Field(
+        "", description="Id of the whole record when this hit is a window of it"
+    )
     metadata: dict[str, Any] = Field(default_factory=dict)
 
     @classmethod
     def from_record(cls, record: Record, score: float, channel: str) -> "Hit":
+        start, end = record.span
         return cls(
             id=record.id,
             text=record.text,
@@ -50,6 +58,9 @@ class Hit(BaseModel):
             valid_from=record.valid_from,
             valid_to=record.valid_to,
             scope=record.scope,
+            start=start,
+            end=end,
+            window_of=record.window_of,
             metadata=dict(record.metadata),
         )
 
@@ -69,4 +80,7 @@ class Hit(BaseModel):
             version_id=self.version_id,
             version_number=self.version_number,
             metadata=self.metadata,
+            start=self.start or 0,
+            end=self.end if self.window_of else None,
+            window_of=self.window_of,
         )

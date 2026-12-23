@@ -69,7 +69,7 @@ from recensio.retention import (
     StorageThresholds,
 )
 from recensio.retrieval.channels import Context, Searchable, to_hit
-from recensio.retrieval.corpus import Corpus
+from recensio.retrieval.corpus import DEFAULT_WINDOWS, Corpus
 from recensio.retrieval.hit import Hit
 from recensio.retrieval.pipeline import Pipeline, PointInTime, external, hybrid_graph
 from recensio.segment import (
@@ -78,6 +78,7 @@ from recensio.segment import (
     Piece,
     Segment,
     Segmenter,
+    Windows,
     hash_pieces,
     segment_id,
 )
@@ -141,6 +142,7 @@ class Ledger:
         on_alert: AlertHook | None = None,
         clock: Callable[[], datetime] = utcnow,
         usage_batch: int = 500,
+        windows: Windows | None = DEFAULT_WINDOWS,
     ) -> None:
         self.store = store
         self.normaliser = normaliser or Normaliser()
@@ -155,6 +157,7 @@ class Ledger:
         self.on_alert = on_alert
         self.clock = clock
         self.usage_batch = usage_batch
+        self.windows = windows
         self._last: datetime | None = None
         self._generation = 0
         self._records_cache: dict[tuple, tuple[list[Record], list[Edge]]] = {}
@@ -958,6 +961,7 @@ class Ledger:
             extra_edges=edges,
             basis_field=self.basis_field,
             extraction_cache=self._extractions,
+            windows=self.windows,
         )
 
     async def filter_for(
@@ -989,8 +993,9 @@ class Ledger:
         out = []
         for rank, item in enumerate(hits):
             hit = to_hit(item, rank)
-            if hit.id in corpus.records and not hit.has_provenance():
-                hit = Hit.from_record(corpus.records[hit.id], hit.score, hit.why[0])
+            known = corpus.record(hit.id)
+            if known is not None and not hit.has_provenance():
+                hit = Hit.from_record(known, hit.score, hit.why[0])
             if keep.keep(hit, ctx):
                 out.append(hit)
         return out

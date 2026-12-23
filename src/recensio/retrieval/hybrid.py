@@ -11,11 +11,12 @@ from typing import Iterable, Mapping
 from recensio.extract import EntityExtractor
 from recensio.filters import AsOf
 from recensio.records import Record
-from recensio.retrieval.corpus import Corpus
+from recensio.retrieval.corpus import DEFAULT_WINDOWS, Corpus
 from recensio.retrieval.dedupe import Dedupe
 from recensio.retrieval.embed import Embedder
 from recensio.retrieval.hit import Hit
 from recensio.retrieval.pipeline import RRF, Pipeline, hybrid_graph, linear
+from recensio.segment import Windows
 
 
 class HybridRetriever:
@@ -30,7 +31,9 @@ class HybridRetriever:
         oversample: int = 4,
         basis_field: str = "basis",
         dedupe: Dedupe | None = Dedupe(),
+        windows: Windows | None = DEFAULT_WINDOWS,
     ) -> None:
+        self.windows = windows
         fuse = RRF(k=rrf_k, weights=dict(weights) if weights else RRF().weights)
         preset = hybrid_graph if graph else linear
         self.pipeline: Pipeline = preset(
@@ -53,6 +56,7 @@ class HybridRetriever:
                 extractor=self.extractor,
                 overlaid=overlaid,
                 basis_field=self.basis_field,
+                windows=self.windows,
             )
         return self.corpus
 

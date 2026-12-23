@@ -9,7 +9,7 @@ with the validity, version and segment of its whole record, `window_of` and
 its offsets; `record(id)` finds a window or a whole record by id.
 """
 
-from typing import Iterable, Mapping
+from typing import Any, Iterable, Mapping
 
 from recensio.extract import QUERY, EntityExtractor, Extraction, RegexExtractor
 from recensio.filters import AsOf, Filter, matches, point_in_time
@@ -63,7 +63,9 @@ class Corpus:
         self._bm25: BM25 | None = None
         self._graph: KnowledgeGraph | None = None
         self._dense: dict[str, BruteForceIndex] = {}
-        self._masks: dict[str, list[bool]] = {}
+        self._masks: dict[Any, list[bool]] = {}
+        self._mask_hits = 0
+        self._mask_misses = 0
 
     def __len__(self) -> int:
         return len(self.records)
@@ -134,18 +136,31 @@ class Corpus:
                     out.append(above)
         return out
 
+    def mask(self, ctx: Any) -> list[bool] | None:
+        """The validity mask for a channel context (its date, scope, overlays)."""
+        return self.valid_mask(ctx.filter())
+
+    def mask_stats(self) -> tuple[int, int]:
+        """(hits, misses) of the mask cache."""
+        return self._mask_hits, self._mask_misses
+
     def valid_mask(self, f: Filter | None) -> list[bool] | None:
         """For each record in BM25 order, whether `f` keeps it (cached per
         filter; None when there is no filter)."""
         if f is None:
             return None
-        key = repr(f)
+        return self._cached_mask(repr(f), f)
+
+    def _cached_mask(self, key: Any, f: Filter) -> list[bool]:
         mask = self._masks.get(key)
-        if mask is None:
-            mask = [matches(f, self.records[i].flat()) for i in self.bm25.ids]
-            if len(self._masks) >= MASKS_KEPT:
-                self._masks.pop(next(iter(self._masks)))
-            self._masks[key] = mask
+        if mask is not None:
+            self._mask_hits += 1
+            return mask
+        self._mask_misses += 1
+        mask = [matches(f, self.records[i].flat()) for i in self.bm25.ids]
+        if len(self._masks) >= MASKS_KEPT:
+            self._masks.pop(next(iter(self._masks)))
+        self._masks[key] = mask
         return mask
 
     def filter(self, as_of: AsOf, scope: str | None) -> Filter:

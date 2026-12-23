@@ -71,6 +71,7 @@ class Exact:
     name: str = "exact"
     seeded: bool = False
     prefilter: bool = True
+    uses_entities = True  # reads the query as given, even when it is rewritten
 
     async def retrieve(self, query: str, ctx: Context) -> list[Hit]:
         corpus = _require(ctx)
@@ -78,7 +79,7 @@ class Exact:
         if not ordered:
             return []
         graph = corpus.graph
-        valid = corpus.valid_mask(ctx.filter()) if self.prefilter else None
+        valid = corpus.mask(ctx) if self.prefilter else None
         lexical = dict(corpus.bm25.search(query, len(corpus), valid))
         if valid is not None:
             keep = {i for i, ok in zip(corpus.bm25.ids, valid) if ok}
@@ -113,7 +114,7 @@ class BM25:
 
     async def retrieve(self, query: str, ctx: Context) -> list[Hit]:
         corpus = _require(ctx)
-        valid = corpus.valid_mask(ctx.filter()) if self.prefilter else None
+        valid = corpus.mask(ctx) if self.prefilter else None
         return [
             Hit.from_record(corpus.records[i], s, self.name)
             for i, s in corpus.bm25.search(query, ctx.limit, valid)
@@ -177,6 +178,7 @@ class Graph:
     seed_hits: int = 5
     name: str = "graph"
     seeded: bool = True
+    uses_entities = True
 
     async def retrieve(self, query: str, ctx: Context) -> list[Hit]:
         corpus = _require(ctx)

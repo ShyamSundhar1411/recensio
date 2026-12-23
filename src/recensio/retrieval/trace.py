@@ -73,6 +73,10 @@ class SearchTrace:
     rounds: list[Round] = field(default_factory=list)
     reranked: bool = False
     stages_ms: dict[str, float] = field(default_factory=dict)
+    # the query the text-scoring channels saw, when the pipeline rewrites it
+    query: str | None = None
+    # look up candidates a filtering channel withheld (Dropped stage "pushdown")
+    probe_withheld: bool = True
 
     @property
     def last(self) -> Round | None:

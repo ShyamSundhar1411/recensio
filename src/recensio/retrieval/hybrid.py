@@ -6,7 +6,7 @@ have records (from the ledger or your own corpus) and want one call.
 """
 
 from datetime import datetime
-from typing import Iterable, Mapping
+from typing import Any, Iterable, Mapping
 
 from recensio.extract import EntityExtractor
 from recensio.filters import AsOf
@@ -32,8 +32,10 @@ class HybridRetriever:
         basis_field: str = "basis",
         dedupe: Dedupe | None = Dedupe(),
         windows: Windows | None = DEFAULT_WINDOWS,
+        optimizer: Any = None,
     ) -> None:
         self.windows = windows
+        self.optimizer = optimizer
         fuse = RRF(k=rrf_k, weights=dict(weights) if weights else RRF().weights)
         preset = hybrid_graph if graph else linear
         self.pipeline: Pipeline = preset(
@@ -74,5 +76,11 @@ class HybridRetriever:
         if corpus is None:
             raise ValueError("index() some records first, or pass a corpus")
         return await self.pipeline.search(
-            query, k, corpus=corpus, as_of=as_of, scope=scope, known_at=known_at
+            query,
+            k,
+            corpus=corpus,
+            as_of=as_of,
+            scope=scope,
+            known_at=known_at,
+            optimizer=self.optimizer,
         )

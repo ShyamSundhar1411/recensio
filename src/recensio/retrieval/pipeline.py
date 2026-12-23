@@ -27,7 +27,7 @@ import asyncio
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Awaitable, Callable, Iterable, Mapping, Sequence, Sized
+from typing import Any, Awaitable, Callable, Iterable, Mapping, Sequence, Sized
 
 from recensio import tracing
 from recensio.filters import AsOf, matches, point_in_time
@@ -77,6 +77,7 @@ class RRF:
     k: int = 60
     weights: Mapping[str, float] = field(default_factory=lambda: dict(DEFAULT_WEIGHTS))
     pin_exact: bool = True
+    tiebreak: str = "evidence"  # "evidence" | "id" (before 0.2: id only)
 
     def __call__(self, results: Sequence[tuple[str, list[Hit]]]) -> list[Hit]:
         merged: dict[str, Hit] = {}
@@ -107,7 +108,7 @@ class RRF:
             key=lambda h: (
                 0 if self.pin_exact and "exact" in h.why else 1,
                 -h.score,
-                -round(evidence[h.id], 9),
+                -round(evidence[h.id], 9) if self.tiebreak == "evidence" else 0.0,
                 h.id,
             )
         )
@@ -148,7 +149,11 @@ class Pipeline:
         oversample: int = 4,
         max_rounds: int = 4,
         dedupe: Dedupe | None = Dedupe(),
+        filter_stage: str = "channel",
+        query_rewrite: Callable[[str], str] | None = None,
     ) -> None:
+        if filter_stage not in ("channel", "fused"):
+            raise ValueError('filter_stage is "channel" or "fused"')
         self.channels = list(channels)
         self.fuse = fuse or RRF()
         self.filter = filter or PointInTime()
@@ -156,6 +161,36 @@ class Pipeline:
         self.dedupe = dedupe
         self.oversample = oversample
         self.max_rounds = max_rounds
+        # "channel": filter each channel's list before fusion (the default);
+        # "fused": filter the fused list, as before 0.2 (the `legacy` preset).
+        self.filter_stage = filter_stage
+        # Applied to the query for channels that score text (lexical, dense);
+        # channels that read entities (exact, graph) get the query as given.
+        self.query_rewrite = query_rewrite
+        # set when the pipeline was compiled from a plan (`recensio.plan`)
+        self.plan_info: dict | None = None
+        self.plan_est: dict | None = None
+
+    def _query_for(self, c: Channel, query: str, rewritten: str) -> str:
+        return query if getattr(c, "uses_entities", False) else rewritten
+
+    def _candidates(
+        self, results: Sequence[tuple[str, list[Hit]]], ctx: Context
+    ) -> list[Hit]:
+        """Fused hits in force, per `filter_stage`."""
+        if self.filter_stage == "fused":
+            return [h for h in self.fuse(results) if self.filter.keep(h, ctx)]
+        return self.fuse(self._valid(results, ctx))
+
+    def _saturated(
+        self,
+        channels: Sequence[Channel],
+        results: Sequence[tuple[str, list[Hit]]],
+        limit: int,
+    ) -> bool:
+        return any(
+            len(hits) >= _depth(c, limit) for c, (_, hits) in zip(channels, results)
+        )
 
     async def search(
         self,
@@ -168,9 +203,32 @@ class Pipeline:
         known_at: datetime | None = None,
         basis_field: str | None = None,
         trace: SearchTrace | None = None,
+        optimizer: Any = None,
     ) -> list[Hit]:
         """Fused, point-in-time hits. Pass a `SearchTrace` to record what each
-        stage did (see `recensio.retrieval.trace`); it changes nothing else."""
+        stage did (see `recensio.retrieval.trace`); it changes nothing else.
+        `optimizer` plans the search first (see `recensio.plan`); None runs
+        this pipeline as is."""
+        if optimizer is not None:
+            from recensio.plan import PlanContext, execute, make_plan, resolve
+
+            opt = resolve(optimizer)
+            ctx = PlanContext(
+                base=self, corpus=corpus, as_of=as_of, scope=scope, known_at=known_at
+            )
+            plan = await make_plan(opt, query, k, ctx)
+            if trace is not None:
+                return await plan.pipeline.search(
+                    query,
+                    k,
+                    corpus=corpus,
+                    as_of=as_of,
+                    scope=scope,
+                    known_at=known_at,
+                    basis_field=basis_field,
+                    trace=trace,
+                )
+            return await execute(plan, ctx, observe=getattr(opt, "observe", None))
         if tracing.enabled():
             return await self._spanned(
                 query, k, corpus, as_of, scope, known_at, basis_field, trace
@@ -186,6 +244,7 @@ class Pipeline:
         )
         basis = basis_field or (corpus.basis_field if corpus else "basis")
         limit = max(k * self.oversample, k)
+        q = self.query_rewrite(query) if self.query_rewrite else query
         kept: list[Hit] = []
         for _ in range(self.max_rounds):
             ctx = Context(
@@ -202,21 +261,28 @@ class Pipeline:
             results = list(
                 zip(
                     [c.name for c in first],
-                    await asyncio.gather(*(c.retrieve(query, ctx) for c in first)),
+                    await asyncio.gather(
+                        *(c.retrieve(self._query_for(c, query, q), ctx) for c in first)
+                    ),
                 )
             )
             if later:
-                ctx.seeds = self.fuse(self._valid(results, ctx))
+                ctx.seeds = self._candidates(results, ctx)
                 results += list(
                     zip(
                         [c.name for c in later],
-                        await asyncio.gather(*(c.retrieve(query, ctx) for c in later)),
+                        await asyncio.gather(
+                            *(
+                                c.retrieve(self._query_for(c, query, q), ctx)
+                                for c in later
+                            )
+                        ),
                     )
                 )
-            kept = self.fuse(self._valid(results, ctx))
+            kept = self._candidates(results, ctx)
             if self.dedupe is not None:
                 kept, _ = self.dedupe(kept, as_of is not None)
-            saturated = any(len(hits) >= limit for _, hits in results)
+            saturated = self._saturated(first + later, results, limit)
             if len(kept) >= k or not saturated:
                 break
             limit *= 2
@@ -238,6 +304,27 @@ class Pipeline:
             return ok
 
         return [(name, [h for h in hits if keep(h)]) for name, hits in results]
+
+    async def explain(
+        self,
+        query: str,
+        k: int = 8,
+        *,
+        corpus: Corpus | None = None,
+        as_of: AsOf = None,
+        scope: str | None = None,
+        known_at: datetime | None = None,
+        optimizer: Any = None,
+        analyze: bool = False,
+    ):
+        """The `Plan` this pipeline would run under `optimizer` (see `recensio.plan`)."""
+        from recensio.plan import Identity, PlanContext, execute, make_plan, resolve
+
+        ctx = PlanContext(
+            base=self, corpus=corpus, as_of=as_of, scope=scope, known_at=known_at
+        )
+        plan = await make_plan(resolve(optimizer) or Identity(), query, k, ctx)
+        return await execute(plan, ctx, analyze=True) if analyze else plan
 
     async def _spanned(
         self,
@@ -261,6 +348,7 @@ class Pipeline:
             "scope": scope,
             "known_at": known_at,
             "channels": [c.name for c in self.channels],
+            **(self.plan_info or {}),
         }
         query_in = {"query": query} if tracing.captures("retrieval") else None
         with tracing.span("recensio.search", "retriever", attrs, query_in) as s:
@@ -302,13 +390,20 @@ class Pipeline:
         )
         basis = basis_field or (corpus.basis_field if corpus else "basis")
         limit = max(k * self.oversample, k)
+        q = self.query_rewrite(query) if self.query_rewrite else query
+        trace.query = q
         kept: list[Hit] = []
 
         async def timed(c: Channel, ctx: Context) -> ChannelRun:
-            attrs = {"channel": c.name, "round": len(trace.rounds), "limit": ctx.limit}
+            attrs = {
+                "channel": c.name,
+                "round": len(trace.rounds),
+                "limit": _depth(c, ctx.limit),
+                **((self.plan_est or {}).get(c.name) or {}),
+            }
             with tracing.span(f"recensio.channel.{c.name}", "span", attrs) as s:
                 t0 = time.perf_counter()
-                hits = await c.retrieve(query, ctx)
+                hits = await c.retrieve(self._query_for(c, query, q), ctx)
                 run = ChannelRun(c.name, hits, (time.perf_counter() - t0) * 1000)
                 _channel_out(s, run)
             return run
@@ -330,47 +425,18 @@ class Pipeline:
             runs = list(await asyncio.gather(*(timed(c, ctx) for c in first)))
             results = [(r.name, r.hits) for r in runs]
             if later:
-                ctx.seeds = self.fuse(self._valid(results, ctx))
+                ctx.seeds = self._candidates(results, ctx)
                 rnd.seeds = [h.id for h in ctx.seeds]
                 more = list(await asyncio.gather(*(timed(c, ctx) for c in later)))
                 runs += more
                 results += [(r.name, r.hits) for r in more]
             rnd.channels = runs
-            with tracing.span(
-                "recensio.filter", "span", {"round": len(trace.rounds)}
-            ) as s:
-                t0 = time.perf_counter()
-                valid = self._valid(results, ctx)
-                kept_ids = {h.id for _, hits in valid for h in hits}
-                seen: set[str] = set()
-                for _, hits in results:
-                    for h in hits:
-                        if h.id not in kept_ids and h.id not in seen:
-                            seen.add(h.id)
-                            rnd.dropped.append(Dropped(h, drop_reason(h, ctx)))
-                if (
-                    corpus is not None
-                    and ctx.filter() is not None
-                    and any(getattr(c, "prefilter", False) for c in self.channels)
-                ):
-                    for i, score in corpus.bm25.search(query, limit):
-                        if i in kept_ids or i in seen:
-                            continue
-                        h = Hit.from_record(corpus.records[i], score, "lexical")
-                        if not self.filter.keep(h, ctx):
-                            seen.add(i)
-                            rnd.dropped.append(
-                                Dropped(h, drop_reason(h, ctx), "pushdown")
-                            )
-                trace.stages_ms["filter"] = (time.perf_counter() - t0) * 1000
-                _filter_out(s, rnd, kept_ids)
-            with tracing.span("recensio.fuse", "span", _fuse_attrs(self.fuse)) as s:
-                t0 = time.perf_counter()
-                fused = self.fuse(valid)
-                trace.stages_ms["fuse"] = (time.perf_counter() - t0) * 1000
-                tracing.set_attrs(s, {"round": len(trace.rounds), "fused": len(fused)})
-            rnd.fused = fused
-            kept = list(fused)
+            if self.filter_stage == "fused":
+                kept = self._fused_then_filtered(results, ctx, rnd, trace)
+            else:
+                kept = self._filtered_then_fused(
+                    query, results, ctx, rnd, trace, corpus, limit
+                )
             if self.dedupe is not None:
                 attrs = {"round": len(trace.rounds), **_dedupe_attrs(self.dedupe)}
                 with tracing.span("recensio.dedupe", "span", attrs) as s:
@@ -379,7 +445,7 @@ class Pipeline:
                     trace.stages_ms["dedupe"] = (time.perf_counter() - t0) * 1000
                     _dedupe_out(s, rnd, kept)
             rnd.kept = [h.id for h in kept]
-            saturated = any(len(hits) >= limit for _, hits in results)
+            saturated = self._saturated(first + later, results, limit)
             rnd.saturated = saturated
             if len(kept) >= k or not saturated:
                 break
@@ -395,6 +461,69 @@ class Pipeline:
                 trace.stages_ms["rerank"] = (time.perf_counter() - t0) * 1000
         trace.stages_ms["total"] = (time.perf_counter() - started) * 1000
         return kept[:k]
+
+    def _fused_then_filtered(self, results, ctx, rnd, trace) -> list[Hit]:
+        """Before 0.2: fuse every channel's list, then filter the fused list."""
+        with tracing.span("recensio.fuse", "span", _fuse_attrs(self.fuse)) as s:
+            t0 = time.perf_counter()
+            fused = self.fuse(results)
+            trace.stages_ms["fuse"] = (time.perf_counter() - t0) * 1000
+            tracing.set_attrs(s, {"round": len(trace.rounds), "fused": len(fused)})
+        rnd.fused = fused
+        kept: list[Hit] = []
+        with tracing.span("recensio.filter", "span", {"round": len(trace.rounds)}) as s:
+            t0 = time.perf_counter()
+            for h in fused:
+                if self.filter.keep(h, ctx):
+                    kept.append(h)
+                else:
+                    rnd.dropped.append(Dropped(h, drop_reason(h, ctx)))
+            trace.stages_ms["filter"] = (time.perf_counter() - t0) * 1000
+            _filter_out(s, rnd, kept)
+        return kept
+
+    def _filtered_then_fused(
+        self, query, results, ctx, rnd, trace, corpus, limit
+    ) -> list[Hit]:
+        with tracing.span("recensio.filter", "span", {"round": len(trace.rounds)}) as s:
+            t0 = time.perf_counter()
+            valid = self._valid(results, ctx)
+            kept_ids = {h.id for _, hits in valid for h in hits}
+            seen: set[str] = set()
+            for _, hits in results:
+                for h in hits:
+                    if h.id not in kept_ids and h.id not in seen:
+                        seen.add(h.id)
+                        rnd.dropped.append(Dropped(h, drop_reason(h, ctx)))
+            if (
+                trace.probe_withheld
+                and corpus is not None
+                and ctx.filter() is not None
+                and any(getattr(c, "prefilter", False) for c in self.channels)
+            ):
+                for i, score in corpus.bm25.search(query, limit):
+                    if i in kept_ids or i in seen:
+                        continue
+                    h = Hit.from_record(corpus.records[i], score, "lexical")
+                    if not self.filter.keep(h, ctx):
+                        seen.add(i)
+                        rnd.dropped.append(Dropped(h, drop_reason(h, ctx), "pushdown"))
+            trace.stages_ms["filter"] = (time.perf_counter() - t0) * 1000
+            _filter_out(s, rnd, kept_ids)
+        with tracing.span("recensio.fuse", "span", _fuse_attrs(self.fuse)) as s:
+            t0 = time.perf_counter()
+            fused = self.fuse(valid)
+            trace.stages_ms["fuse"] = (time.perf_counter() - t0) * 1000
+            tracing.set_attrs(s, {"round": len(trace.rounds), "fused": len(fused)})
+        rnd.fused = fused
+        return list(fused)
+
+
+def _depth(channel: Channel, limit: int) -> int:
+    """How deep `channel` is asked at this round's `limit` (a planned channel
+    may scale it; see `recensio.plan`)."""
+    depth_for = getattr(channel, "depth_for", None)
+    return depth_for(limit) if depth_for is not None else limit
 
 
 def _channel_out(span, run: ChannelRun) -> None:

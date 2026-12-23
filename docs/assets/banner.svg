@@ -23,13 +23,13 @@
   <rect width="1280" height="420" rx="20" fill="url(#bg)"/>
   <rect width="1280" height="420" rx="20" fill="url(#grid)"/>
 
-    <svg x="64" y="50" width="76" height="76" viewBox="30 30 452 452">
-    <defs><linearGradient id="rmark" x1="0" y1="64" x2="0" y2="470" gradientUnits="userSpaceOnUse"><stop offset="0.1" stop-color="#b8005c"/><stop offset="0.58" stop-color="#ee5c27"/><stop offset="1" stop-color="#f6731f"/></linearGradient></defs>
-    <g transform="translate(-12 0)" fill="url(#rmark)"><path d="M110 92 H300 A106 106 0 0 1 300 304 H176 V238 H300 A40 40 0 0 0 300 158 H176 V462 H110 Z"/><path d="M226 270 H304 L426 462 H346 Z"/></g>
+    <svg x="67.3" y="71.1" width="61.5" height="61.5" viewBox="136 160 480 480">
+    <defs><linearGradient id="rmark" x1="0" y1="196" x2="0" y2="604" gradientUnits="userSpaceOnUse"><stop offset="0.28" stop-color="#b8005c"/><stop offset="0.62" stop-color="#ee5c27"/><stop offset="0.82" stop-color="#f6731f"/></linearGradient><clipPath id="rmarkc"><rect x="0" y="150" width="800" height="454"/></clipPath></defs>
+    <g clip-path="url(#rmarkc)" fill="none" stroke="url(#rmark)" stroke-width="68"><path d="M207 640 V286 A56 56 0 0 1 263 230 H470 A56 56 0 0 1 470 342 H319"/><path d="M322 454 L582 714"/></g><g fill="url(#rmark)"><circle cx="319" cy="342" r="34"/><circle cx="322" cy="454" r="34"/></g>
   </svg>
   <g font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
-    <text x="152" y="128" font-size="64" font-weight="700" fill="#fafafa" letter-spacing="-2">Recensio</text>
-    <rect x="156" y="146" width="104" height="5" rx="2.5" fill="url(#accent)"/>
+    <text x="126" y="128" font-size="72" font-weight="700" fill="#fafafa" letter-spacing="-2">ecensio</text>
+    <rect x="74" y="148" width="104" height="5" rx="2.5" fill="url(#accent)"/>
     <text x="72" y="228" font-size="26" fill="#f4f4f5" fill-opacity="0.92">A temporal knowledge base for AI agents.</text>
     <text x="72" y="266" font-size="20" fill="#d4d4d8" fill-opacity="0.65">Full history as small changes · query any date · know what changed</text>
     <text x="72" y="294" font-size="20" fill="#d4d4d8" fill-opacity="0.65">and what every answer relied on · on top of any RAG</text>

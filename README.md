@@ -325,6 +325,14 @@ schema or to the store tables bumps the minor version.
 - **Query understanding and a cost-based retrieval planner** with `EXPLAIN`, date-filter pushdown, validity-aware BM25 postings, epoch-keyed caches, and fusion weights learned per query type.
 - **Loaders:** a source manifest synced on a schedule (fetch, archive fallback, extract, ingest the difference) with pluggable extractors.
 
+## Security
+
+The core depends only on `pydantic`. The optional `chroma` extra pulls in
+`chromadb`, and with it `orjson`. Both currently have open advisories with no
+patched release. If you use the Chroma adapter, follow those advisories and
+upgrade when fixes ship. Recensio never parses untrusted data with either
+package itself.
+
 ## License
 
 Not yet chosen. Until a licence file is added, all rights are reserved by the author.

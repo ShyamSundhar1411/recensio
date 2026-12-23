@@ -55,6 +55,12 @@ def resolve(optimizer: Any) -> Any:
     apart."""
     if optimizer is None or hasattr(optimizer, "plan"):
         return optimizer
+    if isinstance(optimizer, str) and optimizer.endswith(".json"):
+        from recensio.plan.tune import Tuned
+
+        return Tuned.load(optimizer)
+    if isinstance(optimizer, str) and optimizer == "tuned":
+        raise ValueError("tuned needs a profile: Tuned.load(path) or 'path.json'")
     if isinstance(optimizer, str):
         shared = _SHARED.get(optimizer)
         if shared is not None:

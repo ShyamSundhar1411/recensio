@@ -320,6 +320,9 @@ async def _evaluate(
         from recensio.plan import resolve
 
         optimizer = resolve(optimizer)
+        check = getattr(optimizer, "check", None)
+        if check is not None:
+            check(queries)  # a tuned profile refuses its own dev split
         target = with_optimizer(target, optimizer, ledger)
     search = as_search(target, corpus=corpus, ledger=ledger)
     for q in queries[:warmup]:

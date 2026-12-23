@@ -5,6 +5,13 @@ All notable changes to Recensio are recorded here. The project follows
 
 ## [Unreleased]
 
+- `tracing.instrument(..., backends=("langfuse",))` (or
+  `RECENSIO_TRACE_BACKENDS`) writes only the chosen backends' attributes, so
+  Langfuse, which keeps every raw attribute as metadata, no longer gets each
+  passage three times. Mapping attributes such as `as_of` per date basis are
+  flattened to `as_of.<basis>` keys instead of one JSON string. The tracing
+  guide notes Basic auth on self-hosted Langfuse v4 and reading traces back
+  through `/api/public/v2/observations`.
 - `python -m recensio.mcp --prefix P` (or `RECENSIO_PREFIX`) opens an
   existing store whose tables carry a prefix, through the same path as
   Studio: read-only SQLite connection unless `--write`, and a store with

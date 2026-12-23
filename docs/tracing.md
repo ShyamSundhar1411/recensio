@@ -34,8 +34,9 @@ trace.set_tracer_provider(provider)
 tracing.instrument()                     # or tracing.instrument(provider, capture_content="none")
 ```
 
-`instrument(tracer_provider=None, *, capture_content=None, max_chars=1000)`
-uses the global provider unless you pass one. `uninstrument()` stops it, and
+`instrument(tracer_provider=None, *, capture_content=None, max_chars=1000, backends=None)`
+uses the global provider unless you pass one. `backends` picks whose
+attributes are written (see [one backend only](#one-backend-only)). `uninstrument()` stops it, and
 `enabled()` reports whether it is on.
 
 ### Langfuse
@@ -51,7 +52,16 @@ export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer sk-lf-...,langfuse-proje
 
 `x-langfuse-ingestion-version=4` makes the spans appear in real time; without
 it Langfuse says they can take up to 10 minutes. A self-hosted Langfuse
-(v3.22 or later) takes the same at `https://<host>/api/public/otel`.
+(v3.22 or later) takes the same at `https://<host>/api/public/otel`; a
+self-hosted v4 also accepts Basic auth with `public_key:secret_key`.
+
+Sending only to Langfuse? Use `instrument(provider, backends=("langfuse",))`.
+Langfuse copies every raw attribute into the observation's metadata, so with
+the default (all backends) each passage would appear there several times.
+
+To read traces back through the API on Langfuse v4, use
+`GET /api/public/v2/observations?traceId=<id>`; the v1 `GET /api/public/traces`
+is disabled on v4.
 
 ### LangSmith
 
@@ -121,6 +131,17 @@ that other tools read:
 | Metadata | `langfuse.observation.metadata.<key>` | `langsmith.metadata.<key>` | |
 
 The same values are also set as `recensio.<key>` for any other backend.
+A mapping value, such as `as_of` given per date basis, is flattened to
+`as_of.<basis>` keys rather than sent as one JSON string.
+
+### One backend only
+
+By default all four sets are written: `langfuse`, `langsmith`,
+`openinference` and `generic` (`recensio.*`). Choose fewer with
+`instrument(provider, backends=("langfuse",))`, or set
+`RECENSIO_TRACE_BACKENDS=langfuse` (comma separated). LangSmith and
+OpenInference share `input.value`, `output.value` and the
+`retrieval.documents.*` attributes, so either one keeps them.
 Errors are recorded by OpenTelemetry as the span's status and an `exception`
 event, which both backends turn into an error.
 

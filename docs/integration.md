@@ -36,7 +36,7 @@ There are three ways in, so any retriever fits:
 | Wrap | `ledger.wrap(retriever)` | you want oversampling, filtering and RRF fusion with the ledger's exact and BM25 channels done for you |
 
 `examples/overlay_chroma.py` runs the whole path against an existing Chroma
-collection: `uv run --extra chroma python examples/overlay_chroma.py`. Without
+collection: `uv run --with chromadb python examples/overlay_chroma.py`. Without
 chromadb installed, the Chroma step is skipped and the rest still runs.
 
 ## Write side: change sets and sinks

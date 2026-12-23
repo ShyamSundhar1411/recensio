@@ -9,7 +9,7 @@
 ```bash
 uv sync                      # installs the dev tools too
 uv run pytest                # runs the test suite
-uv run --extra chroma python examples/overlay_chroma.py
+uv run --with chromadb python examples/overlay_chroma.py
 pre-commit run --all-files   # flake8, isort (black profile), black
 ```
 

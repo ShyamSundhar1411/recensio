@@ -144,7 +144,8 @@ Anything an agent reads that changes over time:
 
 ```bash
 pip install recensio                              # core
-pip install "recensio[sqlalchemy,chroma,mcp]"     # storage, vectors, MCP server
+pip install "recensio[sqlalchemy,mcp]"            # SQL storage, MCP server
+pip install chromadb                              # only if you use the Chroma adapter
 ```
 
 ```python
@@ -350,10 +351,10 @@ Using `impact()` and `attest()` from Python is covered in
 
 ## Security
 
-The core depends only on `pydantic`. The optional `chroma` extra pulls in
-`chromadb`, and through it `orjson`. Both currently have open advisories with
-no patched release. If you use the Chroma adapter, follow those advisories and
-upgrade when fixes ship.
+The core depends only on `pydantic`. Recensio does not depend on `chromadb`:
+the Chroma adapter works with any collection object you pass it, so you choose
+and upgrade the Chroma version yourself. Chroma's open advisories concern its
+HTTP server; if you run one, follow those advisories.
 
 ## License
 

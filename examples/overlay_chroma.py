@@ -1,6 +1,6 @@
 """Recensio on top of an existing Chroma-based RAG: a proof of concept.
 
-    uv run --extra chroma python examples/overlay_chroma.py
+    uv run --with chromadb python examples/overlay_chroma.py
 
 1. A policy is ingested, then a revised copy is ingested twice: only the
    difference is stored, and the identical re-upload is a no-op.

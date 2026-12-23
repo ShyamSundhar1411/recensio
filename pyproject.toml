@@ -16,7 +16,6 @@ classifiers = [
 
 [project.optional-dependencies]
 sqlalchemy = ["sqlalchemy[asyncio]>=2.0", "aiosqlite>=0.20"]
-chroma = ["chromadb>=0.5"]
 fastapi = ["fastapi>=0.110"]
 langchain = ["langchain-core>=0.3"]
 mcp = [

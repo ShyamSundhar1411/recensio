@@ -24,7 +24,8 @@ less context, all of it grounded, and nothing to reconcile.
 
 ```bash
 pip install recensio                              # core: depends only on pydantic
-pip install "recensio[sqlalchemy,chroma,mcp]"     # storage, vectors, MCP server
+pip install "recensio[sqlalchemy,mcp]"            # SQL storage, MCP server
+pip install chromadb                              # only if you use the Chroma adapter
 ```
 
 ## Sixty seconds

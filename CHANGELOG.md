@@ -5,6 +5,9 @@ All notable changes to Recensio are recorded here. The project follows
 
 ## [Unreleased]
 
+- Removed the `chroma` extra. The Chroma adapter never imported `chromadb`: it
+  works with any collection you pass it. Install `chromadb` yourself if you use
+  it. This also drops `chromadb` and `orjson` from Recensio's dependency tree.
 - `SqlEdgeSink`: the knowledge graph as an SQL adjacency table with validity
   intervals; `graph(as_of, scope)` loads it back into a `KnowledgeGraph`.
 - `examples/neo4j_sink.py`: mirroring edges into a graph store with a

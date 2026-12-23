@@ -99,7 +99,7 @@ Computed per query, then overall and per tag.
 | `temporal_violation_rate` | violating hits / hits returned; must be 0 |
 | `temporal_violation_queries` | queries with any violation |
 | `violations` | counts by kind: `not_yet_valid` (valid_from after as_of), `superseded` (valid_to at or before as_of), `wrong_scope`, `must_not` |
-| `duplicate_rate` | hits repeating an earlier hit's text, exactly after normalising, or with token-set Jaccard >= 0.9 (`near_duplicate=`) / hits returned |
+| `duplicate_rate` | hits repeating an earlier hit's text, exactly after normalising, or with token-set Jaccard >= 0.9 (`near_duplicate=`) / hits returned; the pipeline's `Dedupe` folds the same repeats |
 | `empty_rate` | scored queries that returned nothing |
 | `latency_p50_ms`, `latency_p95_ms`, `stages_p50_ms` | nearest-rank percentiles |
 | `channels` | per channel: hits, relevant (credited hits it found), unique (credited hits only it found), share |
@@ -172,8 +172,10 @@ never raised into the retrieval. `read_traces(path)` loads a JSONL file.
 
 ## Reproducibility
 
-Rankings break score ties by record id, and record ids start with the
-document id. Document ids are random UUIDs by default, so two ledgers
+Rankings break equal RRF scores on normalised channel evidence and then
+by record id, and record ids start with the document id. Document ids are random UUIDs by default, so two ledgers
 built from the same files can order tied hits differently. For baselines,
 build the evaluation ledger with deterministic ids, or compare runs on
-the same ledger instance.
+the same ledger instance. `examples/quality/fixture.py` (a small ledger with
+repeated passages, a long one-line document and a revision, plus its golden
+set) builds its ids from a counter for that reason.

@@ -281,10 +281,12 @@ class External:
         hits = []
         for rank, item in enumerate(items):
             hit = to_hit(item, rank)
-            known = ctx.corpus.record(hit.id) if ctx.corpus else None
-            if not hit.has_provenance() and known is not None:
-                hit = Hit.from_record(known, hit.score, self.name)
             hit.why = [self.name]
+            hit.channel_scores = {self.name: hit.score}
+            known = ctx.corpus.record(hit.id) if ctx.corpus else None
+            if known is not None:
+                # what the ledger knows wins over what the store kept
+                hit = hit.with_provenance(known)
             hit.channel_scores = {self.name: hit.score}
             hits.append(hit)
         return hits

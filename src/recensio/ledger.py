@@ -994,8 +994,8 @@ class Ledger:
         for rank, item in enumerate(hits):
             hit = to_hit(item, rank)
             known = corpus.record(hit.id)
-            if known is not None and not hit.has_provenance():
-                hit = Hit.from_record(known, hit.score, hit.why[0])
+            if known is not None:
+                hit = hit.with_provenance(known)
             if keep.keep(hit, ctx):
                 out.append(hit)
         return out

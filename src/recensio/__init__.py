@@ -76,6 +76,7 @@ from recensio.retrieval import (
     BruteForceIndex,
     CachedEmbedder,
     Channel,
+    Citation,
     Context,
     Corpus,
     Dedupe,

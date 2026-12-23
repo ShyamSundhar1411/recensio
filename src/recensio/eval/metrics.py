@@ -48,6 +48,8 @@ class HitView(BaseModel):
     version: int | None = None
     valid_from: date | None = None
     valid_to: date | None = None
+    start: int | None = None
+    end: int | None = None
     score: float = 0.0
     why: list[str] = Field(default_factory=list)
     relevant: bool = False
@@ -182,6 +184,8 @@ def score_query(
                     version=hit.version_number,
                     valid_from=hit.valid_from,
                     valid_to=hit.valid_to,
+                    start=hit.start,
+                    end=hit.end,
                     score=round(hit.score, 6),
                     why=list(hit.why),
                     relevant=relevant,

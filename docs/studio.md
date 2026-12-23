@@ -9,23 +9,47 @@ knowledge base said **as of any date** and as it was known at any time, how
 each document changed, and why a query returned what it returned. It is
 read-only unless you start it with `--write`.
 
-![Studio: a document's version graph and a side-by-side diff](assets/studio-documents.png)
+![Studio: a document's version history on the as-of rail, with a backdated fix in force](assets/studio-documents.png)
+
+## The as-of rail
+
+The bar at the top of every page holds one date and one switch, shared by
+all views and kept in the URL (`?as_of=…&known_at=…`), so any view on any
+date is a link:
+
+- **as_of** (valid time). Drag the rail, or focus it with `[` and use the
+  arrow keys; `.` returns to today. The rail runs from the ledger's earliest
+  to its latest effective date, and each tick is a version coming into force.
+  Moving it re-resolves the current page through the API's `as_of`.
+- **known_at** (transaction time). `now` counts every correction recorded
+  since; `then` asks as known at the end of the as-of day, so a backdated fix
+  recorded later is hidden. A link can also carry an exact instant
+  (`known_at=2026-03-02T09:00`).
+
+Overview, Documents, Timeline, Audit and Retrieval follow both; Graph follows
+the date (edges carry validity, not recording times); Impact and Quality do
+not depend on the date.
 
 ## Views
 
-- **Overview.** Counts (documents, versions, segments, edges, pins, drafts,
+- **Overview.** How many versions are in force, superseded, scheduled, not
+  learned yet, withdrawn or draft on the rail's date; counts (documents, versions, segments, edges, pins, drafts,
   withdrawn and future-dated versions), storage and its growth over the last
   weeks, recent publishes and withdrawals, and three lists to act on:
   documents that need attention, documents with no text in force, and
   segments no version references. "Needs attention" is a regular expression
   over version notes, sources and document metadata, `confirm|placeholder` by
   default (`--attention` to change it).
-- **Documents.** A filterable list (kind, scope, key, flags). A document page
-  shows its version graph with branches, merges, drafts, withdrawn versions,
-  scope overlays and pins; an **as of** slider and a separate **known at**
-  date; the resolved text with, on every line, the version that introduced it
-  and its effective date; and a diff of any two versions, side by side or
-  inline, optionally changes only.
+- **Documents.** A filterable list (kind, scope, key, flags) with the version
+  in force on the rail's date. A document page draws its version history as
+  lanes on a date axis: each version's in-force span, branches and scope
+  overlays in their own lanes, scheduled versions hatched, a backdated fix
+  marked with the day it was learned, and every version named in force,
+  superseded, scheduled or not learned yet on the rail's date. Below it, the
+  resolved text with, on every line, the version that introduced it and its
+  effective date (lines that arrive when the date moves are highlighted in),
+  and a diff of any two versions, side by side or inline, removals struck
+  through and additions highlighted.
 - **Timeline.** One lane per document with its effective dates, future-dated
   versions highlighted, and a month-by-month list of what changed. Clicking a
   version opens its diff.
@@ -47,13 +71,27 @@ read-only unless you start it with `--write`.
   ([Evaluation](evaluation.md)): metric cards, the diff against a baseline
   with regressions in red, results per tag and per channel, and the failing
   queries, each one link away from the playground.
+- **Audit.** What applications kept for audit. When an answer relies on a
+  version, the application records a pin (`ledger.pin(version_id, reason,
+  ref)`); this page lists every pin newest first with the document, the
+  version relied on and its effective date, when it was recorded, and what is
+  in force on the rail's date instead (in force, superseded by a later
+  version, withdrawn). Each row links to the version, its diff, the diff to
+  what is in force now, and the document **as it was** at the moment it was
+  relied on. Pins that share a `ref` are grouped, and a ref written as
+  `label:value` parts (`run:4821/answer:1`) is shown part by part; Studio
+  assumes nothing else about it. Filter by document or by free text over the
+  reason and ref. With `known_at`, pins recorded later are hidden. Compaction
+  tombstones are listed below: which versions were folded, into which, and
+  over which recording range. `GET /api/audit` serves the same data.
 - **Impact.** Pick a document and a draft or version, add saved queries, and
   read its impact report: changed segments, entities redefined or mentioned,
   graph neighbours on its effective date, pins it would supersede, and how each
   saved query's top results change.
 
-Keys: `g` then `o d t g r q i` switches view, `/` focuses search, `j`/`k` move
-in lists, `\` toggles the theme, `?` lists the shortcuts.
+Keys: `g` then `o d t a g r i q` switches view, `[` focuses the as-of rail,
+`.` returns to today, `/` focuses search, `j`/`k` move in lists, `\` toggles
+the theme, `?` lists the shortcuts.
 
 ## Run it
 

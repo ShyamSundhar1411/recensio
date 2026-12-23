@@ -309,3 +309,55 @@ def test_capture_content_validation(spans):
     assert not tracing.captures("retrieval")
     tracing.instrument(provider, capture_content=True)
     assert tracing.captures("all")
+
+
+async def test_langfuse_only_sends_one_copy(spans):
+    exporter, provider = spans
+    tracing.instrument(provider, backends=("langfuse",))
+    ledger = await make_ledger()
+    exporter.clear()
+    await ledger.search("refund window", k=3, as_of=D(2025, 6, 1))
+    a = one(exporter, "recensio.search").attributes
+    assert a["langfuse.observation.type"] == "retriever"
+    assert "langfuse.observation.output" in a
+    assert a["langfuse.observation.metadata.k"] == 3
+    keys = " ".join(
+        k for s in exporter.get_finished_spans() for k in s.attributes.keys()
+    )
+    for other in ("langsmith.", "openinference.", "recensio.", "input.value"):
+        assert other not in keys, other
+    assert "retrieval.documents." not in keys
+
+
+async def test_langsmith_only_keeps_retriever_documents(spans):
+    exporter, provider = spans
+    tracing.instrument(provider, backends=["langsmith"])
+    ledger = await make_ledger()
+    exporter.clear()
+    await ledger.search("refund window", k=3, as_of=D(2025, 6, 1))
+    a = one(exporter, "recensio.search").attributes
+    assert a["langsmith.span.kind"] == "retriever"
+    assert "input.value" in a and "retrieval.documents.0.document.content" in a
+    assert not any(k.startswith(("langfuse.", "recensio.")) for k in a)
+
+
+async def test_as_of_by_basis_is_flattened(spans):
+    exporter, _ = spans
+    ledger = await make_ledger()
+    exporter.clear()
+    await ledger.search("refund window", k=3, as_of={"effective_from": D(2025, 6, 1)})
+    a = one(exporter, "recensio.search").attributes
+    assert a["recensio.as_of.effective_from"] == "2025-06-01"
+    assert a["langfuse.observation.metadata.as_of.effective_from"] == "2025-06-01"
+    assert "recensio.as_of" not in a
+
+
+def test_backends_validation(spans, monkeypatch):
+    _, provider = spans
+    with pytest.raises(ValueError):
+        tracing.instrument(provider, backends=("datadog",))
+    with pytest.raises(ValueError):
+        tracing.instrument(provider, backends=())
+    monkeypatch.setenv("RECENSIO_TRACE_BACKENDS", "langfuse, generic")
+    tracing.instrument(provider)
+    assert tracing._state.backends == {"langfuse", "generic"}

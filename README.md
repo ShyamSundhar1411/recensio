@@ -336,7 +336,7 @@ Using `impact()` and `attest()` from Python is covered in
 | [For agents](docs/agents.md) | Impact analysis, evidence bundles, the MCP server |
 | [Evaluating retrieval](docs/evaluation.md) | Golden sets, temporal probes, metrics, the CI regression gate |
 | [Query understanding](docs/query.md) | Dates, entities, intent and expansions parsed from a question |
-| [API reference](https://shyamsundhar1411.github.io/recensio/reference/ledger/) | Generated from the code's docstrings |
+| [API reference](https://shyamsundhar1411.github.io/recensio/docs/reference/ledger/) | Generated from the code's docstrings |
 | [Development](docs/development.md) | Tests, tooling, releases |
 | [Changelog](CHANGELOG.md) | What changed in each release |
 

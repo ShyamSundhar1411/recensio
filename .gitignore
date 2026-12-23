@@ -6,3 +6,11 @@ dist
 .DS_Store
 .chroma
 site/
+website/node_modules
+website/.next
+website/out
+website/.source
+website/content/reference
+website/public/logo.svg
+website/next-env.d.ts
+website/*.tsbuildinfo

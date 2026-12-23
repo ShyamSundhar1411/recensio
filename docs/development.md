@@ -49,3 +49,20 @@ Versioning is semantic, starting at 0.1.0. To release a version:
 
 While the version is below 1.0, a breaking change to the record metadata
 schema or to the store tables bumps the minor version.
+
+## Docs site
+
+The site is a [Fumadocs](https://fumadocs.dev) app in `website/` (Next.js,
+exported as static files, built with [Bun](https://bun.sh)). The guides are
+these `docs/*.md` files; the API reference is generated from the docstrings.
+
+```bash
+uv run --no-project --with griffe python website/scripts/gen_api.py   # API pages
+cd website && bun install && bun run dev                               # http://localhost:3210/recensio
+```
+
+`bun run build` writes the static site to `website/out`; the docs workflow
+builds and deploys it to GitHub Pages on every push to `master`. A guide's
+title and summary come from its `# Heading` and the blockquote under it.
+New guides appear in the sidebar before Development; to place one, add it to
+the page list in `website/lib/source.ts`.

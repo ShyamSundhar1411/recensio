@@ -3,7 +3,7 @@ name: docs
 on:
   push:
     branches: [master]
-    paths: ["docs/**", "mkdocs.yml", "src/**", ".github/workflows/docs.yml"]
+    paths: ["docs/**", "src/**", "website/**", ".github/workflows/docs.yml"]
   workflow_dispatch:
 
 permissions:
@@ -20,14 +20,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install -r docs/requirements.txt
-      - run: mkdocs build --strict
+      - uses: oven-sh/setup-bun@v2
+      - uses: astral-sh/setup-uv@v6
+      - name: Generate the API reference from the docstrings
+        run: uv run --no-project --python 3.12 --with griffe python website/scripts/gen_api.py
+      - name: Build the site
+        working-directory: website
+        run: |
+          bun install --frozen-lockfile
+          bun run build
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: website/out
 
   deploy:
     needs: build

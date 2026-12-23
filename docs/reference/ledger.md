@@ -1,3 +1,0 @@
-# Ledger
-
-::: recensio.ledger.Ledger

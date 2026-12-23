@@ -75,5 +75,5 @@ asyncio.run(main())
 | [Retrieval](retrieval.md) | Channels, fusion, presets, entities and the graph |
 | [Storage growth](storage.md) | Snapshots, pins, compaction, archive, tiers, stats |
 | [For agents](agents.md) | Impact analysis, evidence bundles, the MCP server |
-| [API reference](reference/ledger.md) | Generated from the code's docstrings |
+| [API reference](https://shyamsundhar1411.github.io/recensio/docs/reference/ledger/) | Generated from the code's docstrings |
 | [Development](development.md) | Tests, tooling, releases |

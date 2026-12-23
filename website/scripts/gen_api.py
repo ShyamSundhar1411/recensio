@@ -74,6 +74,7 @@ PAGES: list[tuple[str, str, list[str]]] = [
             "recensio.query.expand",
         ],
     ),
+    ("tracing", "Tracing", ["recensio.tracing"]),
     ("graph", "Graph and entities", ["recensio.graph", "recensio.extract"]),
     ("filters", "Filters", ["recensio.filters"]),
     ("sinks", "Change sets and sinks", ["recensio.changes", "recensio.store.edges"]),

@@ -1,0 +1,161 @@
+# Tracing with LangSmith and Langfuse
+
+`recensio.tracing` emits OpenTelemetry spans for search, resolve, writes,
+query parsing and evaluation runs. Langfuse and LangSmith both ingest
+OpenTelemetry, so one setup serves either (or any other OTLP backend), and
+Recensio's spans nest under whatever span your application has open: an
+agent turn, a request, a LangGraph node.
+
+Tracing is off until you call `tracing.instrument()`. Without the extra
+installed nothing is imported and every hook is a single check.
+
+```bash
+pip install "recensio[otel] @ git+https://github.com/ShyamSundhar1411/recensio"
+pip install opentelemetry-sdk opentelemetry-exporter-otlp-proto-http
+```
+
+The `otel` extra is the OpenTelemetry API only. Your application picks the
+SDK and the exporter, and Recensio's spans go wherever its other spans go.
+
+## Setup
+
+```python
+from opentelemetry import trace
+from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+
+from recensio import tracing
+
+provider = TracerProvider()
+provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))  # reads OTEL_EXPORTER_OTLP_*
+trace.set_tracer_provider(provider)
+
+tracing.instrument()                     # or tracing.instrument(provider, capture_content="none")
+```
+
+`instrument(tracer_provider=None, *, capture_content=None, max_chars=1000)`
+uses the global provider unless you pass one. `uninstrument()` stops it, and
+`enabled()` reports whether it is on.
+
+### Langfuse
+
+Langfuse takes OTLP over HTTP (not gRPC) at `/api/public/otel`, with your
+secret key as a Bearer token and the project id in a header
+([Langfuse: OpenTelemetry](https://langfuse.com/integrations/native/opentelemetry)):
+
+```bash
+export OTEL_EXPORTER_OTLP_ENDPOINT="https://cloud.langfuse.com/api/public/otel"   # US: https://us.cloud.langfuse.com/api/public/otel
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer sk-lf-...,langfuse-project-id=<project-id>,x-langfuse-ingestion-version=4"
+```
+
+`x-langfuse-ingestion-version=4` makes the spans appear in real time; without
+it Langfuse says they can take up to 10 minutes. A self-hosted Langfuse
+(v3.22 or later) takes the same at `https://<host>/api/public/otel`.
+
+### LangSmith
+
+LangSmith takes OTLP at `/otel` with your API key
+([LangSmith: trace with OpenTelemetry](https://docs.langchain.com/langsmith/trace-with-opentelemetry)):
+
+```bash
+export OTEL_EXPORTER_OTLP_ENDPOINT="https://api.smith.langchain.com/otel"   # EU: https://eu.api.smith.langchain.com/otel
+export OTEL_EXPORTER_OTLP_HEADERS="x-api-key=<langsmith-api-key>,Langsmith-Agent-Id=<agent-id>,Langsmith-Agent-Environment=local"
+```
+
+The agent headers are optional and go together. Older setups name a
+project with `Langsmith-Project=<project>` instead, which LangSmith now calls
+legacy; do not send it with the agent headers. A self-hosted LangSmith takes
+OTLP at `https://<host>/api/v1/otel`.
+
+## What is captured
+
+`capture_content` decides how much text leaves the process:
+
+| Value | Recorded |
+|---|---|
+| `"retrieval"` (default) | The query, and each retrieved passage cut to `max_chars`, on search spans. Writes and resolve carry ids, version numbers, dates and counts only. |
+| `"all"` | Also the text given to `create_document`, `ingest` and `edit`, and the text a `resolve` returns. |
+| `"none"` | No query or document text anywhere: ids, dates, scores and counts. |
+
+`True` means `"all"` and `False` means `"none"`. The environment variable
+`RECENSIO_TRACE_CONTENT` sets the default when `instrument()` is not given
+one. Document keys, entity ids from the query parser and scope names are
+recorded under `"retrieval"`; use `"none"` if those are sensitive too.
+
+## The spans
+
+| Span | Kind | What it records |
+|---|---|---|
+| `recensio.search` | retriever | Input: the query. Attributes: `k`, `as_of`, `known_at`, `scope`, the channels, rounds, hits, dropped, rerank, latency. Output: the documents (below). |
+| `recensio.channel.<name>` | span | One per channel per round (`exact`, `lexical` for BM25, `dense`, `graph`, `external`): round, depth asked for, hits, latency; output the hit ids and scores. |
+| `recensio.fuse` | span | The fusion (`rrf`, its `k` and weights) and the fused count. |
+| `recensio.filter` | span | The point-in-time filter: kept, dropped, and dropped per reason (`dropped.superseded`, `dropped.not_yet_valid`, `dropped.wrong_scope`, `dropped.overlaid`, `dropped.no_provenance`); output the dropped ids with reasons. |
+| `recensio.rerank` | span | When the pipeline has a reranker: the candidates it got. |
+| `recensio.resolve` | span | Document, `as_of`, `known_at`, scope; the version chosen (id, number, effective date), `merged_with`, `conflict`, `compacted`, segment count. |
+| `recensio.create`, `.ingest`, `.edit`, `.merge`, `.publish` | span | Document reference, scope, effective date, author; the version written (id, number, status, parents) and its ops (`ops.added`, `ops.removed`, `ops.moved`). An ingest that changes nothing has `changed = false`. |
+| `recensio.query.parse` | span | Intent, confidence and its source, entity, time-expression, expansion and sub-query counts, the `as_of` found; output the time expressions (and, under `"retrieval"`, the entities, expansions and sub-queries). |
+| `recensio.query.search` | retriever | `ExpandingRetriever.search`: parse and the inner searches as children; output its documents. |
+| `recensio.eval.run`, `recensio.eval.query` | span | `evaluate()`: the run's recall, MRR, nDCG and hit rate; per query its recall, reciprocal rank, nDCG, hits and any error. Searches nest under their query. |
+
+A search's documents are
+`{"documents": [{"page_content": ..., "metadata": {...}}]}`, the metadata
+holding the record id, `document_key`, `document_id`, `version_number`,
+`version_id`, `segment_id`, `valid_from`, `valid_to`, `scope`, `score` and
+`why` (the channels that found it). `page_content` is empty under `"none"`.
+
+The channel, fuse and filter spans are made by the same code that fills a
+[`SearchTrace`](retrieval.md), so the two always agree. Pass `trace=` as
+well and you get both. Tracing changes no results.
+
+## How the backends read them
+
+Every span carries each backend's own attributes, and the OpenInference ones
+that other tools read:
+
+| | Langfuse | LangSmith | OpenInference |
+|---|---|---|---|
+| Kind | `langfuse.observation.type`: `retriever` or `span` | `langsmith.span.kind`: `retriever` or `chain` | `openinference.span.kind`: `RETRIEVER` or `CHAIN` |
+| Input | `langfuse.observation.input` (JSON) | `input.value` | `input.value`, `input.mime_type` |
+| Output | `langfuse.observation.output` (JSON) | `output.value`; for a retriever also `retrieval.documents.<n>.document.content` and `.metadata` | `output.value`, `retrieval.documents.<n>.document.*` |
+| Metadata | `langfuse.observation.metadata.<key>` | `langsmith.metadata.<key>` | |
+
+The same values are also set as `recensio.<key>` for any other backend.
+Errors are recorded by OpenTelemetry as the span's status and an `exception`
+event, which both backends turn into an error.
+
+## With LangChain or LangGraph
+
+`RecensioRetriever` already shows up in LangSmith's native LangChain tracing
+as a retriever run with its documents. Choose one of:
+
+- **Native LangChain tracing only.** Do not call `instrument()`. You get the
+  retriever run with the query and documents, without the channel breakdown.
+- **OpenTelemetry.** Call `instrument()` and send your application's spans
+  through the same provider (for LangChain apps LangSmith documents
+  `LANGSMITH_OTEL_ENABLED=true`). Recensio's spans nest under whichever
+  OpenTelemetry span is current when the search runs, so open one around
+  the agent step (as the example below does) if your framework's
+  integration does not make its own runs current.
+
+Calling `instrument()` while LangSmith's native tracer also records the
+LangChain run gives two retriever entries for one search, in separate traces.
+
+`RetrievalTracer` in [`recensio.eval`](evaluation.md) is the other kind of
+trace: a record of every retrieval written to a sink of your own (JSONL, a
+database) for offline evaluation. The two can run together.
+
+## Try it without an account
+
+`examples/tracing_otel.py` writes a small
+ledger, searches and resolves it inside an application span, and prints each
+span on one line with the console exporter:
+
+```bash
+uv run --extra otel --with opentelemetry-sdk python examples/tracing_otel.py
+uv run --extra otel --with opentelemetry-sdk python examples/tracing_otel.py --full   # every attribute
+```
+
+The search prints as `recensio.search` (retriever) with its channel, fuse and
+filter spans as children, the filter showing the passage dropped because its
+version was not yet in force, all under the application's `agent turn`.

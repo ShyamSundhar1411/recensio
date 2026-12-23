@@ -5,6 +5,14 @@ All notable changes to Recensio are recorded here. The project follows
 
 ## [Unreleased]
 
+- `recensio.tracing` (extra `[otel]`, the OpenTelemetry API only):
+  `instrument()` emits spans for search (a retriever span with its documents,
+  and per-channel, fuse, filter and rerank children), resolve, create, ingest,
+  edit, merge, publish, query parsing and evaluation runs, with the attributes
+  Langfuse and LangSmith read over OTLP. They nest under the caller's current
+  span. `capture_content` ("retrieval" by default, "all" or "none") decides
+  how much text is recorded. Off until called; results are unchanged. See
+  `docs/tracing.md` and `examples/tracing_otel.py`.
 - `recensio.studio` (extra `[studio]`): a web console over any ledger
   (overview, documents with version graph, as-of and known-at sliders and
   diffs, timeline, entity graph, retrieval playground with per-channel scores

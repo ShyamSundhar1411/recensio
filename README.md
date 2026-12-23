@@ -11,13 +11,13 @@
 </p>
 
 <p align="center">
-  <a href="#-quickstart">Quickstart</a> ·
-  <a href="#-how-it-works">How it works</a> ·
-  <a href="#-hybrid-retrieval">Retrieval</a> ·
-  <a href="#-for-agents">For agents</a> ·
-  <a href="#-how-it-compares">Compare</a> ·
-  <a href="#-documentation">Docs</a> ·
-  <a href="#%EF%B8%8F-roadmap">Roadmap</a>
+  <a href="#quickstart">Quickstart</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="#hybrid-retrieval">Retrieval</a> ·
+  <a href="#for-agents">For agents</a> ·
+  <a href="#how-it-compares">Compare</a> ·
+  <a href="#documentation">Docs</a> ·
+  <a href="#roadmap">Roadmap</a>
 </p>
 
 ---
@@ -30,7 +30,7 @@ force on each case's own date. It runs **on top of the RAG you already have**.
 
 *The name: Latin* recensio, *a critically revised version of a text.*
 
-## 🧩 The problem
+## The problem
 
 A policy changes on 1 March. On 2 March your agent handles two cases: one dated
 28 February, one dated 2 March.
@@ -56,18 +56,18 @@ gantt
 | Re-uploading a lightly edited PDF | ❌ re-embeds everything | ✅ stores only the changed lines |
 | A correction published today, effective last month | ❌ one timeline lost | ✅ both timelines kept (bitemporal) |
 
-## ✨ Features
+## Features
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <h4>🕰️ Point in time, bitemporal</h4>
+      <h4>Point in time, bitemporal</h4>
       <code>resolve(doc, as_of, known_at)</code> answers "what applied on date X?" and
       "what did we believe on date Y about date X?". Different clauses can follow
       different dates of one case, such as a signing date and a renewal date.
     </td>
     <td width="50%" valign="top">
-      <h4>🧬 Revisions as differences</h4>
+      <h4>Revisions as differences</h4>
       Each version stores only added, removed and moved segments, in a version DAG
       with branches and three-way merges. Segments are normalised and
       content-addressed, so a re-wrapped copy stores nothing.
@@ -75,13 +75,13 @@ gantt
   </tr>
   <tr>
     <td valign="top">
-      <h4>🔌 On top of any RAG</h4>
+      <h4>On top of any RAG</h4>
       Keep your chunker, vector store and retriever. Recensio mirrors records into
       your index with validity metadata, and either pushes date filters down to
       Chroma, SQL, Elasticsearch or Qdrant, or wraps any retriever.
     </td>
     <td valign="top">
-      <h4>🔀 Hybrid linear + graph retrieval</h4>
+      <h4>Hybrid linear + graph retrieval</h4>
       Exact entities, BM25, dense vectors and a <b>versioned</b> link graph, fused
       with RRF. The graph only follows edges that were valid on the date asked
       about.
@@ -89,13 +89,13 @@ gantt
   </tr>
   <tr>
     <td valign="top">
-      <h4>🧾 Provenance, evidence, impact</h4>
+      <h4>Provenance, evidence, impact</h4>
       Every hit says <i>why</i> it was found and which version it came from.
       <code>attest()</code> exports a signed evidence bundle, and <code>impact()</code>
       shows what a draft change would touch before you publish it.
     </td>
     <td valign="top">
-      <h4>🤖 Built for agents</h4>
+      <h4>Built for agents</h4>
       An MCP server exposes search as of a date, resolve, history, diff,
       what-changed, impact and attest as tools, read-only by default. There is also
       a LangChain retriever and an optional FastAPI router.
@@ -103,19 +103,19 @@ gantt
   </tr>
   <tr>
     <td valign="top">
-      <h4>🗄️ History that stays affordable</h4>
+      <h4>History that stays affordable</h4>
       Snapshots bound rebuild cost and pins protect what decisions relied on.
       Compaction archives the rest to a hash-chained file that can be restored.
     </td>
     <td valign="top">
-      <h4>🧪 Deterministic by default</h4>
+      <h4>Deterministic by default</h4>
       The default normaliser, diff, BM25 and hashing embedder are deterministic, so
       tests and audits reproduce. The core depends only on <code>pydantic</code>.
     </td>
   </tr>
 </table>
 
-## 🚀 Quickstart
+## Quickstart
 
 ```bash
 pip install recensio                              # core
@@ -161,7 +161,7 @@ asyncio.run(main())
 
 Already have a vector store? See [Integrating with your RAG](docs/integration.md).
 
-## 🧭 How it works
+## How it works
 
 ```mermaid
 flowchart LR
@@ -207,7 +207,7 @@ gitGraph
     merge backdated-fix id: "3-way merge"
 ```
 
-## 🔀 Hybrid retrieval
+## Hybrid retrieval
 
 ```mermaid
 flowchart LR
@@ -238,7 +238,7 @@ hits = await ledger.search("clause 7.2", as_of=case_date, pipeline=pipe)
 The presets are `linear()` and `hybrid_graph()`; `hybrid_graph()` is the
 default. See [Retrieval](docs/retrieval.md).
 
-## 🤖 For agents
+## For agents
 
 Expose a ledger to any MCP client. The server is read-only unless you pass
 `--write`.
@@ -276,7 +276,7 @@ python -m recensio.mcp --store sqlite:///kb.sqlite
 Using `impact()` and `attest()` from Python is covered in
 [For agents](docs/agents.md).
 
-## 📊 How it compares
+## How it compares
 
 | Approach | Point-in-time answers | Stores only changes | Audit of what an answer relied on | Works with your existing RAG |
 |---|:---:|:---:|:---:|:---:|
@@ -286,7 +286,7 @@ Using `impact()` and `attest()` from Python is covered in
 | Git for the source files | ➖ not at retrieval time | ✅ | ✅ | ❌ |
 | **Recensio** | ✅ **per case date, bitemporal** | ✅ **segment differences** | ✅ **pins + provenance** | ✅ **filter, post-filter or wrap** |
 
-## 🧱 Design principles
+## Design principles
 
 - **Content is the source of truth; indexes are derived.**
 - **Never silently wrong.** Compaction never changes what `resolve(date)`
@@ -297,7 +297,7 @@ Using `impact()` and `attest()` from Python is covered in
   that led to it.
 - **Deterministic by default.** Learned components are opt-in.
 
-## 📚 Documentation
+## Documentation
 
 | Guide | What's inside |
 |---|---|
@@ -310,7 +310,7 @@ Using `impact()` and `attest()` from Python is covered in
 | [Development](docs/development.md) | Tests, tooling, releases |
 | [Changelog](CHANGELOG.md) | What changed in each release |
 
-## 🗺️ Roadmap
+## Roadmap
 
 - [x] Versioned, bitemporal ledger with a version DAG and three-way merge
 - [x] Hybrid retrieval (exact · BM25 · dense · versioned graph) with point-in-time filtering
@@ -323,13 +323,13 @@ Using `impact()` and `attest()` from Python is covered in
 - [ ] Studio: a console to browse versions, scrub through time and debug retrieval
 - [ ] Loaders: scheduled source sync with change detection
 
-## 🔒 Security
+## Security
 
 The core depends only on `pydantic`. The optional `chroma` extra pulls in
 `chromadb`, and through it `orjson`. Both currently have open advisories with
 no patched release. If you use the Chroma adapter, follow those advisories and
 upgrade when fixes ship.
 
-## 📄 License
+## License
 
 MIT. See [LICENSE](LICENSE).

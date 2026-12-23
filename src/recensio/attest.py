@@ -79,6 +79,10 @@ class EvidenceSegment(BaseModel):
     why: list[str] = Field(default_factory=list)
     paths: list[tuple[str, str, str]] = Field(default_factory=list)
     score: float | None = None
+    duplicates: list[str] = Field(
+        default_factory=list,
+        description="ids of repeats collapsed into this segment (audit-exact keeps them)",
+    )
 
 
 class EvidenceBundle(BaseModel):
@@ -91,13 +95,26 @@ class EvidenceBundle(BaseModel):
     scope: str | None = None
     created_at: datetime
     segments: list[EvidenceSegment]
+    plan: dict[str, Any] | None = Field(
+        None,
+        description="the search plan (Plan.to_dict()), when the search was planned",
+    )
     digest: str = ""
     signature: str | None = None
     signature_alg: str | None = None
 
     def payload(self) -> dict[str, Any]:
-        """What the digest covers: everything but the digest and signature."""
-        return self.model_dump(mode="json", exclude=UNSIGNED)
+        """What the digest covers: everything but the digest and signature.
+
+        Fields added after the first format (`plan`, a segment's `duplicates`)
+        are left out while empty, so bundles made before them still verify."""
+        d = self.model_dump(mode="json", exclude=UNSIGNED)
+        if d.get("plan") is None:
+            d.pop("plan", None)
+        for seg in d["segments"]:
+            if not seg.get("duplicates"):
+                seg.pop("duplicates", None)
+        return d
 
     def compute_digest(self) -> str:
         return hashlib.sha256(canonical(self.payload()).encode("utf-8")).hexdigest()
@@ -164,6 +181,7 @@ def _from_hit(h: Hit) -> EvidenceSegment:
         why=list(h.why),
         paths=[tuple(p) for p in h.paths],
         score=round(float(h.score), 6),
+        duplicates=list(h.duplicates),
     )
 
 
@@ -200,6 +218,7 @@ async def attest(
     scope: str | None = None,
     key: bytes | str | None = None,
     created_at: datetime | None = None,
+    plan: Any = None,
 ) -> EvidenceBundle:
     """Bundle the segments an answer relied on, with a digest (and a signature).
 
@@ -208,7 +227,15 @@ async def attest(
     search used. With a ledger, a resolution's `valid_to` is filled in and the
     creation time comes from the ledger's clock. `key` (bytes or str) signs
     the bundle with HMAC-SHA256; it is used once and never stored.
+
+    `plan` (a `Plan` from `ledger.explain(...)`, or its `to_dict()`) records
+    how the hits were searched for; it is covered by the digest. Hits from
+    an audit-exact search list the repeats they stand for in `duplicates`.
     """
+    if plan is not None and not isinstance(plan, Mapping):
+        plan = plan.to_dict()
+    if plan is not None:
+        plan = {k: v for k, v in dict(plan).items() if k != "analysis"}
     if isinstance(source, Resolution):
         kind: Literal["hits", "resolution"] = "resolution"
         segments = await _from_resolution(source, ledger)
@@ -228,6 +255,7 @@ async def attest(
         scope=scope,
         created_at=now,
         segments=segments,
+        plan=plan,
     )
     if key is not None:
         return bundle.sign(key)

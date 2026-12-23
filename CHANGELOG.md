@@ -5,6 +5,10 @@ All notable changes to Recensio are recorded here. The project follows
 
 ## [Unreleased]
 
+- `recensio.eval`: measure any retriever against a golden set (JSONL, or
+  `temporal_probes(ledger)` derived from version history): recall@k, MRR,
+  nDCG, temporal violations, duplicates, per-channel finds, latency; reports,
+  diffs and `assert_no_regression` for CI; `python -m recensio.eval`.
 - `Pipeline.search(..., trace=SearchTrace())`: an optional debug trace of each
   round's channel runs, fused list, kept and dropped candidates (with the
   reason) and timings. Off by default; results are unchanged.

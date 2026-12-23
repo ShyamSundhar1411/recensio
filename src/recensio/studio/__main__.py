@@ -188,7 +188,7 @@ def dense(args: argparse.Namespace) -> tuple[Any, Any]:
         from chromadb.config import Settings
     except ImportError as e:
         raise SystemExit(
-            "--chroma needs the chroma extra: pip install 'recensio[chroma]'"
+            "--chroma needs chromadb: pip install chromadb"
         ) from e
     from recensio.adapters.chroma import ChromaIndex
 

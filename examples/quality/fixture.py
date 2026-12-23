@@ -20,14 +20,19 @@ per query, and the share of hits whose citation verifies against the store):
 
     PYTHONPATH=examples/quality python examples/quality/fixture.py
 
-Everything is in memory; the dense channel is the hashing embedder.
+Everything is in memory; the dense channel is the hashing embedder. Ids are
+deterministic (a counter instead of random UUIDs) so that ties, which
+break on record ids last, order the same on every run.
 """
 
 import asyncio
+import itertools
 import json
 import sys
+import uuid
 from datetime import date
 from pathlib import Path
+from unittest import mock
 
 from recensio import Ledger, MemoryStore, hybrid_graph
 from recensio.eval import LedgerRetriever, load_golden
@@ -117,6 +122,12 @@ OPERATIONS_V2 = OPERATIONS_V1.replace(
 
 
 async def ledger() -> Ledger:
+    counter = itertools.count(1)
+    with mock.patch("uuid.uuid4", lambda: uuid.UUID(int=next(counter))):
+        return await _build()
+
+
+async def _build() -> Ledger:
     led = Ledger(MemoryStore())
     await led.create_document(
         "policy:refunds", "Refunds", REFUNDS_V1, effective_from=date(2025, 1, 1)

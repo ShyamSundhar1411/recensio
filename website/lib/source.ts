@@ -59,6 +59,7 @@ const rootMeta: VirtualFile = {
       'agents',
       'evaluation',
       'query',
+      'studio',
       '...',
       'development',
       '---API reference---',

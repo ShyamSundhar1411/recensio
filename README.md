@@ -344,6 +344,7 @@ Using `impact()` and `attest()` from Python is covered in
 | [For agents](docs/agents.md) | Impact analysis, evidence bundles, the MCP server |
 | [Evaluating retrieval](docs/evaluation.md) | Golden sets, temporal probes, metrics, the CI regression gate |
 | [Query understanding](docs/query.md) | Dates, entities, intent and expansions parsed from a question |
+| [Studio](docs/studio.md) | A web console: version graphs, as-of views, the retrieval playground |
 | [API reference](https://shyamsundhar1411.github.io/recensio/docs/reference/ledger/) | Generated from the code's docstrings |
 | [Development](docs/development.md) | Tests, tooling, releases |
 | [Changelog](CHANGELOG.md) | What changed in each release |
@@ -357,9 +358,9 @@ Using `impact()` and `attest()` from Python is covered in
 - [x] Impact analysis, evidence bundles, MCP server
 - [x] Retrieval quality harness: golden sets, recall@k / MRR / nDCG, temporal correctness, CI gate
 - [x] Query understanding: dates, entities, intent, expansions
+- [x] Studio: a console to browse versions, scrub through time and debug retrieval
 - [ ] A cost-based planner with `EXPLAIN`, filter pushdown, validity-aware indexes, epoch caches, learned fusion weights
 - [ ] Epochs, a hash chain across versions, and publish subscriptions
-- [ ] Studio: a console to browse versions, scrub through time and debug retrieval
 - [ ] Loaders: scheduled source sync with change detection
 
 ## Security

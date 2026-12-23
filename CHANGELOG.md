@@ -15,6 +15,12 @@ All notable changes to Recensio are recorded here. The project follows
   HMAC-SHA256 signature over a caller-provided key, and ledger-backed
   verification.
 
+- `recensio.mcp` (extra `[mcp]`): `build_server(ledger, ...)` exposes search,
+  resolve, history, diff, what-changed, impact and attest as MCP tools (write
+  tools when `read_only=False`); `python -m recensio.mcp --store URL` runs it
+  over stdio. `examples/mcp_server.py`.
+
+
 ## [0.1.0] - 2026-12-23
 
 First release.

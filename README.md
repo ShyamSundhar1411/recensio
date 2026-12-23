@@ -54,7 +54,7 @@ Recensio fixes this at the knowledge layer, not inside each agent:
 pip install "recensio[sqlalchemy,chroma]"   # or: uv add "recensio[sqlalchemy,chroma]"
 ```
 
-The core is just `recensio`. The extras are `sqlalchemy`, `chroma`, `fastapi` and `langchain`.
+The core is just `recensio`. The extras are `sqlalchemy`, `chroma`, `fastapi`, `langchain` and `mcp`.
 
 ## Use it on top of your RAG
 
@@ -342,6 +342,60 @@ backdated correction).
 The bundle is tamper-evident; the stored history is not yet. A hash chain
 across versions, so a verified bundle also proves the history it came from
 was not rewritten, is a planned core change.
+
+
+## Use from agents (MCP)
+
+`recensio.mcp` (extra `[mcp]`, the official `mcp` Python SDK) exposes a
+ledger as MCP tools:
+
+```python
+from recensio.mcp import build_server
+
+server = build_server(ledger, scope_resolver=lambda requested: "team-a",
+                      read_only=True, attest_key=None)
+server.run()   # stdio
+```
+
+| Tool | Use it to |
+|---|---|
+| `search(query, as_of?, known_at?, k?, scope?)` | find passages in force on a date, with version, dates, why and paths |
+| `resolve_document(document, as_of?, known_at?)` | read a whole document as it stood on a date |
+| `document_history(document)` | list versions, dates, statuses and pins |
+| `diff_versions(document, from_version, to_version)` | see what changed between two versions (ids or numbers) |
+| `what_changed(since_date, until_date?, scope?, by?)` | list changes in force (or published) in a date range |
+| `impact(document, version, saved_queries?)` | analyse a draft before publishing it |
+| `attest(query, as_of?, ...)` | search and return a signed-if-keyed evidence bundle |
+| `ingest`, `publish_ops`, `withdraw` | write tools, only with `read_only=False` |
+
+The descriptions tell agents that `as_of` should be the case's own date, not
+today. `scope_resolver(requested)` (sync or async) decides the scope of every
+call, for example to pin a server to one tenant. Without the SDK,
+`recensio.mcp.RecensioTools` gives the same handlers as plain async methods.
+
+Run one locally over stdio:
+
+```bash
+python -m recensio.mcp --store sqlite:///kb.sqlite            # read-only
+python -m recensio.mcp --store sqlite:///kb.sqlite --write    # plus write tools
+```
+
+and point an MCP client at it:
+
+```json
+{
+  "mcpServers": {
+    "recensio": {
+      "command": "uv",
+      "args": ["run", "--extra", "mcp", "--extra", "sqlalchemy",
+               "python", "-m", "recensio.mcp", "--store", "sqlite:///kb.sqlite"]
+    }
+  }
+}
+```
+
+`examples/mcp_server.py` calls the tools through the SDK's in-process client:
+`uv run --extra mcp python examples/mcp_server.py`.
 
 
 ## Customising for your project

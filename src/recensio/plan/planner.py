@@ -398,9 +398,12 @@ async def execute(
 ) -> Plan | list:
     """Run a plan. With `analyze`, return the plan with what it did; else hits."""
     pipe: Pipeline = plan.pipeline
-    kw = dict(
-        corpus=ctx.corpus, as_of=ctx.as_of, scope=ctx.scope, known_at=ctx.known_at
-    )
+    kw = {
+        "corpus": ctx.corpus,
+        "as_of": ctx.as_of,
+        "scope": ctx.scope,
+        "known_at": ctx.known_at,
+    }
     if not analyze and observe is None:
         return await pipe.search(plan.query, plan.k, **kw)
     trace = SearchTrace(probe_withheld=analyze)

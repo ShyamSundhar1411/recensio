@@ -75,7 +75,12 @@ async def test_explain_describes_the_pipeline_and_analyze_runs_it():
     assert isinstance(plan, Plan) and plan.optimizer == "none"
     text = str(plan)
     assert text.startswith("Search k=4 as_of=2025-03-01 optimizer=none")
-    for line in ("-> Dedupe near=0.9", "Fuse RRF k=60", "Scan lexical", "Expand graph"):
+    for line in (
+        "-> Dedupe near=0.9",
+        "Fuse RRF k=60",
+        "Scan   lexical",
+        "Expand graph",
+    ):
         assert line in text
     assert "filter pushdown, mask, snapshot statistics" in text
     again = await led.explain("refund window", 4, as_of=D(2025, 3, 1))

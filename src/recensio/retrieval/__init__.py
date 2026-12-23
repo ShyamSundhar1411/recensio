@@ -27,6 +27,7 @@ from recensio.retrieval.pipeline import (
     hybrid_graph,
     linear,
 )
+from recensio.retrieval.trace import SearchTrace, drop_reason
 
 __all__ = [
     "BM25",
@@ -49,10 +50,12 @@ __all__ = [
     "Pipeline",
     "PointInTime",
     "RRF",
+    "SearchTrace",
     "Searchable",
     "Tokenizer",
     "VectorIndex",
     "cosine",
+    "drop_reason",
     "external",
     "hybrid_graph",
     "linear",

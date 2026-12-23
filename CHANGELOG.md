@@ -5,6 +5,9 @@ All notable changes to Recensio are recorded here. The project follows
 
 ## [Unreleased]
 
+- `Pipeline.search(..., trace=SearchTrace())`: an optional debug trace of each
+  round's channel runs, fused list, kept and dropped candidates (with the
+  reason) and timings. Off by default; results are unchanged.
 - Removed the `chroma` extra. The Chroma adapter never imported `chromadb`: it
   works with any collection you pass it. Install `chromadb` yourself if you use
   it. This also drops `chromadb` and `orjson` from Recensio's dependency tree.

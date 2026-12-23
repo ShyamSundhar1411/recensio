@@ -14,6 +14,7 @@ so a filter never starves the results.
 """
 
 import asyncio
+import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Awaitable, Callable, Iterable, Mapping, Sequence
@@ -34,6 +35,13 @@ from recensio.retrieval.corpus import Corpus
 from recensio.retrieval.embed import CachedEmbedder, Embedder, HashingEmbedder
 from recensio.retrieval.hit import Hit
 from recensio.retrieval.index import VectorIndex
+from recensio.retrieval.trace import (
+    ChannelRun,
+    Dropped,
+    Round,
+    SearchTrace,
+    drop_reason,
+)
 
 # Reciprocal Rank Fusion weights. Exact lookups are also pinned first.
 DEFAULT_WEIGHTS = {
@@ -134,7 +142,14 @@ class Pipeline:
         scope: str | None = None,
         known_at: datetime | None = None,
         basis_field: str | None = None,
+        trace: SearchTrace | None = None,
     ) -> list[Hit]:
+        """Fused, point-in-time hits. Pass a `SearchTrace` to record what each
+        stage did (see `recensio.retrieval.trace`); it changes nothing else."""
+        if trace is not None:
+            return await self._traced(
+                query, k, corpus, as_of, scope, known_at, basis_field, trace
+            )
         overlaid = (
             frozenset(corpus.overlaid.get(scope, ()))
             if corpus and scope
@@ -177,6 +192,83 @@ class Pipeline:
         if self.rerank is not None:
             reranked = self.rerank(query, kept)
             kept = await reranked if asyncio.iscoroutine(reranked) else reranked
+        return kept[:k]
+
+    async def _traced(
+        self,
+        query: str,
+        k: int,
+        corpus: Corpus | None,
+        as_of: AsOf,
+        scope: str | None,
+        known_at: datetime | None,
+        basis_field: str | None,
+        trace: SearchTrace,
+    ) -> list[Hit]:
+        """`search` with debug collection: the same steps, observed."""
+        started = time.perf_counter()
+        overlaid = (
+            frozenset(corpus.overlaid.get(scope, ()))
+            if corpus and scope
+            else frozenset()
+        )
+        basis = basis_field or (corpus.basis_field if corpus else "basis")
+        limit = max(k * self.oversample, k)
+        kept: list[Hit] = []
+
+        async def timed(c: Channel, ctx: Context) -> ChannelRun:
+            t0 = time.perf_counter()
+            hits = await c.retrieve(query, ctx)
+            return ChannelRun(c.name, hits, (time.perf_counter() - t0) * 1000)
+
+        for _ in range(self.max_rounds):
+            ctx = Context(
+                corpus=corpus,
+                as_of=as_of,
+                scope=scope,
+                known_at=known_at,
+                limit=limit,
+                basis_field=basis,
+                overlaid=overlaid,
+            )
+            rnd = Round(limit=limit)
+            trace.rounds.append(rnd)
+            first = [c for c in self.channels if not getattr(c, "seeded", False)]
+            later = [c for c in self.channels if getattr(c, "seeded", False)]
+            runs = list(await asyncio.gather(*(timed(c, ctx) for c in first)))
+            results = [(r.name, r.hits) for r in runs]
+            if later:
+                ctx.seeds = [h for h in self.fuse(results) if self.filter.keep(h, ctx)]
+                rnd.seeds = [h.id for h in ctx.seeds]
+                more = list(await asyncio.gather(*(timed(c, ctx) for c in later)))
+                runs += more
+                results += [(r.name, r.hits) for r in more]
+            rnd.channels = runs
+            t0 = time.perf_counter()
+            fused = self.fuse(results)
+            trace.stages_ms["fuse"] = (time.perf_counter() - t0) * 1000
+            rnd.fused = fused
+            kept = []
+            for h in fused:
+                if self.filter.keep(h, ctx):
+                    kept.append(h)
+                else:
+                    rnd.dropped.append(Dropped(h, drop_reason(h, ctx)))
+            rnd.kept = [h.id for h in kept]
+            saturated = any(len(hits) >= limit for _, hits in results)
+            rnd.saturated = saturated
+            if len(kept) >= k or not saturated:
+                break
+            limit *= 2
+        for run in trace.rounds[-1].channels:
+            trace.stages_ms[f"channel:{run.name}"] = run.ms
+        if self.rerank is not None:
+            t0 = time.perf_counter()
+            reranked = self.rerank(query, kept)
+            kept = await reranked if asyncio.iscoroutine(reranked) else reranked
+            trace.reranked = True
+            trace.stages_ms["rerank"] = (time.perf_counter() - t0) * 1000
+        trace.stages_ms["total"] = (time.perf_counter() - started) * 1000
         return kept[:k]
 
 
@@ -225,6 +317,7 @@ __all__ = [
     "Pipeline",
     "PointInTime",
     "RRF",
+    "SearchTrace",
     "external",
     "hybrid_graph",
     "linear",

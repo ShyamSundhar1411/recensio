@@ -11,6 +11,7 @@
 </p>
 
 <p align="center">
+  <a href="https://shyamsundhar1411.github.io/recensio/"><b>Documentation</b></a> ·
   <a href="#quickstart">Quickstart</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#hybrid-retrieval">Retrieval</a> ·

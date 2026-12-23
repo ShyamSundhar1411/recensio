@@ -5,6 +5,16 @@ All notable changes to Recensio are recorded here. The project follows
 
 ## [Unreleased]
 
+- `python -m recensio.mcp --prefix P` (or `RECENSIO_PREFIX`) opens an
+  existing store whose tables carry a prefix, through the same path as
+  Studio: read-only SQLite connection unless `--write`, and a store with
+  Recensio tables under another prefix is refused with the prefixes found
+  instead of getting an empty `rc_` store beside it. `--key-env` naming an
+  unset variable now stops the server instead of leaving bundles unsigned.
+- `docs/mcp.md`: using Recensio from an AI assistant over MCP (Claude Code,
+  Claude Desktop, Cursor, VS Code), every tool with an example, evidence
+  bundles, security, the MCP Inspector, troubleshooting. End-to-end tests
+  drive the stdio server with the official MCP client.
 - `recensio.tracing` (extra `[otel]`, the OpenTelemetry API only):
   `instrument()` emits spans for search (a retriever span with its documents,
   and per-channel, fuse, filter and rerank children), resolve, create, ingest,

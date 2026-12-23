@@ -57,6 +57,7 @@ const rootMeta: VirtualFile = {
       'retrieval',
       'storage',
       'agents',
+      'mcp',
       'evaluation',
       'query',
       'studio',

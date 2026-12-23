@@ -64,6 +64,10 @@ was not rewritten, is a planned core change.
 
 ## Use from agents (MCP)
 
+> To connect an AI assistant (Claude Code, Claude Desktop, Cursor, VS Code),
+> see [Use Recensio from an AI assistant (MCP)](mcp.md): install, configs,
+> every tool with an example, security notes and testing.
+
 `recensio.mcp` (extra `[mcp]`, the official `mcp` Python SDK) exposes a
 ledger as MCP tools:
 

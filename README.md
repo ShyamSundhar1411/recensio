@@ -281,7 +281,12 @@ Expose a ledger to any MCP client. The server is read-only unless you pass
 
 ```bash
 python -m recensio.mcp --store sqlite:///kb.sqlite
+claude mcp add recensio -- python -m recensio.mcp --store sqlite:////abs/path/kb.sqlite
 ```
+
+Configs for Claude Code, Claude Desktop, Cursor and VS Code, every tool with
+an example, `--prefix` for a store inside an application database, and
+testing with the MCP Inspector: [the MCP guide](docs/mcp.md).
 
 <details>
 <summary><b>MCP client config</b></summary>
@@ -342,6 +347,7 @@ Using `impact()` and `attest()` from Python is covered in
 | [Retrieval](docs/retrieval.md) | Channels, fusion, presets, entities and the graph |
 | [Storage growth](docs/storage.md) | Snapshots, pins, compaction, archive, tiers, stats |
 | [For agents](docs/agents.md) | Impact analysis, evidence bundles, the MCP server |
+| [MCP](docs/mcp.md) | Use Recensio from Claude Code, Claude Desktop, Cursor or VS Code: setup, tools, testing |
 | [Evaluating retrieval](docs/evaluation.md) | Golden sets, temporal probes, metrics, the CI regression gate |
 | [Query understanding](docs/query.md) | Dates, entities, intent and expansions parsed from a question |
 | [Studio](docs/studio.md) | A web console: version graphs, as-of views, the retrieval playground |

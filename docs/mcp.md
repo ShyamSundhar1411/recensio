@@ -1,0 +1,443 @@
+# Use Recensio from an AI assistant (MCP)
+
+> Connect Claude Code, Claude Desktop, Cursor, VS Code or any MCP client to a knowledge base, and let it answer as of a date.
+>
+> [← Home](index.md)
+
+Recensio ships a [Model Context Protocol](https://modelcontextprotocol.io)
+server. An AI assistant that speaks MCP gets tools to search the knowledge
+base **as of a date**, read a document as it stood then, list its versions,
+diff two of them, see what changed in a period, and take a signed evidence
+bundle of the passages it relied on.
+
+The server runs locally over stdio: the assistant starts it as a subprocess,
+the server opens your store, and nothing listens on a port. It is
+**read-only by default**: the write tools exist only when you start it with
+`--write`, and without `--write` a SQLite store is opened with a read-only
+connection.
+
+```text
+you      What was the refund window on 10 Aug 2025?
+tool     search(query="refund window", as_of="2025-08-10")
+         → "Refunds are accepted within 30 days of purchase."
+           refunds v1, valid 2025-01-01 to 2025-09-01
+answer   30 days (Refund policy, v1, in force 1 Jan to 1 Sep 2025;
+         v2 shortened it to 14 days from 1 Sep 2025).
+```
+
+## Install
+
+Recensio is **not on PyPI**. Install it from GitHub with the `sqlalchemy`
+(SQL stores) and `mcp` (the official MCP Python SDK) extras:
+
+```bash
+pip install "recensio[sqlalchemy,mcp] @ git+https://github.com/ShyamSundhar1411/recensio"
+```
+
+Then check that the server starts:
+
+```bash
+python -m recensio.mcp --help
+```
+
+With [uv](https://docs.astral.sh/uv/) you can skip the install: `uv run`
+builds a cached environment the first time and reuses it after. Every
+config below can use this form as its command:
+
+```bash
+uv run --no-project \
+  --with "recensio[sqlalchemy,mcp] @ git+https://github.com/ShyamSundhar1411/recensio" \
+  python -m recensio.mcp --store sqlite:////absolute/path/kb.sqlite
+```
+
+## Options
+
+```bash
+python -m recensio.mcp --store URL [--prefix P] [--scope S] [--key-env VAR] [--write] [--name N]
+```
+
+| Option | Environment | Default | What it does |
+|---|---|---|---|
+| `--store URL` | `RECENSIO_STORE` | `memory` | The store: a SQLAlchemy URL (`sqlite:///kb.sqlite`, `postgresql://...`; the async driver is picked for you) or `memory` for an empty in-memory ledger |
+| `--prefix P` | `RECENSIO_PREFIX` | `rc_` | Table prefix of the store, for one that lives in an application database (`SqlAlchemyStore(..., prefix="kb_")`) |
+| `--scope S` | | none | Pin every call to one scope (tenant, team); the assistant's own `scope` argument is ignored |
+| `--key-env VAR` | | none | Sign evidence bundles (HMAC-SHA256) with the key in environment variable `VAR`; the server refuses to start if it is unset |
+| `--write` | | off | Also expose `ingest`, `publish_ops` and `withdraw`, and open the store read-write |
+| `--name N` | | `recensio` | The server name shown to clients |
+
+**Use absolute paths.** The assistant starts the server from a directory you
+do not control, so a relative `sqlite:///kb.sqlite` may open (or create) a
+different file. An absolute SQLite path has four slashes:
+`sqlite:////Users/me/kb.sqlite`.
+
+**Opening a store.** An existing store is opened as it is. If there are no
+Recensio tables at all, an empty store is created under the prefix. If
+there are Recensio tables under another prefix, the server exits and names
+them, instead of creating an empty store beside yours:
+
+```text
+no rc_documents table in that store. Found prefixes: kb_
+```
+
+## Add it to your assistant
+
+Each example points at a store whose tables carry the prefix `kb_`. Drop
+`--prefix` for the default `rc_`. Replace `python` with the full path of the
+interpreter you installed into (for a virtualenv, `.venv/bin/python`), or
+use the `uv run` form above as the command.
+
+### Claude Code
+
+```bash
+claude mcp add recensio -- python -m recensio.mcp \
+  --store sqlite:////absolute/path/app.sqlite --prefix kb_
+```
+
+Everything after `--` is the server's command line. With uv:
+
+```bash
+claude mcp add recensio -- uv run --no-project \
+  --with "recensio[sqlalchemy,mcp] @ git+https://github.com/ShyamSundhar1411/recensio" \
+  python -m recensio.mcp --store sqlite:////absolute/path/app.sqlite --prefix kb_
+```
+
+`--scope project` writes it to `.mcp.json` in the repository for your team
+(`local`, the default, keeps it to you in this project; `user` makes it
+available in all your projects). Pass the signing key with `-e`:
+`claude mcp add recensio -e RECENSIO_KEY=... -- python -m recensio.mcp ... --key-env RECENSIO_KEY`.
+`claude mcp list` shows whether it connected, and `/mcp` inside a session
+lists its tools.
+
+### Claude Desktop
+
+Settings → Developer → Edit Config opens `claude_desktop_config.json`
+(`~/Library/Application Support/Claude/` on macOS, `%APPDATA%\Claude\` on
+Windows). Add the server and restart Claude Desktop:
+
+```json
+{
+  "mcpServers": {
+    "recensio": {
+      "command": "/absolute/path/.venv/bin/python",
+      "args": [
+        "-m", "recensio.mcp",
+        "--store", "sqlite:////absolute/path/app.sqlite",
+        "--prefix", "kb_"
+      ]
+    }
+  }
+}
+```
+
+### Cursor
+
+`.cursor/mcp.json` in the project, or `~/.cursor/mcp.json` for every
+project:
+
+```json
+{
+  "mcpServers": {
+    "recensio": {
+      "command": "/absolute/path/.venv/bin/python",
+      "args": ["-m", "recensio.mcp", "--store", "sqlite:////absolute/path/app.sqlite"],
+      "env": { "RECENSIO_PREFIX": "kb_" }
+    }
+  }
+}
+```
+
+### VS Code
+
+`.vscode/mcp.json` in the workspace (the key is `servers`, and each entry
+has a `type`):
+
+```json
+{
+  "servers": {
+    "recensio": {
+      "type": "stdio",
+      "command": "/absolute/path/.venv/bin/python",
+      "args": [
+        "-m", "recensio.mcp",
+        "--store", "sqlite:////absolute/path/app.sqlite",
+        "--prefix", "kb_"
+      ]
+    }
+  }
+}
+```
+
+Or add it to your user profile from a shell:
+
+```bash
+code --add-mcp '{"name":"recensio","type":"stdio","command":"/absolute/path/.venv/bin/python","args":["-m","recensio.mcp","--store","sqlite:////absolute/path/app.sqlite","--prefix","kb_"]}'
+```
+
+Newer VS Code releases also read a workspace-root `.mcp.json` with the
+`mcpServers` shape used by Cursor and Claude Desktop above.
+
+### Any other client
+
+The server is a plain stdio MCP server: command `python`, arguments
+`-m recensio.mcp --store URL [options]`. Logs go to stderr; stdout carries
+only the protocol.
+
+## Tools
+
+The server tells the assistant, in its instructions and in every tool
+description, that `as_of` is the date of the case or event in question, not
+today, and to cite the version and validity dates of what it quotes. The
+schemas below are what `tools/list` returns; `?` marks an optional
+parameter.
+
+Dates: `as_of`, `effective_from`, `since_date` and `until_date` are
+`YYYY-MM-DD` (valid time, when a text is in force). `known_at` is an ISO
+datetime, or a date meaning the end of that day in UTC (transaction time,
+what the knowledge base knew then). A malformed date comes back as a tool
+error the assistant can correct: `as_of: expected YYYY-MM-DD, got '10 Aug'`.
+
+The examples use a refund policy whose v1 (30 days) was in force from 1 Jan
+2025 and whose v2 (14 days) took over on 1 Sep 2025. Responses are trimmed
+(`…`); ids are shortened.
+
+### Read tools (always available)
+
+| Tool | Answers | Parameters |
+|---|---|---|
+| `search` | Which passages were in force on a date? Each hit carries its document, version, validity dates and why it was found (exact, lexical, dense, graph) | `query`, `as_of?`, `known_at?`, `k?` (8), `scope?` |
+| `resolve_document` | What did this document say on a date, in full? | `document` (id or key), `as_of?`, `known_at?`, `scope?` |
+| `document_history` | Which versions exist, when did each come into force, and which decisions pinned one? | `document`, `scope?` |
+| `diff_versions` | What changed between two versions? | `document`, `from_version`, `to_version` (number, `v3`, or id), `scope?` |
+| `what_changed` | What came into force (or was recorded) in a period? | `since_date`, `until_date?`, `by?` (`effective` or `published`), `include_text?` (true), `scope?` |
+| `impact` | What would this draft affect: entities, related rules, pinned decisions, saved queries whose results change? | `document`, `version`, `saved_queries?`, `hops?` (2), `k?` (5), `scope?` |
+| `attest` | Search, and return an evidence bundle of the exact passages with hashes and a digest (signed with `--key-env`) | `query`, `as_of?`, `known_at?`, `k?` (5), `scope?`, `subject?` |
+
+### Write tools (only with `--write`)
+
+| Tool | Does | Parameters |
+|---|---|---|
+| `ingest` | Records a revised full text as a new version, in force from a date; identical text records nothing | `document`, `text`, `effective_from`, `title?` (creates the document), `note?`, `source?`, `draft?`, `scope?` |
+| `publish_ops` | Applies segment edits (add, remove, edit by segment id) as a new version, or publishes a draft | `document`, `ops?`, `effective_from?`, `parent_version?`, `draft_version?`, `note?`, `draft?`, `scope?` |
+| `withdraw` | Withdraws a version that should never have applied (history is kept; marked destructive) | `version`, `reason`, `document?`, `cascade?`, `scope?` |
+
+Read tools carry the MCP `readOnlyHint`; `withdraw` carries
+`destructiveHint`, so clients that ask before destructive calls will ask.
+
+### search
+
+```json
+{"query": "refund window", "as_of": "2025-08-10", "k": 1}
+```
+
+```json
+{
+  "query": "refund window",
+  "as_of": "2025-08-10",
+  "hits": [
+    {
+      "text": "Refunds are accepted within 30 days of purchase.",
+      "document_key": "refunds",
+      "version_number": 1,
+      "valid_from": "2025-01-01",
+      "valid_to": "2025-09-01",
+      "why": ["dense"],
+      "paths": [],
+      "score": 0.016393,
+      "document_id": "0151cf…", "segment_id": "00badc…", "version_id": "87af91…"
+    }
+  ]
+}
+```
+
+`valid_to: null` means still in force. With `as_of: "2025-10-01"` the same
+query returns v2's "within 14 days".
+
+### resolve_document
+
+```json
+{"document": "refunds", "as_of": "2025-08-10"}
+```
+
+```json
+{
+  "found": true,
+  "document": {"key": "refunds", "title": "Refund policy", "…": "…"},
+  "version": {"number": 1, "effective_from": "2025-01-01", "status": "published", "…": "…"},
+  "segments": [
+    {"segment_id": "00badc…", "text": "Refunds are accepted within 30 days of purchase.",
+     "since_version": 1, "since_effective_from": "2025-01-01"},
+    {"segment_id": "1248e3…", "text": "Refunds go back to the original payment method.",
+     "since_version": 1, "since_effective_from": "2025-01-01"}
+  ],
+  "text": "Refunds are accepted within 30 days of purchase.\nRefunds go back to the original payment method."
+}
+```
+
+`found: false` means no version was in force yet on that date.
+
+### document_history
+
+```json
+{"document": "refunds"}
+```
+
+```json
+{
+  "head_version": 2,
+  "versions": [
+    {"number": 1, "effective_from": "2025-01-01", "status": "published", "note": "created", "added": 2, "removed": 0},
+    {"number": 2, "effective_from": "2025-09-01", "status": "published", "note": "shorter window", "added": 1, "removed": 1}
+  ],
+  "pins": []
+}
+```
+
+### diff_versions
+
+```json
+{"document": "refunds", "from_version": "1", "to_version": "2"}
+```
+
+```json
+{
+  "added":   [{"text": "Refunds are accepted within 14 days of purchase.", "since_version": 2}],
+  "removed": [{"text": "Refunds are accepted within 30 days of purchase.", "since_version": 1}],
+  "moved": [],
+  "unchanged": 1
+}
+```
+
+### what_changed
+
+```json
+{"since_date": "2025-08-01", "until_date": "2025-09-30"}
+```
+
+```json
+{
+  "by": "effective",
+  "changes": [
+    {
+      "event": "in_force",
+      "date": "2025-09-01",
+      "document": {"key": "refunds", "title": "Refund policy"},
+      "version": {"number": 2, "note": "shorter window"},
+      "added_text": ["Refunds are accepted within 14 days of purchase."],
+      "removed_text": ["Refunds are accepted within 30 days of purchase."]
+    }
+  ]
+}
+```
+
+`by: "published"` lists versions recorded or withdrawn in the range
+instead, which catches late and backdated corrections.
+
+### attest
+
+```json
+{"query": "refund window", "as_of": "2025-08-10", "k": 1, "subject": "case-17"}
+```
+
+```json
+{
+  "format": "recensio.evidence/1",
+  "subject": "case-17",
+  "as_of": "2025-08-10",
+  "segments": [
+    {
+      "document_key": "refunds",
+      "text": "Refunds are accepted within 30 days of purchase.",
+      "content_hash": "865b0a…",
+      "version_number": 1,
+      "valid_from": "2025-01-01",
+      "valid_to": "2025-09-01"
+    }
+  ],
+  "digest": "52ff39…",
+  "signature": "89aaa8…",
+  "signature_alg": "hmac-sha256"
+}
+```
+
+## Evidence bundles
+
+When an answer must hold up later (a refund decision, a claim, an audit),
+ask the assistant to use `attest` and store the bundle with the decision. It
+records the exact text relied on, its version and validity dates, the
+`as_of` and `known_at` used, and a digest over all of it. Started with
+`--key-env VAR`, the server signs the digest with the key in `VAR`; the key
+is read once at start and held in memory only.
+
+Verify a stored bundle against the knowledge base with the same key:
+
+```python
+from recensio.attest import EvidenceBundle, verify_bundle
+
+result = await verify_bundle(EvidenceBundle.from_json(raw), ledger, key=key)
+assert result.ok, result.problems
+```
+
+See [For agents](agents.md#evidence-bundles) for what verification checks.
+
+## Security
+
+- **Read-only unless you say otherwise.** Without `--write` the write tools
+  are not registered at all (a call to `ingest` fails as an unknown tool),
+  and a SQLite file is opened with a read-only connection, so the server
+  cannot change it even through a bug.
+- **`--write` lets the assistant change the knowledge base.** Every change
+  is a new version (nothing is deleted, and `withdraw` keeps history), but
+  an assistant could still record a wrong text in force from a wrong date.
+  Prefer `draft=true` and review with `impact` before publishing, and keep
+  `--write` for stores you can restore.
+- **Scope pinning is enforced by the server.** With `--scope`, every call
+  uses that scope whatever the assistant asks for. For one server per
+  tenant, start one per tenant.
+- **Keys stay out of arguments.** `--key-env` takes a variable *name*; put
+  the key in the client's `env` (or `-e` for Claude Code), not on the
+  command line where `ps` shows it.
+- **What the assistant reads, its model provider sees.** Tool results go
+  into the conversation. Point the server only at text you are allowed to
+  send there.
+- **Local only.** The server speaks stdio to the process that started it;
+  there is no network listener to protect. To serve a ledger over HTTP, see
+  [Integrating](integration.md) and [Studio](studio.md), which have their own
+  auth hooks.
+
+## Test it with the MCP Inspector
+
+The [MCP Inspector](https://github.com/modelcontextprotocol/inspector) runs
+the server and calls its tools without an assistant. Headless, from a shell
+(needs Node.js):
+
+```bash
+npx @modelcontextprotocol/inspector --cli python -m recensio.mcp \
+  --store sqlite:////absolute/path/app.sqlite --prefix kb_ --method tools/list
+
+npx @modelcontextprotocol/inspector --cli python -m recensio.mcp \
+  --store sqlite:////absolute/path/app.sqlite --prefix kb_ \
+  --method tools/call --tool-name search \
+  --tool-arg query="refund window" --tool-arg as_of=2025-08-10
+```
+
+Without `--cli` it opens a web UI where you can browse the tools and fill in
+their arguments.
+
+The repository's own tests do the same with the official Python client
+(`tests/test_mcp_stdio.py`): they start `python -m recensio.mcp` as a
+subprocess and drive it over stdio. To build the server into your own
+process instead, `recensio.mcp.build_server(ledger, ...)` returns it; see
+[For agents](agents.md#use-from-agents-mcp).
+
+## Troubleshooting
+
+| Symptom | Cause and fix |
+|---|---|
+| The client shows the server as failed, or no tools | Run the exact command from the config in a terminal. It should wait silently on stdin; any error is printed to stderr. Clients also keep server logs (Claude Code: `claude mcp list`, `/mcp`; Claude Desktop: `mcp*.log` in its logs folder) |
+| `No module named recensio` | The `command` is a different Python. Use the full path of the interpreter you installed into, or the `uv run --with ...` form |
+| `ModuleNotFoundError: mcp` or `sqlalchemy` | Install the extras: `recensio[sqlalchemy,mcp]` |
+| `no rc_documents table in that store. Found prefixes: kb_` | The store's tables carry a prefix: add `--prefix kb_` (or `RECENSIO_PREFIX=kb_`) |
+| The assistant finds nothing, and a new empty file appeared | A relative SQLite path resolved against the client's working directory. Use `sqlite:////absolute/path` |
+| Answers quote today's text for a past case | The assistant left out `as_of`. Ask with the date ("on 10 Aug 2025"); the tool descriptions already ask it to pass the case's date |
+| `--key-env VAR: that variable is not set` | Set `VAR` in the client's `env` block (or `claude mcp add -e VAR=...`) |
+| `ingest` is an unknown tool | The server runs read-only. Add `--write` if you mean it |

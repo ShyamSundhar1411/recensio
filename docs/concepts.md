@@ -58,7 +58,7 @@ The record id is `{doc}:{scope}:{segment}:{valid_from}`. In pgvector, Qdrant,
 Pinecone, Elasticsearch or Weaviate, store the same fields as columns or as
 payload. For JSONB, use `to_sql(filter, column=lambda f: f"metadata->>'{f}'")`.
 
-**Per-basis dates.** Different documents can be governed by different dates
-of one case: a contract's signing date for some clauses, its renewal date for
+**Per-basis dates.** Different parts of a record can be governed by
+different dates: a contract's signing date for some clauses, its renewal date for
 others. Give each record a `basis`, then pass
 `as_of={"signed": d1, "renewal": d2, "*": fallback}`.

@@ -22,7 +22,7 @@ doc, _ = await ledger.create_document("policy", "Policy", my_chunks_2025,
 await ledger.ingest(doc.id, my_chunks_2026, effective_from=date(2026, 3, 1),
                     segmenter=chunks)        # stores only what changed
 pit = ledger.wrap(my_retriever)              # any `async search(query, k)`
-hits = await pit.search("refund window", k=5, as_of=case_date)
+hits = await pit.search("refund window", k=5, as_of=as_of)
 for h in hits:
     print(h.text, h.version_number, h.valid_from, h.why)
 ```
@@ -106,7 +106,7 @@ run by default) and archive.
 ```python
 from recensio.adapters.langchain import RecensioRetriever
 
-retriever = RecensioRetriever(ledger=ledger, k=6, as_of=case_date, scope="tenant-a")
+retriever = RecensioRetriever(ledger=ledger, k=6, as_of=as_of, scope="tenant-a")
 docs = await retriever.ainvoke("refund window")   # Documents with rc_* metadata
 ```
 

@@ -14,7 +14,7 @@ pipe = Pipeline(
     fuse=RRF(k=60, weights={"exact": 2.0, "lexical": 1.0, "dense": 1.0, "graph": 0.7}),
     filter=PointInTime(),
 )
-hits = await ledger.search("C1", as_of=case_date, pipeline=pipe)
+hits = await ledger.search("C1", as_of=as_of, pipeline=pipe)
 ```
 
 The channels:

@@ -22,39 +22,57 @@
 
 ---
 
-**Recensio** gives AI agents the version of a document that was **in force on
-the date that matters**, not just the latest text. It stores every revision of
-a policy, contract or manual as a small set of changes, knows when each version
-applied and when you learned about it, and filters retrieval to the version in
-force on each case's own date. It runs **on top of the RAG you already have**.
+**Recensio** is a temporal knowledge base for AI agents. Every document keeps
+its full history as a chain of small changes, and any question can be asked
+**as of any date**: what something said then, what changed since, what you
+knew at the time, and which version an answer relied on. It runs **on top of
+the RAG you already have**.
 
 *The name: Latin* recensio, *a critically revised version of a text.*
 
 ## The problem
 
-A policy changes on 1 March. On 2 March your agent handles two cases: one dated
-28 February, one dated 2 March.
+Knowledge changes. Policies get revised, docs get rewritten, prices move,
+specs evolve, facts get corrected. A typical RAG index keeps only the latest
+text: each upload overwrites the last, and the past is gone.
 
 ```mermaid
 gantt
-    title Refund policy: which version applies?
+    title One document over time
     dateFormat YYYY-MM-DD
-    axisFormat %d %b
-    section Policy
-    v1 · 30-day refunds          :done,   v1, 2026-02-20, 2026-03-01
-    v2 · 14-day refunds          :active, v2, 2026-03-01, 2026-03-08
-    section Cases
-    Case A dated 28 Feb → v1     :milestone, a, 2026-02-28, 0d
-    Case B dated 2 Mar → v2      :milestone, b, 2026-03-02, 0d
+    axisFormat %b %Y
+    section Versions
+    v1                          :done,   v1, 2025-01-01, 2025-09-01
+    v2 (revision)               :done,   v2, 2025-09-01, 2026-04-01
+    v3 (current)                :active, v3, 2026-04-01, 2026-10-01
+    v4 (scheduled)              :        v4, 2026-10-01, 2026-12-31
+    section Corrections
+    fix to v2, learned later    :crit,   c1, 2026-02-01, 2026-04-01
 ```
 
-| | Re-ingested RAG index | **Recensio** |
+These are the questions a latest-text index can't answer, and Recensio can:
+
+| Question | Latest-text RAG | **Recensio** |
 |---|---|---|
-| Case A (28 Feb) | ❌ judged by v2, a rule that did not apply yet | ✅ judged by v1 |
-| Case B (2 Mar) | ✅ v2 | ✅ v2 |
-| Six months later: "what did the agent rely on?" | ❌ overwritten | ✅ the exact version, pinned |
-| Re-uploading a lightly edited PDF | ❌ re-embeds everything | ✅ stores only the changed lines |
-| A correction published today, effective last month | ❌ one timeline lost | ✅ both timelines kept (bitemporal) |
+| What did this say on 1 March last year? | ❌ only today's text | ✅ `as_of` any date |
+| What changed since last week, and where? | ❌ | ✅ history, diffs, what-changed |
+| What applies from next month? | ❌ | ✅ scheduled versions resolve on their date |
+| What did we know at the time we decided? | ❌ corrections overwrite the past | ✅ `known_at`, bitemporal |
+| Which exact text did this answer rely on? | ❌ | ✅ version and provenance on every hit, pins, evidence bundles |
+| Re-uploading a lightly edited file | ❌ re-embeds everything | ✅ stores only what changed |
+
+### Where it fits
+
+Anything an agent reads that changes over time:
+
+| | |
+|---|---|
+| **Policies, regulations, compliance** | Judge a record by the rules in force on its own date |
+| **Contracts and terms** | Read clauses as they stood when signed, renewed or amended |
+| **Product, API and technical docs** | Answer for the version a user is actually on |
+| **Prices, catalogues, specs** | What a figure or spec was on any day |
+| **Runbooks, SOPs, internal wikis** | What the procedure said during an incident |
+| **Research notes and knowledge graphs** | Entities and links that appear, change and expire |
 
 ## Features
 
@@ -63,8 +81,8 @@ gantt
     <td width="50%" valign="top">
       <h4>Point in time, bitemporal</h4>
       <code>resolve(doc, as_of, known_at)</code> answers "what applied on date X?" and
-      "what did we believe on date Y about date X?". Different clauses can follow
-      different dates of one case, such as a signing date and a renewal date.
+      "what did we believe on date Y about date X?". Different parts of a record can
+      follow different dates, such as a contract's signing and renewal dates.
     </td>
     <td width="50%" valign="top">
       <h4>Revisions as differences</h4>
@@ -145,10 +163,10 @@ async def main():
         effective_from=date(2026, 3, 1),
     )
 
-    # two cases, handled on the same day, each judged by its own date
-    for case_date in (date(2026, 2, 28), date(2026, 3, 2)):
-        hits = await ledger.search("how many days are refunds accepted", k=1, as_of=case_date)
-        print(f"{case_date}  v{hits[0].version_number}  {hits[0].text}")
+    # the same question, asked as of two dates
+    for as_of in (date(2026, 2, 28), date(2026, 3, 2)):
+        hits = await ledger.search("how many days are refunds accepted", k=1, as_of=as_of)
+        print(f"{as_of}  v{hits[0].version_number}  {hits[0].text}")
 
 
 asyncio.run(main())
@@ -180,7 +198,7 @@ flowchart LR
     A --> S
     C -->|records with<br/>validity metadata| VS
     C -->|edges with<br/>validity| G
-    Q[Agent query<br/>+ case date] --> R[Point-in-time<br/>hybrid retrieval]
+    Q[Agent query<br/>+ as_of date] --> R[Point-in-time<br/>hybrid retrieval]
     VS --> R
     G --> R
     V --> R
@@ -232,7 +250,7 @@ pipe = Pipeline(
     fuse=RRF(k=60, weights={"exact": 2.0, "lexical": 1.0, "dense": 1.0, "graph": 0.7}),
     filter=PointInTime(),
 )
-hits = await ledger.search("clause 7.2", as_of=case_date, pipeline=pipe)
+hits = await ledger.search("clause 7.2", as_of=date(2025, 6, 1), pipeline=pipe)
 ```
 
 The presets are `linear()` and `hybrid_graph()`; `hybrid_graph()` is the
@@ -266,7 +284,7 @@ python -m recensio.mcp --store sqlite:///kb.sqlite
 
 | Tool | What an agent uses it for |
 |---|---|
-| `search(query, as_of)` | Passages in force on the case's date, with version and why |
+| `search(query, as_of)` | Passages in force on a given date, with version and why |
 | `resolve_document(document, as_of, known_at)` | The whole text as it stood |
 | `document_history` · `diff_versions` | How a document changed |
 | `what_changed(since, until)` | Everything that changed in a window |
@@ -284,7 +302,7 @@ Using `impact()` and `attest()` from Python is covered in
 | Every revision as a separate document | ➖ hand-written filters | ❌ full copies | ➖ | ✅ |
 | Temporal tables / bitemporal databases | ✅ rows | ❌ row versions | ✅ | ❌ no retrieval layer |
 | Git for the source files | ➖ not at retrieval time | ✅ | ✅ | ❌ |
-| **Recensio** | ✅ **per case date, bitemporal** | ✅ **segment differences** | ✅ **pins + provenance** | ✅ **filter, post-filter or wrap** |
+| **Recensio** | ✅ **any date, bitemporal** | ✅ **segment differences** | ✅ **pins + provenance** | ✅ **filter, post-filter or wrap** |
 
 ## Design principles
 

@@ -38,9 +38,9 @@ A draft is analysed as if it were published now; nothing is written.
 ```python
 from recensio.attest import attest, verify_bundle, EvidenceBundle
 
-hits = await ledger.search("notice period", as_of=case_date)
-bundle = await attest(hits, ledger, subject="case-1042", query="notice period",
-                      as_of=case_date, key=signing_key)        # key is optional
+hits = await ledger.search("notice period", as_of=as_of)
+bundle = await attest(hits, ledger, subject="ticket-1042", query="notice period",
+                      as_of=as_of, key=signing_key)        # key is optional
 save(bundle.to_json())
 ...
 result = await verify_bundle(EvidenceBundle.from_json(raw), ledger, key=signing_key)
@@ -86,8 +86,8 @@ server.run()   # stdio
 | `attest(query, as_of?, ...)` | search and return a signed-if-keyed evidence bundle |
 | `ingest`, `publish_ops`, `withdraw` | write tools, only with `read_only=False` |
 
-The descriptions tell agents that `as_of` should be the case's own date, not
-today. `scope_resolver(requested)` (sync or async) decides the scope of every
+The descriptions tell agents that `as_of` should be the date the question is
+about, not today. `scope_resolver(requested)` (sync or async) decides the scope of every
 call, for example to pin a server to one tenant. Without the SDK,
 `recensio.mcp.RecensioTools` gives the same handlers as plain async methods.
 

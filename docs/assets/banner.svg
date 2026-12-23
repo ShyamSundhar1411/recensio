@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-labelledby="t d">
   <title id="t">Recensio</title>
-  <desc id="d">A document's versions on a timeline. Two cases on different dates each resolve to the version in force on their own date.</desc>
+  <desc id="d">A document's versions on a timeline. Queries asked as of different dates each read the version in force on that date.</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0b1412"/>
@@ -21,10 +21,10 @@
   <g font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
     <text x="72" y="150" font-size="76" font-weight="700" fill="#f0fdf4" letter-spacing="-2">Recensio</text>
     <rect x="76" y="172" width="120" height="5" rx="2.5" fill="url(#accent)"/>
-    <text x="72" y="228" font-size="26" fill="#d1fae5" fill-opacity="0.92">Versioned, point-in-time knowledge for agents.</text>
-    <text x="72" y="266" font-size="20" fill="#a7f3d0" fill-opacity="0.65">Revisions stored as differences · answers pinned to the version in force</text>
-    <text x="72" y="294" font-size="20" fill="#a7f3d0" fill-opacity="0.65">on their date · on top of any RAG</text>
-    <text x="72" y="360" font-size="15" fill="#6ee7b7" fill-opacity="0.55" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">resolve(document, as_of=case_date, known_at=now)</text>
+    <text x="72" y="228" font-size="26" fill="#d1fae5" fill-opacity="0.92">A temporal knowledge base for AI agents.</text>
+    <text x="72" y="266" font-size="20" fill="#a7f3d0" fill-opacity="0.65">Full history as small changes · query any date · know what changed</text>
+    <text x="72" y="294" font-size="20" fill="#a7f3d0" fill-opacity="0.65">and what every answer relied on · on top of any RAG</text>
+    <text x="72" y="360" font-size="15" fill="#6ee7b7" fill-opacity="0.55" font-family="'JetBrains Mono', ui-monospace, Menlo, monospace">search(query, as_of=any_date, known_at=any_time)</text>
   </g>
 
   <!-- version timeline -->
@@ -53,19 +53,19 @@
       <text x="400" y="270" font-size="12" fill="#6ee7b7" fill-opacity="0.6" text-anchor="middle">Sep 2026</text>
     </g>
 
-    <!-- cases -->
+    <!-- queries -->
     <g>
       <line x1="150" y1="320" x2="150" y2="226" stroke="#2dd4bf" stroke-width="1.5" stroke-dasharray="3 4"/>
       <path d="M150 226 L 78 214" stroke="#2dd4bf" stroke-width="1.5" fill="none"/>
       <rect x="96" y="320" width="108" height="34" rx="8" fill="#134e4a" stroke="#2dd4bf" stroke-opacity="0.6"/>
-      <text x="150" y="342" font-size="13" fill="#ccfbf1" text-anchor="middle">case · 2025</text>
+      <text x="150" y="342" font-size="13" fill="#ccfbf1" text-anchor="middle">as of 2025</text>
     </g>
     <g>
       <line x1="340" y1="320" x2="340" y2="226" stroke="#2dd4bf" stroke-width="1.5" stroke-dasharray="3 4"/>
       <path d="M340 226 L 248 214" stroke="#2dd4bf" stroke-width="1.5" fill="none"/>
       <rect x="286" y="320" width="108" height="34" rx="8" fill="#134e4a" stroke="#2dd4bf" stroke-opacity="0.6"/>
-      <text x="340" y="342" font-size="13" fill="#ccfbf1" text-anchor="middle">case · 2026</text>
+      <text x="340" y="342" font-size="13" fill="#ccfbf1" text-anchor="middle">as of 2026</text>
     </g>
-    <text x="20" y="80" font-size="13" fill="#6ee7b7" fill-opacity="0.55">each case reads the version in force on its own date</text>
+    <text x="20" y="80" font-size="13" fill="#6ee7b7" fill-opacity="0.55">every question can be asked as of any date</text>
   </g>
 </svg>

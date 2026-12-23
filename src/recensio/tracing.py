@@ -25,6 +25,19 @@ documents. See docs/tracing.md.
 - "none": no query or document text anywhere; ids, dates, scores and counts.
 
 `RECENSIO_TRACE_CONTENT` sets the default when `instrument()` is not given one.
+
+`backends` decides whose attributes are written, so a backend that keeps every
+raw attribute (Langfuse copies them into metadata) is not sent three copies:
+
+- "langfuse": `langfuse.observation.*`
+- "langsmith": `langsmith.*`, `input.value` / `output.value` and
+  `retrieval.documents.*`
+- "openinference": `openinference.span.kind`, `input.value` / `output.value`,
+  their mime types and `retrieval.documents.*`
+- "generic": `recensio.*`
+
+All four by default; `RECENSIO_TRACE_BACKENDS` (comma separated) sets the
+default when `instrument()` is not given one.
 """
 
 import functools
@@ -35,6 +48,7 @@ from datetime import date, datetime
 from typing import Any, Callable, Iterator, Mapping, Sequence
 
 CONTENT_MODES = ("none", "retrieval", "all")
+BACKENDS = ("langfuse", "langsmith", "openinference", "generic")
 INSTALL = (
     'pip install "recensio[otel] @ git+https://github.com/ShyamSundhar1411/recensio"'
 )
@@ -48,6 +62,7 @@ class _State:
     tracer: Any = None
     content: str = "retrieval"
     max_chars: int = 1000
+    backends: frozenset[str] = frozenset(BACKENDS)
 
 
 _state = _State()
@@ -58,11 +73,13 @@ def instrument(
     *,
     capture_content: str | bool | None = None,
     max_chars: int = 1000,
+    backends: Sequence[str] | None = None,
 ) -> None:
     """Start emitting spans through `tracer_provider` (default: the global one).
 
     `capture_content`: "retrieval" (default), "all" or "none"; True means
-    "all", False "none". `max_chars` cuts each captured text.
+    "all", False "none". `max_chars` cuts each captured text. `backends`:
+    any of BACKENDS (default all), e.g. ("langfuse",) for Langfuse alone.
     """
     try:
         from opentelemetry import trace
@@ -78,6 +95,13 @@ def instrument(
         capture_content = "none"
     if capture_content not in CONTENT_MODES:
         raise ValueError(f"capture_content is one of {CONTENT_MODES}")
+    if backends is None:
+        env = os.environ.get("RECENSIO_TRACE_BACKENDS", "")
+        backends = [b.strip() for b in env.split(",") if b.strip()] or BACKENDS
+    chosen = frozenset(backends)
+    if not chosen or not chosen <= set(BACKENDS):
+        raise ValueError(f"backends are one or more of {BACKENDS}")
+    _state.backends = chosen
     _state.content = capture_content
     _state.max_chars = max_chars
     _state.tracer = trace.get_tracer(
@@ -132,17 +156,35 @@ def _attr(value: Any) -> Any:
     return dumps(value)
 
 
-def set_attrs(span: Any, attrs: Mapping[str, Any]) -> None:
-    """Set `recensio.*` attributes (and Langfuse metadata), skipping None."""
-    if span is None:
-        return
+def _wants(backend: str) -> bool:
+    return backend in _state.backends
+
+
+def _flat(attrs: Mapping[str, Any]) -> Iterator[tuple[str, Any]]:
+    """Mappings one level deep become `key.sub` (as_of by basis); None skipped."""
     for key, value in attrs.items():
         if value is None:
             continue
+        if isinstance(value, Mapping):
+            for sub, v in value.items():
+                if v is not None:
+                    yield f"{key}.{sub}", v
+        else:
+            yield key, value
+
+
+def set_attrs(span: Any, attrs: Mapping[str, Any]) -> None:
+    """Set metadata attributes for the chosen backends, skipping None."""
+    if span is None:
+        return
+    for key, value in _flat(attrs):
         v = _attr(value)
-        span.set_attribute(f"recensio.{key}", v)
-        span.set_attribute(f"langfuse.observation.metadata.{key}", v)
-        span.set_attribute(f"langsmith.metadata.{key}", v)
+        if _wants("generic"):
+            span.set_attribute(f"recensio.{key}", v)
+        if _wants("langfuse"):
+            span.set_attribute(f"langfuse.observation.metadata.{key}", v)
+        if _wants("langsmith"):
+            span.set_attribute(f"langsmith.metadata.{key}", v)
 
 
 def set_io(span: Any, which: str, value: Any) -> None:
@@ -150,12 +192,15 @@ def set_io(span: Any, which: str, value: Any) -> None:
     if span is None:
         return
     text = value if isinstance(value, str) else dumps(value)
-    span.set_attribute(f"langfuse.observation.{which}", text)
-    span.set_attribute(f"{which}.value", text)
-    span.set_attribute(
-        f"{which}.mime_type",
-        "text/plain" if isinstance(value, str) else "application/json",
-    )
+    if _wants("langfuse"):
+        span.set_attribute(f"langfuse.observation.{which}", text)
+    if _wants("langsmith") or _wants("openinference"):
+        span.set_attribute(f"{which}.value", text)
+    if _wants("openinference"):
+        span.set_attribute(
+            f"{which}.mime_type",
+            "text/plain" if isinstance(value, str) else "application/json",
+        )
 
 
 @contextmanager
@@ -171,11 +216,14 @@ def span(
         yield None
         return
     with tracer.start_as_current_span(name) as s:
-        s.set_attribute("langfuse.observation.type", kind)
-        s.set_attribute("langsmith.span.kind", _LANGSMITH_KIND.get(kind, "chain"))
-        s.set_attribute(
-            "openinference.span.kind", _OPENINFERENCE_KIND.get(kind, "CHAIN")
-        )
+        if _wants("langfuse"):
+            s.set_attribute("langfuse.observation.type", kind)
+        if _wants("langsmith"):
+            s.set_attribute("langsmith.span.kind", _LANGSMITH_KIND.get(kind, "chain"))
+        if _wants("openinference"):
+            s.set_attribute(
+                "openinference.span.kind", _OPENINFERENCE_KIND.get(kind, "CHAIN")
+            )
         if attrs:
             set_attrs(s, attrs)
         if input is not None:
@@ -224,6 +272,8 @@ def set_documents(span: Any, hits: Sequence[Any]) -> None:
         return
     docs = documents(hits)
     set_io(span, "output", docs)
+    if not (_wants("langsmith") or _wants("openinference")):
+        return
     for n, d in enumerate(docs["documents"]):
         prefix = f"retrieval.documents.{n}.document"
         span.set_attribute(f"{prefix}.id", d["metadata"]["id"])
@@ -295,6 +345,7 @@ def traced_write(
 
 
 __all__ = [
+    "BACKENDS",
     "CONTENT_MODES",
     "captures",
     "documents",

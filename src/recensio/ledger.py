@@ -802,7 +802,13 @@ class Ledger:
     async def pin(self, version_id: str, reason: str, ref: str | None = None) -> Pin:
         """Record that a decision relied on a version: it is never compacted."""
         v = await self.get_version(version_id)
-        pin = Pin(version_id=v.id, document_id=v.document_id, reason=reason, ref=ref)
+        pin = Pin(
+            version_id=v.id,
+            document_id=v.document_id,
+            reason=reason,
+            ref=ref,
+            created_at=self.clock(),
+        )
         await self.store.add_pin(pin)
         return pin
 

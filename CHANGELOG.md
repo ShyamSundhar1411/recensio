@@ -5,6 +5,10 @@ All notable changes to Recensio are recorded here. The project follows
 
 ## [Unreleased]
 
+- `recensio.query`: a query parser for dates (absolute, relative, ranges,
+  "before the last change"), entities, intent, expansions with a weighted
+  lexicon and light morphology, sub-queries; `ExpandingRetriever` wraps any
+  retriever with the expansions.
 - `recensio.eval`: measure any retriever against a golden set (JSONL, or
   `temporal_probes(ledger)` derived from version history): recall@k, MRR,
   nDCG, temporal violations, duplicates, per-channel finds, latency; reports,

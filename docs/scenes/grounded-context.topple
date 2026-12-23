@@ -1,0 +1,77 @@
+title: Grounded context: time is settled before the agent reads
+summary: The same question goes to a plain RAG index and to Recensio. One hands the agent every version at once; the other hands it one snapshot as of the date asked about.
+kit: agents
+traffic: off
+duration: 29s
+
+node pages "Pricing page" icon=file
+node question "Question" icon=user
+
+group plain "Plain RAG: every upload indexed"
+  node index "Vector index" icon=database
+  node topk "Top-k search" icon=search
+  node agentA "Agent" icon=bot
+
+group recensio "With Recensio"
+  node ledger "Recensio" icon=git
+  node pit "As-of search" icon=search
+  node agentB "Agent" icon=bot
+
+pages -> index "v1, v2, v3"
+pages -> ledger "v1, v2, v3"
+index -> topk
+question -> topk "Pro price on 1 June 2025?"
+question -> pit "as_of 2025-06-01"
+topk -> agentA "mixed versions"
+ledger -> pit "in force that day"
+pit -> agentB "one snapshot"
+
+chapter 0s "Three versions of one page"
+  The pricing page changed twice. Both systems receive every version. The
+  ledger stores each one as small changes, with the dates it applied.
+
+at 0.5s: pages -> index send count=3 "v1, v2, v3"
+at 0.5s: pages -> ledger send count=3 "v1, v2, v3"
+at 2s: ledger working "Stored as changes, with dates"
+at 4s: ledger idle
+
+chapter 5s "The same question to both"
+  An agent asks what the Pro plan cost on 1 June 2025. On that date, v2 was
+  in force.
+
+at 5.5s: question -> topk send "Pro plan price, 1 June 2025"
+at 5.5s: question -> pit send "Same question, as_of 2025-06-01"
+
+chapter 8s "Plain RAG: every version at once"
+  Similarity search has no notion of time. The closest passages come from
+  every version: the old price, the price that applied, and today's. The
+  agent gets all three and has to guess which one is right.
+
+at 8.5s: topk working
+at 8.5s: index -> topk send count=3
+at 10s: topk -> agentA send count=3 "12 (v1), 15 (v2), 18 (v3)"
+at 10s: topk idle
+at 11s: agentA thinking "Three prices. Which one applied?"
+at 14s: agentA failed "Answers with today's price"
+at 14s: agentA log warn "context held 3 versions of the same passage"
+
+chapter 16s "Recensio: one snapshot as of the date"
+  Recensio settles time first. Only text in force on 1 June 2025 passes,
+  from one consistent snapshot, each passage tagged with its version and why
+  it was found. Nothing is left to reconcile.
+
+at 16.5s: pit working "Keep what was in force on 2025-06-01"
+at 17s: ledger -> pit send "v2 only"
+at 18.5s: pit -> agentB send "15, v2, valid Mar 2025 to Jan 2026"
+at 18.5s: pit idle
+at 19.5s: agentB thinking
+at 21s: agentB done "Answers 15, citing v2"
+at 21s: agentB log info "hit: pricing v2, valid_from 2025-03-01"
+
+chapter 23s "What it shows"
+  The agent with Recensio got less context, all of it valid on the date it
+  asked about. It answered from grounded text and can say which version it
+  relied on.
+
+at 23.5s: agentA note "Three versions mixed: wrong answer"
+at 23.5s: agentB note "One snapshot: answered from v2"

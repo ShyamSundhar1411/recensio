@@ -1,0 +1,107 @@
+title: How Recensio works
+summary: Documents become a version history of small changes. Indexes are derived from it, and every question is answered as of a date.
+kit: agents
+traffic: off
+duration: 32s
+
+group sources "Sources"
+  node docs "Product docs" icon=file x=0 y=0
+  node contracts "Contracts" icon=file x=0 y=200
+  node policies "Policies" icon=file x=0 y=400
+
+group ledger "Recensio ledger: the source of truth (valid time and known time)"
+  node normalise "Normalise" icon=ingest x=250 y=200
+  node diff "Diff" icon=code x=500 y=200
+  node versions "Version graph" icon=git x=750 y=200
+  node changes "Change sets" icon=queue x=1000 y=200
+
+group indexes "Your indexes (derived)"
+  node vectors "Vector store" icon=database x=1250 y=100
+  node kg "Graph store" icon=network x=1250 y=300
+
+node query "Query + as_of" icon=message x=1250 y=580
+node retrieval "Hybrid search" icon=search x=1000 y=580
+node context "Grounded text" icon=file x=750 y=580
+node agent "Agent" icon=bot x=500 y=580
+
+docs -> normalise
+contracts -> normalise
+policies -> normalise
+normalise -> diff
+diff -> versions
+versions -> changes
+changes -> vectors "records + dates"
+changes -> kg "edges + dates"
+query -> retrieval "as_of a date"
+vectors -> retrieval
+kg -> retrieval
+versions -> retrieval "resolves as_of"
+retrieval -> context "valid then"
+context -> agent
+
+chapter 0s "A revised document arrives"
+  The refund policy is updated. Recensio cuts it into normalised segments and
+  diffs them against the version before. Of six lines, one changed, so v2
+  stores one removed line and one added line. Only those flow to your
+  indexes: one new record, and the old one closed rather than deleted.
+
+at 0.5s: policies -> normalise send "Refund policy, revised"
+at 1.5s: normalise working
+at 2.5s: normalise -> diff send count=6 "6 segments"
+at 2.5s: normalise idle
+at 3s: diff working
+at 4s: diff -> versions send count=2 "1 removed, 1 added"
+at 4s: diff idle
+at 4.5s: versions log info "v2 published: +1 -1, effective 2026-03-01"
+at 5s: versions -> changes send count=2
+at 6s: changes -> vectors send count=2 "1 new record, 1 closed"
+at 6s: changes -> kg send "Edge changes, if any"
+
+chapter 8s "An unchanged copy stores nothing"
+  The product docs are uploaded again, re-wrapped but otherwise the same.
+  After normalisation every segment hashes to one already stored, so there is
+  no difference: no new version, no change set, nothing re-embedded.
+
+at 8.5s: docs -> normalise send "Same file, uploaded again"
+at 9.5s: normalise working
+at 10.5s: normalise -> diff send count=6 "Same hashes"
+at 10.5s: normalise idle
+at 11.5s: diff done "No difference: nothing stored"
+at 11.5s: diff log info "ingest: no change after normalisation"
+
+chapter 14s "Asking as of last year"
+  An agent asks what the refund policy said on 1 March 2025. Retrieval runs
+  its exact, keyword, vector and graph channels, then keeps only what was in
+  force on that date. The agent reads the 30-day line from v1, though v2 is
+  current.
+
+at 14s: diff idle
+at 14.5s: query -> retrieval send "Refund window, as_of 2025-03-01"
+at 15.5s: retrieval working
+at 15.5s: vectors -> retrieval send count=3 "Candidates"
+at 15.5s: kg -> retrieval send
+at 16s: versions -> retrieval send "v1 in force"
+at 17.5s: retrieval -> context send "30 days, tagged v1"
+at 17.5s: retrieval idle
+at 18.5s: context -> agent send "One snapshot, one version"
+at 19.5s: agent done "Answers from v1"
+
+chapter 21s "A correction, learned later"
+  A clause in a contract was wrong from the day it was signed. The fix is
+  published today but applies from the signing date. Asked now about last
+  June, the ledger returns the corrected clause. Asked with known_at before
+  the fix, it returns what was on record then. Both timelines are kept.
+
+at 21s: agent idle
+at 21.5s: contracts -> normalise send "Clause 7 fixed, effective from signing"
+at 22.5s: normalise -> diff send
+at 23.5s: diff -> versions send "Backdated fix"
+at 24s: versions working "Valid from 2025, known from today"
+at 24.5s: versions log info "contract fix published, effective 2025-01-15 (signing date)"
+at 25s: versions -> changes send
+at 25.5s: changes -> vectors send "Rewritten intervals"
+at 26.5s: query -> retrieval send "as_of 2025-06-01"
+at 27.5s: retrieval -> context send "The corrected clause"
+at 28.5s: query -> retrieval send "Same, known_at 2025-12-01"
+at 29.5s: retrieval -> context send "The clause as known then"
+at 30s: versions done

@@ -182,6 +182,24 @@ async def test_attest_signs_with_the_key_from_the_environment(store):
     wrong = await verify_bundle(bundle, ledger, key=b"another key")
     assert not wrong.ok
 
+    # A key variable that is not set stops the server rather than signing nothing.
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "recensio.mcp",
+            "--store",
+            store,
+            "--key-env",
+            "NO_SUCH_KEY_VAR",
+        ],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode != 0 and "NO_SUCH_KEY_VAR" in done.stderr
+
 
 async def test_scope_is_pinned(store):
     async with mcp_server("--store", store, "--scope", "team-a") as session:

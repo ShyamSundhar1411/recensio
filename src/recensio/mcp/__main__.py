@@ -152,9 +152,11 @@ async def serve(args: argparse.Namespace) -> None:
 
     # One event loop for the store and the server: async database drivers
     # bind their connections to the loop that opened them.
+    key = os.environ.get(args.key_env) if args.key_env else None
+    if args.key_env and not key:
+        raise SystemExit(f"--key-env {args.key_env}: that variable is not set")
     ledger = await open_ledger(args.store, prefix=args.prefix, write=args.write)
     fixed = args.scope
-    key = os.environ.get(args.key_env) if args.key_env else None
     server = build_server(
         ledger,
         name=args.name,

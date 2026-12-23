@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Awaitable, Callable, Iterable, Mapping, Sequence
 
+from recensio import tracing
 from recensio.filters import AsOf, matches, point_in_time
 from recensio.records import Record
 from recensio.retrieval.channels import (
@@ -146,6 +147,10 @@ class Pipeline:
     ) -> list[Hit]:
         """Fused, point-in-time hits. Pass a `SearchTrace` to record what each
         stage did (see `recensio.retrieval.trace`); it changes nothing else."""
+        if tracing.enabled():
+            return await self._spanned(
+                query, k, corpus, as_of, scope, known_at, basis_field, trace
+            )
         if trace is not None:
             return await self._traced(
                 query, k, corpus, as_of, scope, known_at, basis_field, trace
@@ -194,6 +199,48 @@ class Pipeline:
             kept = await reranked if asyncio.iscoroutine(reranked) else reranked
         return kept[:k]
 
+    async def _spanned(
+        self,
+        query: str,
+        k: int,
+        corpus: Corpus | None,
+        as_of: AsOf,
+        scope: str | None,
+        known_at: datetime | None,
+        basis_field: str | None,
+        trace: SearchTrace | None,
+    ) -> list[Hit]:
+        """`search` inside a `recensio.search` retriever span (tracing on).
+
+        The child spans come from the same steps that fill the SearchTrace,
+        so the two never disagree."""
+        trace = trace if trace is not None else SearchTrace()
+        attrs = {
+            "k": k,
+            "as_of": as_of if not isinstance(as_of, Mapping) else dict(as_of),
+            "scope": scope,
+            "known_at": known_at,
+            "channels": [c.name for c in self.channels],
+        }
+        query_in = {"query": query} if tracing.captures("retrieval") else None
+        with tracing.span("recensio.search", "retriever", attrs, query_in) as s:
+            hits = await self._traced(
+                query, k, corpus, as_of, scope, known_at, basis_field, trace
+            )
+            last = trace.last
+            tracing.set_attrs(
+                s,
+                {
+                    "rounds": len(trace.rounds),
+                    "hits": len(hits),
+                    "dropped": len(last.dropped) if last else 0,
+                    "reranked": trace.reranked,
+                    "latency_ms": round(trace.stages_ms.get("total", 0.0), 3),
+                },
+            )
+            tracing.set_documents(s, hits)
+        return hits
+
     async def _traced(
         self,
         query: str,
@@ -217,9 +264,13 @@ class Pipeline:
         kept: list[Hit] = []
 
         async def timed(c: Channel, ctx: Context) -> ChannelRun:
-            t0 = time.perf_counter()
-            hits = await c.retrieve(query, ctx)
-            return ChannelRun(c.name, hits, (time.perf_counter() - t0) * 1000)
+            attrs = {"channel": c.name, "round": len(trace.rounds), "limit": ctx.limit}
+            with tracing.span(f"recensio.channel.{c.name}", "span", attrs) as s:
+                t0 = time.perf_counter()
+                hits = await c.retrieve(query, ctx)
+                run = ChannelRun(c.name, hits, (time.perf_counter() - t0) * 1000)
+                _channel_out(s, run)
+            return run
 
         for _ in range(self.max_rounds):
             ctx = Context(
@@ -244,16 +295,22 @@ class Pipeline:
                 runs += more
                 results += [(r.name, r.hits) for r in more]
             rnd.channels = runs
-            t0 = time.perf_counter()
-            fused = self.fuse(results)
-            trace.stages_ms["fuse"] = (time.perf_counter() - t0) * 1000
+            with tracing.span("recensio.fuse", "span", _fuse_attrs(self.fuse)) as s:
+                t0 = time.perf_counter()
+                fused = self.fuse(results)
+                trace.stages_ms["fuse"] = (time.perf_counter() - t0) * 1000
+                tracing.set_attrs(s, {"round": len(trace.rounds), "fused": len(fused)})
             rnd.fused = fused
             kept = []
-            for h in fused:
-                if self.filter.keep(h, ctx):
-                    kept.append(h)
-                else:
-                    rnd.dropped.append(Dropped(h, drop_reason(h, ctx)))
+            with tracing.span(
+                "recensio.filter", "span", {"round": len(trace.rounds)}
+            ) as s:
+                for h in fused:
+                    if self.filter.keep(h, ctx):
+                        kept.append(h)
+                    else:
+                        rnd.dropped.append(Dropped(h, drop_reason(h, ctx)))
+                _filter_out(s, rnd, kept)
             rnd.kept = [h.id for h in kept]
             saturated = any(len(hits) >= limit for _, hits in results)
             rnd.saturated = saturated
@@ -263,13 +320,50 @@ class Pipeline:
         for run in trace.rounds[-1].channels:
             trace.stages_ms[f"channel:{run.name}"] = run.ms
         if self.rerank is not None:
-            t0 = time.perf_counter()
-            reranked = self.rerank(query, kept)
-            kept = await reranked if asyncio.iscoroutine(reranked) else reranked
-            trace.reranked = True
-            trace.stages_ms["rerank"] = (time.perf_counter() - t0) * 1000
+            with tracing.span("recensio.rerank", "span", {"candidates": len(kept)}):
+                t0 = time.perf_counter()
+                reranked = self.rerank(query, kept)
+                kept = await reranked if asyncio.iscoroutine(reranked) else reranked
+                trace.reranked = True
+                trace.stages_ms["rerank"] = (time.perf_counter() - t0) * 1000
         trace.stages_ms["total"] = (time.perf_counter() - started) * 1000
         return kept[:k]
+
+
+def _channel_out(span, run: ChannelRun) -> None:
+    if span is None:
+        return
+    tracing.set_attrs(span, {"hits": len(run.hits), "latency_ms": round(run.ms, 3)})
+    tracing.set_io(
+        span, "output", [{"id": h.id, "score": h.score} for h in run.hits[:50]]
+    )
+
+
+def _fuse_attrs(fuse) -> dict:
+    if not isinstance(fuse, RRF):
+        return {"fusion": type(fuse).__name__}
+    return {"fusion": "rrf", "rrf_k": fuse.k, "weights": dict(fuse.weights)}
+
+
+def _filter_out(span, rnd: Round, kept: list[Hit]) -> None:
+    if span is None:
+        return
+    reasons: dict[str, int] = {}
+    for d in rnd.dropped:
+        reasons[d.reason] = reasons.get(d.reason, 0) + 1
+    tracing.set_attrs(
+        span,
+        {
+            "kept": len(kept),
+            "dropped": len(rnd.dropped),
+            **{f"dropped.{r}": n for r, n in sorted(reasons.items())},
+        },
+    )
+    tracing.set_io(
+        span,
+        "output",
+        {"dropped": [{"id": d.hit.id, "reason": d.reason} for d in rnd.dropped]},
+    )
 
 
 def _dense(embedder: Embedder | None, index: VectorIndex | None) -> Dense:

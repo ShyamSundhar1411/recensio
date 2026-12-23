@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Iterable, Mapping, Sequence
 
+from recensio import tracing
 from recensio.eval.golden import GoldenQuery
 from recensio.eval.metrics import aggregate, by_tag, score_query
 from recensio.eval.report import Report
@@ -188,6 +189,51 @@ async def evaluate(
     `warmup` queries are run once first and not timed, so lazily built
     indexes do not land on the first measured query.
     """
+    with tracing.span("recensio.eval.run", "span", {"name": name or None, "k": k}) as s:
+        report = await _evaluate(
+            golden,
+            target,
+            k=k,
+            name=name,
+            corpus=corpus,
+            ledger=ledger,
+            keep_hits=keep_hits,
+            basis_field=basis_field,
+            metadata=metadata,
+            warmup=warmup,
+            near_duplicate=near_duplicate,
+        )
+        if s is not None:
+            m = report.overall
+            tracing.set_attrs(
+                s,
+                {
+                    "name": report.name,
+                    "queries": m.n,
+                    "recall": m.recall,
+                    "mrr": m.mrr,
+                    "ndcg": m.ndcg,
+                    "hit_rate": m.hit_rate,
+                },
+            )
+            tracing.set_io(s, "output", m)
+    return report
+
+
+async def _evaluate(
+    golden: Iterable[GoldenQuery],
+    target: Any,
+    *,
+    k: int,
+    name: str,
+    corpus: Corpus | None,
+    ledger: Any,
+    keep_hits: int,
+    basis_field: str,
+    metadata: Mapping[str, Any] | None,
+    warmup: int,
+    near_duplicate: float,
+) -> Report:
     queries: Sequence[GoldenQuery] = list(golden)
     search = as_search(target, corpus=corpus, ledger=ledger)
     for q in queries[:warmup]:
@@ -198,24 +244,35 @@ async def evaluate(
     started = time.perf_counter()
     for q in queries:
         kq = q.k or k
-        t0 = time.perf_counter()
-        error = None
-        try:
-            hits, stages = _hits(await search(q, kq))
-        except Exception as exc:  # noqa: BLE001 - one bad query is reported
-            hits, stages, error = [], {}, f"{type(exc).__name__}: {exc}"
-        ms = (time.perf_counter() - t0) * 1000
-        result = score_query(
-            q,
-            hits,
-            kq,
-            ms,
-            stages_ms=stages,
-            keep_hits=keep_hits,
-            basis_field=basis_field,
-            near_duplicate=near_duplicate,
-        )
-        result.error = error
+        with tracing.span("recensio.eval.query", "span", {"query_id": q.id}) as s:
+            t0 = time.perf_counter()
+            error = None
+            try:
+                hits, stages = _hits(await search(q, kq))
+            except Exception as exc:  # noqa: BLE001 - one bad query is reported
+                hits, stages, error = [], {}, f"{type(exc).__name__}: {exc}"
+            ms = (time.perf_counter() - t0) * 1000
+            result = score_query(
+                q,
+                hits,
+                kq,
+                ms,
+                stages_ms=stages,
+                keep_hits=keep_hits,
+                basis_field=basis_field,
+                near_duplicate=near_duplicate,
+            )
+            result.error = error
+            tracing.set_attrs(
+                s,
+                {
+                    "recall": result.recall,
+                    "rr": result.rr,
+                    "ndcg": result.ndcg,
+                    "hits": result.n_hits,
+                    "error": error,
+                },
+            )
         results.append(result)
     return Report(
         name=name or type(target).__name__,

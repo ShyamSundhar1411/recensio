@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from datetime import date, timedelta
 from typing import Any, Callable, Iterable, Literal, Sequence
 
+from recensio import tracing
 from recensio.extract import QUERY, EntityExtractor
 from recensio.query.lexicon import Expansion, HierarchyExpander, Lexicon
 from recensio.query.timeparse import TimeExpr, TimeParser
@@ -490,6 +491,39 @@ class QueryParser:
     # -- all ------------------------------------------------------------------------
 
     def parse(self, query: str) -> ParsedQuery:
+        if not tracing.enabled():
+            return self._parse(query)
+        query_in = {"query": query} if tracing.captures("retrieval") else None
+        with tracing.span("recensio.query.parse", "span", None, query_in) as s:
+            parsed = self._parse(query)
+            attrs = {
+                "intent": parsed.intent,
+                "intent_confidence": parsed.intent_confidence,
+                "intent_source": parsed.intent_source,
+                "entities": len(parsed.entities),
+                "time_expressions": len(parsed.time),
+                "as_of": parsed.as_of,
+                "unresolved": len(parsed.unresolved),
+                "expansions": len(parsed.expansions),
+                "sub_queries": len(parsed.sub_queries),
+            }
+            tracing.set_attrs(s, attrs)
+            out: dict[str, Any] = {
+                "intent": parsed.intent,
+                "as_of": parsed.as_of,
+                "time": [
+                    {"kind": t.kind, "as_of": t.as_of, "resolved": t.resolved}
+                    for t in parsed.time
+                ],
+            }
+            if tracing.captures("retrieval"):
+                out["entities"] = list(parsed.entities)
+                out["expansions"] = [e.term for e in parsed.expansions]
+                out["sub_queries"] = [q.text for q in parsed.sub_queries]
+            tracing.set_io(s, "output", out)
+            return parsed
+
+    def _parse(self, query: str) -> ParsedQuery:
         text = normalise_text(query)
         exprs = self._resolve_changes(self.time_parser.parse(text))
         entities = self.entities(text)

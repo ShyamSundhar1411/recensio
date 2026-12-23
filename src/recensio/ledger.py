@@ -19,6 +19,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Iterable, Literal, Mapping, Sequence
 
+from recensio import tracing
 from recensio.archive import ArchiveSink, read_archive
 from recensio.changes import ChangeSet, ChangeSink, apply_all
 from recensio.dag import (
@@ -204,6 +205,7 @@ class Ledger:
         ]
         return sorted(out, key=lambda d: d.key)
 
+    @tracing.traced_write("create", "content", 2)
     async def create_document(
         self,
         key: str,
@@ -375,6 +377,41 @@ class Ledger:
         known_at: datetime | None = None,
     ) -> Resolution | None:
         """The version in force on `as_of` (None: the latest) for `scope`."""
+        if not tracing.enabled():
+            return await self._resolve(document, as_of, scope, known_at)
+        attrs = {
+            "document": document,
+            "as_of": as_of,
+            "scope": scope,
+            "known_at": known_at,
+        }
+        with tracing.span("recensio.resolve", "span", attrs, attrs) as s:
+            res = await self._resolve(document, as_of, scope, known_at)
+            tracing.set_attrs(s, _resolution_attrs(res))
+            out: dict[str, Any] = {"found": res is not None}
+            if res is not None:
+                out = {
+                    "version": res.version.number,
+                    "version_id": res.version.id,
+                    "effective_from": res.version.effective_from,
+                    "merged_with": res.merged_with.number if res.merged_with else None,
+                    "conflict": res.conflict,
+                    "segments": len(res.segments),
+                }
+                if tracing.captures("all"):
+                    out["text"] = tracing.clip(
+                        "\n".join(seg.text for seg in res.segments)
+                    )
+            tracing.set_io(s, "output", out)
+            return res
+
+    async def _resolve(
+        self,
+        document: str,
+        as_of: date | None,
+        scope: str | None,
+        known_at: datetime | None,
+    ) -> Resolution | None:
         doc = await self.get_document(document, scope)
         vmap = await self._vmap(doc.id)
         choice = choose(vmap, as_of, scope, known_at)
@@ -433,6 +470,7 @@ class Ledger:
             raise HeadConflict(head)
         return p
 
+    @tracing.traced_write("ingest", "content", 1)
     async def ingest(
         self,
         document: str,
@@ -498,6 +536,7 @@ class Ledger:
         segs = await self.store.get_segments(state)
         return {i: s.key for i, s in segs.items()}
 
+    @tracing.traced_write("edit", "edits", 1)
     async def edit(
         self,
         document: str,
@@ -576,6 +615,7 @@ class Ledger:
             metadata=metadata,
         )
 
+    @tracing.traced_write("merge")
     async def merge(
         self,
         document: str,
@@ -694,6 +734,7 @@ class Ledger:
             await self._emit(doc, "publish", version, now)
         return version
 
+    @tracing.traced_write("publish")
     async def publish(self, version_id: str) -> Version:
         v = await self.get_version(version_id)
         if v.status != "draft":
@@ -1597,6 +1638,22 @@ class Ledger:
                         await self.store.delete_tombstone(t.id)
             self._changed()
         return restored
+
+
+def _resolution_attrs(res: "Resolution | None") -> dict[str, Any]:
+    if res is None:
+        return {"found": False}
+    return {
+        "found": True,
+        "document_id": res.document.id,
+        "version.id": res.version.id,
+        "version.number": res.version.number,
+        "version.effective_from": res.version.effective_from,
+        "merged_with": res.merged_with.number if res.merged_with else None,
+        "conflict": bool(res.conflict),
+        "compacted": res.compacted,
+        "segments": len(res.segments),
+    }
 
 
 class WrappedRetriever:

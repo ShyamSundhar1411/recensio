@@ -24,6 +24,7 @@ import inspect
 import time
 from typing import Any, Literal
 
+from recensio import tracing
 from recensio.eval.runner import Retrieved
 from recensio.query.parser import ParsedQuery, QueryParser
 from recensio.retrieval.channels import to_hit
@@ -67,6 +68,25 @@ class ExpandingRetriever:
         self.last: ParsedQuery | None = None
 
     async def search(self, query: str, k: int = 8, **kw: Any) -> Retrieved:
+        if not tracing.enabled():
+            return await self._search(query, k, **kw)
+        attrs = {"k": k, "mode": self.mode, "expansion_weight": self.expansion_weight}
+        query_in = {"query": query} if tracing.captures("retrieval") else None
+        with tracing.span("recensio.query.search", "retriever", attrs, query_in) as s:
+            out = await self._search(query, k, **kw)
+            parsed = self.last
+            tracing.set_attrs(
+                s,
+                {
+                    "as_of": kw.get("as_of"),
+                    "expansions": len(parsed.expansions) if parsed else 0,
+                    "hits": len(out.hits),
+                },
+            )
+            tracing.set_documents(s, out.hits)
+            return out
+
+    async def _search(self, query: str, k: int = 8, **kw: Any) -> Retrieved:
         t0 = time.perf_counter()
         parsed = self.parser.parse(query)
         self.last = parsed

@@ -98,7 +98,8 @@ recorded under `"retrieval"`; use `"none"` if those are sensitive too.
 | Span | Kind | What it records |
 |---|---|---|
 | `recensio.search` | retriever | Input: the query. Attributes: `k`, `as_of`, `known_at`, `scope`, the channels, rounds, hits, dropped, collapsed, rerank, latency. Output: the documents (below). |
-| `recensio.channel.<name>` | span | One per channel per round (`exact`, `lexical` for BM25, `dense`, `graph`, `external`): round, depth asked for, hits, latency; output the hit ids and scores. |
+| `recensio.plan` | span | A planned search (`optimizer=` given): `optimizer`, `preset`, `fingerprint`, `profile`, the number of `decisions`, `est_ms`; output the decisions. The `recensio.search` span that follows carries the same as `plan.*` attributes. See [Optimizers](optimizers.md). |
+| `recensio.channel.<name>` | span | One per channel per round (`exact`, `lexical` for BM25, `dense`, `graph`, `external`): round, depth asked for, hits, latency, and in a planned search the plan's `est_rows` and `est_ms`; output the hit ids and scores. |
 | `recensio.filter` | span | The point-in-time filter, applied to each channel's list before fusion: kept, dropped, and dropped per reason (`dropped.superseded`, `dropped.not_yet_valid`, `dropped.wrong_scope`, `dropped.overlaid`, `dropped.no_provenance`); output the dropped ids with reasons and stage (`filter`: a channel returned it; `pushdown`: a filtering channel withheld it, found by an unfiltered lexical probe that runs only while tracing). |
 | `recensio.fuse` | span | The fusion (`rrf`, its `k` and weights) and the fused count. |
 | `recensio.dedupe` | span | Collapsing repeats: `near`, kept, collapsed (`collapsed.exact`, `collapsed.near`); output each collapsed id, the hit it went into and why. |

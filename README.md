@@ -353,6 +353,7 @@ Using `impact()` and `attest()` from Python is covered in
 | [Studio](docs/studio.md) | A web console: version graphs, as-of views, the retrieval playground |
 | [Tracing](docs/tracing.md) | OpenTelemetry spans for LangSmith and Langfuse: search, channels, resolve, writes |
 | [API reference](https://shyamsundhar1411.github.io/recensio/docs/reference/ledger/) | Generated from the code's docstrings |
+| [Optimizers and EXPLAIN](docs/optimizers.md) | Planned searches: rule, cost, tuned, presets, EXPLAIN ANALYZE |
 | [Development](docs/development.md) | Tests, tooling, releases |
 | [Changelog](CHANGELOG.md) | What changed in each release |
 
@@ -367,7 +368,7 @@ Using `impact()` and `attest()` from Python is covered in
 - [x] Query understanding: dates, entities, intent, expansions
 - [x] Studio: a console to browse versions, scrub through time and debug retrieval
 - [x] Tracing: OpenTelemetry spans that LangSmith and Langfuse show as retriever runs
-- [ ] A cost-based planner with `EXPLAIN`, filter pushdown, validity-aware indexes, epoch caches, learned fusion weights
+- [x] A query planner with `EXPLAIN`: rule, cost and tuned optimizers, presets, filter pushdown, boundary-keyed validity masks, epoch caches, fusion settings tuned on a dev split
 - [ ] Epochs, a hash chain across versions, and publish subscriptions
 - [ ] Loaders: scheduled source sync with change detection
 

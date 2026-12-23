@@ -81,6 +81,7 @@ asyncio.run(main())
 | [Concepts](concepts.md) | Documents, segments, versions, the DAG, resolution, the metadata schema |
 | [Integrating with your RAG](integration.md) | Filter, post-filter or wrap; change sets and sinks; stores; HTTP; LangChain |
 | [Retrieval](retrieval.md) | Channels, fusion, presets, entities and the graph |
+| [Optimizers and EXPLAIN](optimizers.md) | Planned searches: rule, cost, tuned, presets, EXPLAIN ANALYZE, tuned profiles |
 | [Storage growth](storage.md) | Snapshots, pins, compaction, archive, tiers, stats |
 | [For agents](agents.md) | Impact analysis, evidence bundles, the MCP server |
 | [MCP](mcp.md) | Use Recensio from Claude Code, Claude Desktop, Cursor or VS Code: setup, tools, testing |

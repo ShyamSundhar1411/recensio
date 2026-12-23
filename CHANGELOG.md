@@ -5,6 +5,54 @@ All notable changes to Recensio are recorded here. The project follows
 
 ## [Unreleased]
 
+- Planned searches with `EXPLAIN` (`recensio.plan`). `optimizer=` on
+  `Ledger.search`, `Pipeline.search`, `HybridRetriever` and `evaluate`
+  (`Ledger(optimizer=...)` sets a default) plans the search. The options:
+  - `"rule"`: the filter pushed into every channel that takes it; exact
+    skipped when the query names no entity; question words and list
+    markers dropped from the text channels' query; the built-in hashing
+    embedder's dense weight halved; repeats collapsed.
+  - `"cost"`: rule, plus depth from in-force selectivity, a soft
+    `latency_budget_ms` that lowers depth and never drops a channel,
+    per-channel estimates learned from its own searches, and filter
+    pushdown into external stores that take `where=`.
+  - `"legacy"`: the ranking before per-channel filtering.
+  - the presets `"fast"`, `"balanced"` and `"audit-exact"`, each
+    overridable with `Preset(name, **settings)`.
+  - a tuned profile.
+
+  Every choice is a `Decision` in the plan.
+  `ledger.explain(...)` returns the `Plan`; `str(plan)` is EXPLAIN and
+  `to_dict()` is JSON. `analyze=True` runs it and attaches per-channel
+  depth, hits and time, rounds, dropped, collapsed and the hits.
+  `plan.fingerprint` identifies everything that can change results. A
+  `recensio.plan` span and `plan.*` attributes on the search span record
+  it. With no optimizer (the default) nothing is planned and results are
+  unchanged.
+- Tuned profiles. `python -m recensio.eval tune` (or `recensio.plan.tune.tune`)
+  splits a golden set into dev and test by document, deterministically. It
+  runs coordinate ascent over RRF weights, `rrf_k`, oversample and the
+  dedupe threshold on dev only, maximising nDCG@k (MRR reported) with zero
+  temporal violations and no more repeats than at the start. The result is
+  a JSON profile with dev and test metrics, split ids, a golden hash and a
+  corpus fingerprint. `Tuned` warns on another corpus, and `evaluate`
+  refuses a profile's own dev queries. One global profile;
+  `ProfileSettings.by_intent` is reserved.
+- `recensio.query.stopwords.QuestionWords`, usable without a planner as
+  `Pipeline(query_rewrite=QuestionWords())`. `Pipeline(filter_stage="fused")`
+  and `RRF(tiebreak="id")` give the old filter placement and tie order.
+- Validity masks, and with them BM25 snapshot statistics, are cached per
+  revision boundary rather than per date. `ledger.epoch` and
+  `ledger.corpus(cached=True)` share one corpus between planned searches
+  until the next write.
+- `External(retriever, pushdown=True, translate=...)` passes the
+  point-in-time filter to a store whose `search` takes `where=`.
+- Evidence bundles can carry the search plan (`attest(..., plan=...)`), and
+  each hit segment lists the repeats collapsed into it (`duplicates`). Both
+  are covered by the digest and left out while empty, so older bundles
+  still verify.
+- `evaluate(..., optimizer=...)` and `run --optimizer`. Reports name the
+  optimizer and profile, and each query records its plan fingerprint.
 - Retrieval at a date ranks as an index of that date's snapshot would. The
   point-in-time filter now applies to each channel's list before fusion,
   and BM25 and the exact channel push it down: BM25 scores only records in

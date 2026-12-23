@@ -139,7 +139,10 @@ grid, in red on a terminal (`NO_COLOR` turns colour off).
 
 ```bash
 python -m recensio.eval run --golden golden.jsonl --pipeline pkg.module:factory \
-    --out report.json [--k 10] [--name candidate] [--tag lookup] [--summary-only]
+    --out report.json [--k 10] [--name candidate] [--tag lookup] [--summary-only] \
+    [--optimizer rule|cost|fast|balanced|audit-exact|legacy|profile.json]
+python -m recensio.eval tune --golden golden.jsonl --pipeline pkg.module:factory \
+    --out profile.json [--k 5] [--dev 0.7] [--by document|query] [--seed 0]
 python -m recensio.eval show report.json [--no-tags]
 python -m recensio.eval diff baseline.json candidate.json [--tol recall=0.01] \
     [--fail-on-regression] [--no-latency] [--only-changed]
@@ -148,6 +151,13 @@ python -m recensio.eval diff baseline.json candidate.json [--tol recall=0.01] \
 `--pipeline` names a factory (sync or async, no arguments) that returns
 anything `evaluate` accepts. `diff --fail-on-regression` exits 1 on a
 regression.
+
+`evaluate(..., optimizer=...)` and `--optimizer` search under an optimizer
+(a ledger, a `LedgerRetriever` or a pipeline with `ledger=`). The report's
+config names the optimizer (and the profile's hash), and each query records
+its plan's fingerprint. `tune` writes a profile tuned on a dev split only.
+`evaluate` refuses to score a profile on its own dev queries. See
+[Optimizers](optimizers.md#tuned-profiles).
 
 ## Online telemetry
 

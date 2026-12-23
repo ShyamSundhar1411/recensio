@@ -99,6 +99,18 @@ provenance rather than whatever its store kept. The LangChain document, the
 MCP hit, tracing's documents and the evaluation report's hits carry them
 too.
 
+### Planned searches
+
+`optimizer=` on `ledger.search`, `Pipeline.search` and `HybridRetriever`
+plans the search: `"rule"`, `"cost"`, the presets `"fast"`, `"balanced"`
+and `"audit-exact"`, `"legacy"` (the ranking before per-channel filtering),
+or a tuned profile. `ledger.explain(...)` prints the plan, and with
+`analyze=True` runs it and shows actuals. With no optimizer (the default),
+the pipeline runs as given. Pipelines also take
+`query_rewrite=QuestionWords()` (drop question words and list markers from
+the text channels' query) and `filter_stage="fused"` (the old post-fusion
+filter). See [Optimizers, presets and EXPLAIN](optimizers.md).
+
 Two more ways to retrieve:
 
 - `HybridRetriever`: the same machinery for records you build yourself,

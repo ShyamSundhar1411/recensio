@@ -1,8 +1,52 @@
 # Design: a query planner with EXPLAIN and selectable optimizers
 
-Status: proposal, nothing built. Roadmap item: "a cost-based planner with
-`EXPLAIN`, filter pushdown, validity-aware indexes, epoch caches, learned
-fusion weights".
+Status: built (P0 to P5), with the owner's decisions below. User docs:
+[Optimizers, presets and EXPLAIN](../optimizers.md). Roadmap item: "a
+cost-based planner with `EXPLAIN`, filter pushdown, validity-aware indexes,
+epoch caches, learned fusion weights".
+
+## As built: where it differs from the proposal
+
+- There is no separate executor. An optimizer edits a `Draft` of the base
+  pipeline, and the plan compiles to an ordinary `Pipeline`: channels wrapped
+  in `Depth`, `RRF(k, weights, tiebreak)`, `filter_stage`, `query_rewrite`,
+  dedupe and depth settings. That pipeline runs it. `optimizer=None` skips
+  planning entirely, so the default path is the code that ran before.
+  Tests check that `"none"` (planned, identity) returns exactly the hits of
+  no optimizer.
+- **Yield** statistics, and dropping channels by yield per ms, are not
+  built. Budgets are soft (decision 7), so nothing needs yield.
+- The rule optimizer skips exact when the query names no entity. Graph is
+  not skipped: it is seeded by the other channels' hits, not only by
+  entities. The "exact-first weights for code lookups" rule is not built.
+- Mask scan against an interval index: only the mask exists. Masks are
+  cached per revision boundary, which makes the scan cheap enough at
+  current sizes.
+- `audit-exact` does not force `analyze=True`. Callers store the plan with
+  `attest(..., plan=ledger.explain(...))`.
+
+## Decisions (owner)
+
+1. Per-channel filtering before fusion stays the default. `legacy` restores
+   the post-fusion filter, BM25 and exact over every version, and ties by
+   id.
+2. The default optimizer stays `None`.
+3. One global tuned profile. `ProfileSettings.by_intent` is the reserved
+   extension point for per-intent settings.
+4. Tuning objective: nDCG@k, with MRR reported.
+5. Profiles are JSON files carrying split ids, a golden hash and a corpus
+   fingerprint.
+6. `audit-exact` collapses duplicates and lists every copy in
+   `Hit.duplicates`. Evidence bundles store the plan.
+7. Latency budgets are soft: depth comes down first, a channel is never
+   dropped, and every reduction (or an unmet budget) is a decision in
+   EXPLAIN and the trace.
+8. The hashing embedder's default weight is unchanged. `rule`, `cost` and
+   `balanced` halve it when the dense channel uses the built-in hashing
+   embedder, and record that. `audit-exact` does not.
+9. Question words and list markers are query-layer stop words
+   (`QuestionWords`), applied by the rule optimizer and every preset, and
+   opt-in on `None` through `Pipeline(query_rewrite=...)`.
 
 ## Goals and constraints
 
@@ -195,21 +239,4 @@ pipeline given, or of the default one. The `Optimizer` protocol is
 
 ## Open questions for the owner
 
-1. Phase 1 made per-channel filtering and BM25 snapshot statistics
-   unconditional. Should `None` keep that behaviour (correct at a date), or
-   should a `legacy` preset restore the old ranking for comparison?
-2. Should the default stay `None` after 1.0, or become `balanced`?
-3. Tuned weights: global, or per `QueryParser` intent? Per intent needs
-   larger dev sets.
-4. Tuning objective: nDCG@k or MRR? And which constraints besides zero
-   violations?
-5. Where do profiles live: a file next to the golden set, or as a document
-   in the ledger itself, versioned and bitemporal like any other?
-6. `audit-exact`: collapse duplicates (keeping their ids), or return every
-   copy?
-7. Latency budgets: hard (drop channels) or soft (reduce depth only)?
-8. When the dense channel is the default hashing embedder, should the rule
-   optimizer down-weight it by default?
-9. Should question words and list markers ("can", "i" matching "(i)") be
-   query-layer stop words? That is separate from the planner but shows up
-   in the same rankings.
+Answered: see [Decisions](#decisions-owner).

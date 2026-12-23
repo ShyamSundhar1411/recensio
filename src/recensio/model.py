@@ -1,0 +1,161 @@
+"""The ledger's records: documents, versions, segments, ops, pins, tombstones.
+
+Append-only and bitemporal. A version records *when it is in force*
+(`effective_from`, valid time) and *when the ledger learned it*
+(`published_at`, transaction time), so a question can be asked "as of a date,
+as known at a time".
+"""
+
+import uuid
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
+
+Status = Literal["draft", "published", "withdrawn"]
+OpKind = Literal["add", "remove", "move"]
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def new_id() -> str:
+    return uuid.uuid4().hex
+
+
+class Document(BaseModel):
+    """A versioned text: a policy, contract, manual, rule, config file..."""
+
+    id: str = Field(default_factory=new_id)
+    key: str = Field(description="Stable, human-readable handle, unique per scope")
+    title: str
+    kind: str = "document"
+    # None: global, visible to every scope. Otherwise owned by one scope.
+    scope: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Op(BaseModel):
+    """One change a version makes to its first parent's segments."""
+
+    model_config = {"frozen": True}
+
+    kind: OpKind
+    segment_id: str
+    order_key: str = ""
+
+
+class SegmentRecord(BaseModel):
+    """Content-addressed text of a segment, shared by every version that has it."""
+
+    id: str
+    text: str
+    key: str | None = None
+
+
+class Version(BaseModel):
+    id: str = Field(default_factory=new_id)
+    document_id: str
+    number: int
+    parents: list[str] = Field(default_factory=list)
+    effective_from: date
+    recorded_at: datetime = Field(default_factory=utcnow)
+    # Transaction time: when the version became visible. None while a draft.
+    published_at: datetime | None = None
+    author: str = "system"
+    note: str = ""
+    source: str = ""
+    status: Status = "published"
+    # None: global. Otherwise an overlay that applies only to this scope.
+    scope: str | None = None
+    added: int = 0
+    removed: int = 0
+    moved: int = 0
+    withdrawn_at: datetime | None = None
+    withdrawn_reason: str | None = None
+    withdrawn_by: str | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    # Versions since the nearest snapshot on the first-parent chain, and the
+    # ops accumulated since it: bound the cost of materialising.
+    depth: int = 0
+    ops_since_snapshot: int = 0
+    # Set on a version that absorbed squashed predecessors during compaction.
+    compacted: dict[str, Any] | None = None
+
+
+class Pin(BaseModel):
+    """A decision relied on a version: it is never compacted or purged."""
+
+    id: str = Field(default_factory=new_id)
+    version_id: str
+    document_id: str
+    reason: str
+    ref: str | None = None
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class Tombstone(BaseModel):
+    """What compaction removed, so history inside the range is never silently wrong."""
+
+    id: str = Field(default_factory=new_id)
+    document_id: str
+    into: str | None = Field(None, description="Version that absorbed the changes")
+    numbers: list[int]
+    version_ids: list[str]
+    recorded_from: datetime
+    recorded_to: datetime
+    reason: str
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+@dataclass(frozen=True, slots=True)
+class Placed:
+    """A segment in a materialised state: where it sits and which version added it."""
+
+    segment_id: str
+    order_key: str
+    since: str
+
+
+State = dict[str, Placed]
+
+
+class SegmentView(BaseModel):
+    segment_id: str
+    text: str
+    key: str | None = None
+    order_key: str
+    since_version_id: str
+    since_number: int | None = None
+    since_effective_from: date | None = None
+
+
+class Resolution(BaseModel):
+    """The version in force for a document on a date, for a scope, as known at a time."""
+
+    document: Document
+    version: Version
+    segments: list[SegmentView]
+    as_of: date | None = None
+    scope: str | None = None
+    known_at: datetime | None = None
+    # A scope overlay and a newer global version were combined (three-way).
+    merged_with: Version | None = None
+    # The combination conflicted: `version` alone was used; re-base the overlay.
+    conflict: bool = False
+    # known_at falls inside a compacted range: the answer may be approximate.
+    compacted: bool = False
+
+    @property
+    def text(self) -> str:
+        return "\n".join(s.text for s in self.segments)
+
+
+class Diff(BaseModel):
+    added: list[SegmentView]
+    removed: list[SegmentView]
+    moved: list[SegmentView] = Field(default_factory=list)
+    unchanged: int

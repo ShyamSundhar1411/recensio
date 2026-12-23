@@ -77,6 +77,7 @@ export type Meta = {
   dense: string;
   attention: string;
   today: string;
+  range?: { earliest: string | null; latest: string | null; first_recorded: string | null; last_recorded: string | null };
 };
 
 export type Pin = { id: string; version_id: string; document_id: string; reason: string; ref: string | null; created_at: string };
@@ -129,6 +130,7 @@ export type DocItem = {
   overlays: number;
   pins: number;
   head: { id: string; number: number; effective_from: string } | null;
+  in_force?: { id: string; number: number; effective_from: string } | null;
   latest_effective: string | null;
   future: boolean;
   attention: boolean;
@@ -304,4 +306,26 @@ export type GraphEdge = {
   scope: string | null;
   valid_from: string | null;
   valid_to: string | null;
+};
+
+export type RefPart = { label: string; value: string };
+export type AuditPin = {
+  id: string;
+  created_at: string;
+  reason: string;
+  ref: string | null;
+  ref_parts: RefPart[];
+  document: { id: string; key: string; title: string };
+  version: { id: string; number: number | null; effective_from?: string; published_at?: string | null; status?: string; parent_id?: string | null; note?: string };
+  now: { status: string; version_id: string | null; number: number | null; effective_from: string | null };
+};
+export type Audit = {
+  total: number;
+  count: number;
+  hidden_by_known_at: number;
+  grouping: "ref" | "none";
+  pins: AuditPin[];
+  groups: { ref: string | null; ref_parts: RefPart[]; pins: string[]; first_at: string; last_at: string; documents: number }[];
+  documents: { key: string; title: string; pins: number }[];
+  tombstones: { id: string; document_key: string; numbers: number[]; into_number: number | null; recorded_from: string; recorded_to: string; reason: string; created_at: string }[];
 };

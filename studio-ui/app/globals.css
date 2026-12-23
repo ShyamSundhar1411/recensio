@@ -2,9 +2,13 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* The docs landing's language, made into a working console: warm paper, dark ink, IBM Plex for
+   data, Instrument Serif for headings, and the magenta-to-orange brand gradient used sparingly. */
+
 @theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Inter, Roboto, sans-serif;
-  --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --font-sans: var(--font-plex), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-serif: var(--font-rc-serif), "Iowan Old Style", Georgia, serif;
   --color-bg: var(--bg);
   --color-panel: var(--panel);
   --color-sunken: var(--sunken);
@@ -15,6 +19,8 @@
   --color-faint: var(--faint);
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--brand-soft);
   --color-add: var(--add);
   --color-add-soft: var(--add-soft);
   --color-del: var(--del);
@@ -28,50 +34,60 @@
 }
 
 :root {
-  --bg: #f7f7f8;
-  --panel: #ffffff;
-  --sunken: #f1f1f3;
-  --line: #e4e4e8;
-  --line-strong: #d0d0d7;
-  --fg: #17171c;
-  --muted: #5d5d6b;
-  --faint: #8e8e9b;
-  --accent: #3b5bdb;
-  --accent-soft: #e8edff;
-  --add: #1f7a3f;
-  --add-soft: #e3f4e8;
-  --del: #c0362c;
-  --del-soft: #fbe7e5;
-  --warn: #a85d00;
-  --warn-soft: #fdf0dc;
-  --draft: #7048c8;
-  --draft-soft: #efe9fb;
-  --pin: #0e7490;
-  --pin-soft: #e0f3f7;
+  --bg: #f5f3ee;
+  --panel: #fffefb;
+  --sunken: #f1eee8;
+  --line: #e6e1d7;
+  --line-strong: #d6d0c4;
+  --fg: #16161a;
+  --muted: #6d6b66;
+  --faint: #9c998f;
+  --accent: #b0105f;
+  --accent-soft: rgba(200, 16, 111, 0.07);
+  --brand: #ee5c27;
+  --brand-soft: #fdebe0;
+  --grad: linear-gradient(100deg, #b8005c, #ee5c27 60%, #f6731f);
+  --add: #2c7a4b;
+  --add-soft: rgba(238, 92, 39, 0.13);
+  --add-plain: #e4f1e7;
+  --del: #a3214f;
+  --del-soft: #f8e7ea;
+  --warn: #b4441c;
+  --warn-soft: #fdebe0;
+  --draft: #6a4fb3;
+  --draft-soft: #eee9f8;
+  --pin: #1d6a7a;
+  --pin-soft: #e3f0f1;
+  --shadow: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 18px 36px -28px rgba(120, 40, 40, 0.25);
   color-scheme: light;
 }
 
 .dark {
-  --bg: #0f1013;
-  --panel: #16171b;
-  --sunken: #1c1d22;
-  --line: #26272e;
-  --line-strong: #33343d;
-  --fg: #e8e8ec;
-  --muted: #a0a0ad;
-  --faint: #6c6c79;
-  --accent: #7c96ff;
-  --accent-soft: #1d2440;
-  --add: #5cc98a;
-  --add-soft: #15281d;
-  --del: #ff7b70;
-  --del-soft: #33191a;
-  --warn: #f0a640;
-  --warn-soft: #2e2213;
+  --bg: #0e0e11;
+  --panel: #141418;
+  --sunken: #1b1b20;
+  --line: #25252c;
+  --line-strong: #34343c;
+  --fg: #ecebe6;
+  --muted: #9a9890;
+  --faint: #66645f;
+  --accent: #f0569f;
+  --accent-soft: rgba(240, 86, 159, 0.1);
+  --brand: #f0603a;
+  --brand-soft: #2a1710;
+  --grad: linear-gradient(100deg, #e0207f, #f0603a 60%, #f6782a);
+  --add: #7fcf9b;
+  --add-soft: rgba(240, 96, 58, 0.16);
+  --add-plain: #15281d;
+  --del: #f07a9a;
+  --del-soft: #2c1519;
+  --warn: #f39a72;
+  --warn-soft: #2a1710;
   --draft: #b39bff;
-  --draft-soft: #241c3a;
-  --pin: #4fc3dc;
-  --pin-soft: #12282e;
+  --draft-soft: #221b36;
+  --pin: #7ccbd8;
+  --pin-soft: #12262b;
+  --shadow: 0 18px 36px -28px rgba(0, 0, 0, 0.8);
   color-scheme: dark;
 }
 
@@ -79,30 +95,331 @@ html,
 body {
   background: var(--bg);
   color: var(--fg);
+  font-family: var(--font-sans);
   font-size: 13px;
   -webkit-font-smoothing: antialiased;
 }
 
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--brand);
   outline-offset: 1px;
 }
 
 ::selection {
-  background: var(--accent-soft);
+  background: rgba(238, 92, 39, 0.22);
 }
 
-input[type="date"]::-webkit-calendar-picker-indicator {
-  opacity: 0.6;
+input[type="date"]::-webkit-calendar-picker-indicator,
+input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+  opacity: 0.55;
 }
-.dark input[type="date"]::-webkit-calendar-picker-indicator {
+.dark input[type="date"]::-webkit-calendar-picker-indicator,
+.dark input[type="datetime-local"]::-webkit-calendar-picker-indicator {
   filter: invert(1);
 }
-
-input[type="range"] {
-  accent-color: var(--accent);
+input[type="range"],
+input[type="checkbox"] {
+  accent-color: var(--brand);
 }
 
 .scroll-thin {
   scrollbar-width: thin;
+}
+
+.serif {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  letter-spacing: -0.012em;
+}
+.text-grad {
+  background: var(--grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.bg-grad {
+  background: var(--grad);
+}
+
+/* ---------------------------------------------------------------- § marks: a clause on a ruler */
+
+.mark-rule {
+  --l: var(--line-strong);
+  background:
+    linear-gradient(var(--l), var(--l)) left bottom / 100% 1px no-repeat,
+    repeating-linear-gradient(90deg, var(--l) 0 1px, transparent 1px 24px) left bottom / 100% 5px no-repeat,
+    repeating-linear-gradient(90deg, var(--faint) 0 1px, transparent 1px 96px) left bottom / 100% 9px no-repeat;
+  transform-origin: left center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mark-rule {
+    animation: rule-draw 1.1s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+}
+@keyframes rule-draw {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+/* ---------------------------------------------------------------- entrance */
+
+@media (prefers-reduced-motion: no-preference) {
+  .rise {
+    animation: rise 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+    animation-delay: var(--d, 0ms);
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* ---------------------------------------------------------------- the sky, for headers and empty states */
+
+.sky {
+  display: block;
+  image-rendering: pixelated;
+  opacity: 0;
+  transition: opacity 1.6s ease;
+  -webkit-mask-image: linear-gradient(180deg, #000 30%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 30%, transparent 100%);
+}
+.sky[data-ready] {
+  opacity: 0.85;
+}
+.dark .sky[data-ready] {
+  opacity: 0.7;
+}
+
+/* ---------------------------------------------------------------- the as-of rail */
+
+.rail-tick {
+  background: var(--line-strong);
+}
+.rail-ver {
+  background: var(--faint);
+  opacity: 0.55;
+}
+.rail-ver.is-future {
+  background: var(--brand);
+  opacity: 0.6;
+}
+.rail-past {
+  background: var(--grad);
+  transform-origin: left center;
+}
+.rail-today {
+  background: var(--brand);
+}
+.handle {
+  will-change: left;
+}
+.handle-line {
+  background: var(--fg);
+}
+.handle-pill {
+  background: var(--fg);
+  color: var(--bg);
+  box-shadow: 0 6px 16px -6px rgba(0, 0, 0, 0.4);
+}
+.handle-knob {
+  background: var(--panel);
+  box-shadow:
+    0 0 0 2px var(--fg),
+    0 2px 6px rgba(0, 0, 0, 0.25);
+  transition: transform 0.2s ease;
+}
+.rail:hover .handle-knob,
+.rail:active .handle-knob {
+  transform: translateX(-50%) scale(1.25);
+}
+.rail:has(.rail-input:focus-visible) .handle-pill {
+  box-shadow: 0 0 0 2px var(--brand);
+}
+.rail-input:focus-visible {
+  outline: none;
+}
+
+/* the mark as a sand glass: --p drains the top into the bottom; it turns over with time */
+.glass {
+  color: #f6a27a;
+  transition: transform 0.7s cubic-bezier(0.6, -0.2, 0.3, 1.3);
+}
+.dark .glass {
+  color: #b8005c;
+}
+.glass.is-flipped {
+  transform: rotate(180deg);
+}
+.glass .sg-top {
+  opacity: calc(1 - var(--p, 0) * 0.75);
+}
+.glass .sg-bot {
+  opacity: calc(0.25 + var(--p, 0) * 0.75);
+}
+.glass.is-flipped .sg-top {
+  opacity: calc(0.25 + (1 - var(--p, 0)) * 0.75);
+}
+.glass.is-flipped .sg-bot {
+  opacity: calc(1 - (1 - var(--p, 0)) * 0.75);
+}
+
+.seg {
+  background: var(--sunken);
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.seg-thumb {
+  background: var(--panel);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12), inset 0 0 0 1px var(--line);
+  transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.dark .seg-thumb {
+  background: #34343c;
+  box-shadow: none;
+}
+.seg button[aria-pressed="true"] {
+  color: var(--fg);
+}
+
+/* ---------------------------------------------------------------- version lanes (document history) */
+
+.span {
+  border: 1px solid var(--line-strong);
+  background: var(--sunken);
+  color: var(--muted);
+  transition:
+    background-color 0.35s ease,
+    color 0.35s ease,
+    opacity 0.35s ease,
+    box-shadow 0.2s ease;
+}
+.span.is-sched {
+  border-style: dashed;
+  background: repeating-linear-gradient(135deg, transparent 0 5px, rgba(127, 127, 127, 0.07) 5px 10px);
+}
+.span.is-fix {
+  border-color: #f2c3a8;
+  background: var(--brand-soft);
+  color: var(--warn);
+}
+.dark .span.is-fix {
+  border-color: #5a2a1c;
+}
+.span.is-on {
+  border-color: transparent;
+  background: var(--grad);
+  color: #fff;
+}
+.span.is-ghost {
+  opacity: 0.32;
+}
+.span.is-withdrawn {
+  text-decoration: line-through;
+  opacity: 0.55;
+}
+.span.is-draft {
+  border-style: dotted;
+  color: var(--draft);
+}
+.span.is-sel {
+  box-shadow:
+    0 0 0 1px var(--panel),
+    0 0 0 2.5px var(--fg);
+}
+.learned {
+  background: var(--brand);
+  box-shadow: 0 0 0 2px var(--panel);
+}
+
+.vdot {
+  background: var(--line-strong);
+}
+.vrow.is-on {
+  background: linear-gradient(90deg, rgba(238, 92, 39, 0.12), rgba(238, 92, 39, 0.02));
+}
+.vrow.is-on .vdot {
+  background: var(--grad);
+  box-shadow: 0 0 0 3px rgba(238, 92, 39, 0.18);
+}
+.vrow.is-on .vstat {
+  color: var(--warn);
+}
+.vrow.is-ghost {
+  opacity: 0.45;
+}
+
+/* ---------------------------------------------------------------- diffs: struck and highlighted */
+
+.ln-del {
+  background: var(--del-soft);
+}
+.ln-del .ln-text {
+  text-decoration: line-through;
+  text-decoration-color: rgba(184, 0, 92, 0.55);
+  color: var(--muted);
+}
+.ln-add {
+  background: linear-gradient(90deg, rgba(238, 92, 39, 0.13), rgba(184, 0, 92, 0.05));
+}
+.ln-add .ln-text {
+  position: relative;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ln-add .ln-text::after {
+    content: "";
+    position: absolute;
+    inset: -1px -4px;
+    border-radius: 4px;
+    background: linear-gradient(90deg, rgba(238, 92, 39, 0.28), rgba(184, 0, 92, 0.12));
+    transform-origin: left center;
+    pointer-events: none;
+    animation: wipe 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+  }
+}
+@keyframes wipe {
+  0% {
+    transform: scaleX(0);
+    opacity: 1;
+  }
+  35% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+  100% {
+    transform: scaleX(1);
+    opacity: 0;
+  }
+}
+
+/* resolved lines: when the date moves, arrivals are highlighted in */
+@media (prefers-reduced-motion: no-preference) {
+  .ln-new .ln-text {
+    position: relative;
+  }
+  .ln-new .ln-text::after {
+    content: "";
+    position: absolute;
+    inset: -1px -4px;
+    border-radius: 4px;
+    background: linear-gradient(90deg, rgba(238, 92, 39, 0.28), rgba(184, 0, 92, 0.12));
+    transform-origin: left center;
+    pointer-events: none;
+    animation: wipe 1.4s cubic-bezier(0.2, 0.7, 0.2, 1) forwards;
+  }
+}
+
+/* nav item's active marker */
+.nav-on::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--grad);
 }

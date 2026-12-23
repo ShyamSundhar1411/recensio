@@ -8,9 +8,9 @@ export function cx(...c: (string | false | null | undefined)[]) {
 
 type Tone = "neutral" | "accent" | "add" | "del" | "warn" | "draft" | "pin";
 const tones: Record<Tone, string> = {
-  neutral: "bg-sunken text-muted border-line",
-  accent: "bg-accent-soft text-accent border-transparent",
-  add: "bg-add-soft text-add border-transparent",
+  neutral: "bg-transparent text-muted border-line-strong",
+  accent: "bg-brand-soft text-warn border-transparent",
+  add: "bg-[var(--add-plain)] text-add border-transparent",
   del: "bg-del-soft text-del border-transparent",
   warn: "bg-warn-soft text-warn border-transparent",
   draft: "bg-draft-soft text-draft border-transparent",
@@ -19,7 +19,7 @@ const tones: Record<Tone, string> = {
 
 export function Badge({ tone = "neutral", children, title, className }: { tone?: Tone; children: ReactNode; title?: string; className?: string }) {
   return (
-    <span title={title} className={cx("inline-flex items-center gap-1 rounded border px-1.5 py-px text-[11px] leading-4 font-medium whitespace-nowrap", tones[tone], className)}>
+    <span title={title} className={cx("inline-flex items-center gap-1 rounded-full border px-2 py-px text-[10.5px] leading-4 font-medium whitespace-nowrap", tones[tone], className)}>
       {children}
     </span>
   );
@@ -28,7 +28,7 @@ export function Badge({ tone = "neutral", children, title, className }: { tone?:
 export function Button({ variant = "default", size = "md", className, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "default" | "primary" | "ghost" | "danger"; size?: "sm" | "md" }) {
   const v = {
     default: "bg-panel border-line-strong hover:bg-sunken text-fg",
-    primary: "bg-accent border-accent text-white hover:opacity-90",
+    primary: "bg-fg border-fg text-bg hover:opacity-90",
     ghost: "bg-transparent border-transparent hover:bg-sunken text-muted hover:text-fg",
     danger: "bg-del border-del text-white hover:opacity-90",
   }[variant];
@@ -36,7 +36,7 @@ export function Button({ variant = "default", size = "md", className, ...p }: Bu
     <button
       {...p}
       className={cx(
-        "inline-flex items-center justify-center gap-1.5 rounded-md border font-medium disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer",
+        "inline-flex items-center justify-center gap-1.5 rounded-md border font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer",
         size === "sm" ? "h-6 px-2 text-[12px]" : "h-7 px-2.5 text-[13px]",
         v,
         className,
@@ -46,7 +46,7 @@ export function Button({ variant = "default", size = "md", className, ...p }: Bu
 }
 
 export const inputCls =
-  "h-7 rounded-md border border-line-strong bg-panel px-2 text-[13px] text-fg placeholder:text-faint focus:border-accent focus:outline-none";
+  "h-7 rounded-md border border-line-strong bg-panel px-2 text-[13px] text-fg placeholder:text-faint focus:border-brand focus:outline-none";
 
 export function Input({ className, ...p }: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...p} className={cx(inputCls, className)} />;
@@ -63,7 +63,7 @@ export function Select({ className, children, ...p }: SelectHTMLAttributes<HTMLS
 export function Field({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
   return (
     <label className={cx("flex flex-col gap-1", className)}>
-      <span className="text-[11px] font-medium uppercase tracking-wide text-faint">{label}</span>
+      <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-faint">{label}</span>
       {children}
     </label>
   );
@@ -71,24 +71,24 @@ export function Field({ label, children, className }: { label: string; children:
 
 export function Panel({ title, actions, children, className, bodyClass }: { title?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string; bodyClass?: string }) {
   return (
-    <section className={cx("rounded-lg border border-line bg-panel", className)}>
+    <section className={cx("rise overflow-hidden rounded-xl border border-line bg-panel shadow-[var(--shadow)]", className)}>
       {(title || actions) && (
-        <header className="flex h-9 items-center justify-between gap-2 border-b border-line px-3">
-          <h2 className="truncate text-[12px] font-semibold text-fg">{title}</h2>
+        <header className="flex min-h-10 flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-1.5">
+          <h2 className="truncate text-[12.5px] font-medium text-fg">{title}</h2>
           <div className="flex items-center gap-1.5">{actions}</div>
         </header>
       )}
-      <div className={cx("p-3", bodyClass)}>{children}</div>
+      <div className={bodyClass ?? "p-4"}>{children}</div>
     </section>
   );
 }
 
 export function Stat({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: ReactNode; tone?: Tone }) {
   return (
-    <div className="rounded-lg border border-line bg-panel px-3 py-2.5">
-      <div className="text-[11px] font-medium uppercase tracking-wide text-faint">{label}</div>
-      <div className={cx("mt-0.5 whitespace-nowrap text-[19px] font-semibold tabular-nums", tone === "warn" && "text-warn", tone === "del" && "text-del", tone === "add" && "text-add")}>{value}</div>
-      {hint && <div className="text-[11px] text-muted">{hint}</div>}
+    <div className="px-4 py-3">
+      <div className="font-mono text-[10px] uppercase tracking-[0.1em] text-faint">{label}</div>
+      <div className={cx("serif mt-1 whitespace-nowrap text-[30px] leading-none tabular-nums", tone === "warn" && "text-warn", tone === "del" && "text-del", tone === "add" && "text-add")}>{value}</div>
+      {hint && <div className="mt-1 text-[11px] text-muted">{hint}</div>}
     </div>
   );
 }
@@ -98,13 +98,13 @@ export function Kbd({ children }: { children: ReactNode }) {
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <div className="px-3 py-6 text-center text-[12px] text-muted">{children}</div>;
+  return <div className="serif px-3 py-8 text-center text-[17px] italic text-muted">{children}</div>;
 }
 
 export function Spinner({ label = "Loading" }: { label?: string }) {
   return (
     <div role="status" className="flex items-center gap-2 px-3 py-4 text-[12px] text-muted">
-      <span className="size-3 animate-spin rounded-full border-2 border-line-strong border-t-accent" />
+      <span className="size-3 animate-spin rounded-full border-2 border-line-strong border-t-brand motion-reduce:animate-none" />
       {label}…
     </div>
   );
@@ -121,7 +121,7 @@ export function ErrorNote({ error }: { error: unknown }) {
 
 export function Tabs<T extends string>({ value, onChange, items }: { value: T; onChange: (v: T) => void; items: { value: T; label: ReactNode }[] }) {
   return (
-    <div role="tablist" className="inline-flex rounded-md border border-line bg-sunken p-0.5">
+    <div role="tablist" className="inline-flex rounded-full border border-line bg-sunken p-0.5">
       {items.map((i) => (
         <button
           key={i.value}
@@ -129,7 +129,7 @@ export function Tabs<T extends string>({ value, onChange, items }: { value: T; o
           aria-selected={value === i.value}
           onClick={() => onChange(i.value)}
           className={cx(
-            "h-6 rounded px-2 text-[12px] font-medium cursor-pointer",
+            "h-6 rounded-full px-2.5 text-[12px] font-medium transition-colors cursor-pointer",
             value === i.value ? "bg-panel text-fg shadow-sm" : "text-muted hover:text-fg",
           )}
         >
@@ -193,5 +193,33 @@ export function StatusBadge({ status, future, pinned }: { status: string; future
       {future && status !== "withdrawn" && <Badge tone="warn">future</Badge>}
       {pinned && <Badge tone="pin">pinned</Badge>}
     </span>
+  );
+}
+
+/** A section mark: a numbered clause on a drawn ruler, as on the docs landing. */
+export function Mark({ n, label, right }: { n: string; label: ReactNode; right?: ReactNode }) {
+  return (
+    <div className="flex items-center gap-3 font-mono text-[10.5px]">
+      <span className="whitespace-nowrap text-brand">§ {n}</span>
+      <span className="truncate whitespace-nowrap uppercase tracking-[0.1em] text-muted">{label}</span>
+      <span className="mark-rule h-[9px] min-w-6 flex-1" aria-hidden />
+      {right && <span className="truncate text-faint max-md:hidden">{right}</span>}
+    </div>
+  );
+}
+
+/** A page's opening: mark, serif heading, one line of context. */
+export function PageHead({ n, label, title, children, aside }: { n: string; label: ReactNode; title: ReactNode; children?: ReactNode; aside?: ReactNode }) {
+  return (
+    <div className="rise space-y-3">
+      <Mark n={n} label={label} />
+      <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+        <div className="min-w-0 max-w-[760px]">
+          <h2 className="serif text-[30px] leading-[1.1] sm:text-[34px]">{title}</h2>
+          {children && <p className="mt-1.5 text-[13px] leading-relaxed text-muted">{children}</p>}
+        </div>
+        {aside}
+      </div>
+    </div>
   );
 }

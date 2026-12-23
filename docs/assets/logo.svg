@@ -1,16 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <defs>
-    <linearGradient id="rc" x1="0" y1="4" x2="0" y2="28" gradientUnits="userSpaceOnUse">
-      <stop offset="0.1" stop-color="#b8005c"/>
-      <stop offset="0.58" stop-color="#ee5c27"/>
-      <stop offset="1" stop-color="#f6731f"/>
-    </linearGradient>
-  </defs>
-  <rect width="32" height="32" rx="9" fill="#16161a"/>
-  <rect x="5.5" y="8" width="15" height="3" rx="1.5" fill="#e0287d"/>
-  <rect x="5.5" y="14.5" width="8" height="3" rx="1.5" fill="#e0287d"/>
-  <rect x="15.5" y="14.5" width="11" height="3" rx="1.5" fill="#f6731f"/>
-  <rect x="5.5" y="21" width="12" height="3" rx="1.5" fill="#e0287d" opacity="0.45"/>
-  <rect x="10" y="21" width="13" height="3" rx="1.5" fill="#f6731f"/>
-  <path d="M19.5 4.5 V27.5" stroke="url(#rc)" stroke-width="2.6" stroke-linecap="round"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="30 30 452 452"><defs><linearGradient id="r" x1="0" y1="64" x2="0" y2="470" gradientUnits="userSpaceOnUse"><stop offset="0.1" stop-color="#b8005c"/><stop offset="0.58" stop-color="#ee5c27"/><stop offset="1" stop-color="#f6731f"/></linearGradient></defs><g transform="translate(-12 0)" fill="url(#r)"><path d="M110 92 H300 A106 106 0 0 1 300 304 H176 V238 H300 A40 40 0 0 0 300 158 H176 V462 H110 Z"/><path d="M226 270 H304 L426 462 H346 Z"/></g></svg>

@@ -24,8 +24,8 @@
   <rect width="1280" height="420" rx="20" fill="url(#grid)"/>
 
     <svg x="70" y="73" width="61.3" height="61.3" viewBox="142 176 460 460">
-    <defs><linearGradient id="rmg" x1="0" y1="180" x2="0" y2="620" gradientUnits="userSpaceOnUse"><stop offset="0.25" stop-color="#b8005c"/><stop offset="0.6" stop-color="#ee5c27"/><stop offset="0.85" stop-color="#f6731f"/></linearGradient><mask id="rmm"><rect x="0" y="0" width="800" height="800" fill="#fff"/><circle cx="207" cy="566" r="19" fill="#000"/><circle cx="207" cy="342" r="19" fill="#000"/><circle cx="538" cy="566" r="19" fill="#000"/></mask></defs>
-    <g mask="url(#rmm)"><g fill="none" stroke="url(#rmg)" stroke-width="68"><path d="M207 566 V286 A56 56 0 0 1 263 230 H470 A56 56 0 0 1 470 342 H207"/><path d="M314 342 L538 566"/></g><circle cx="207" cy="566" r="50" fill="url(#rmg)"/><circle cx="207" cy="342" r="50" fill="url(#rmg)"/><circle cx="538" cy="566" r="50" fill="url(#rmg)"/></g>
+    <defs><linearGradient id="rmg" x1="0" y1="180" x2="0" y2="620" gradientUnits="userSpaceOnUse"><stop offset="0.25" stop-color="#b8005c"/><stop offset="0.6" stop-color="#ee5c27"/><stop offset="0.85" stop-color="#f6731f"/></linearGradient><mask id="rmm"><rect x="0" y="0" width="800" height="800" fill="#fff"/><circle cx="207" cy="566" r="19" fill="#000"/><circle cx="207" cy="398" r="19" fill="#000"/><circle cx="538" cy="566" r="19" fill="#000"/></mask></defs>
+    <g mask="url(#rmm)"><g fill="none" stroke="url(#rmg)" stroke-width="68" stroke-linejoin="round"><path d="M207 566 V264 A34 34 0 0 1 241 230 H410 A84 84 0 0 1 410 398 H207"/><path d="M330 398 L538 566"/></g><circle cx="207" cy="566" r="50" fill="url(#rmg)"/><circle cx="207" cy="398" r="50" fill="url(#rmg)"/><circle cx="538" cy="566" r="50" fill="url(#rmg)"/></g>
   </svg>
   <g font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
     <text x="134" y="128" font-size="72" font-weight="700" fill="#fafafa" letter-spacing="-2">ecensio</text>

@@ -54,7 +54,11 @@ max-line-length = 88
 max-complexity = 14
 ignore = ["E402", "E501", "W503", "D100", "C901", "B008", "E203", "E704", "E731"]
 exclude = "__init__.py"
-per-file-ignores = ["src/recensio/store/base.py:E301"]
+per-file-ignores = [
+    "src/recensio/store/base.py:E301",
+    "examples/*:T201",
+    "website/scripts/*:T201",
+]
 
 [tool.isort]
 profile = "black"

@@ -212,7 +212,7 @@ def render_docstring(obj: griffe.Object) -> list[str]:
             out.append(value.strip())
         elif kind in (griffe.DocstringSectionKind.parameters, griffe.DocstringSectionKind.other_parameters):
             title = "Parameters" if kind is griffe.DocstringSectionKind.parameters else "Other parameters"
-            rows = [f"| Name | Type | Default | Description |", "|---|---|---|---|"]
+            rows = ["| Name | Type | Default | Description |", "|---|---|---|---|"]
             for p in value:
                 rows.append(
                     f"| `{cell(p.name)}` | {code_cell(p.annotation or '')} | "
@@ -306,11 +306,16 @@ def is_shown_attribute(attr: griffe.Attribute) -> bool:
     if documented(attr):
         return True
     parent = attr.parent
-    for member in parent.members.values() if parent else ():
-        if isinstance(member, griffe.Function) and not member.is_alias and member.lineno and member.endlineno:
-            if attr.lineno and member.lineno <= attr.lineno <= member.endlineno:
-                return False
-    return True
+    line = attr.lineno
+    return not any(
+        isinstance(member, griffe.Function)
+        and not member.is_alias
+        and member.lineno
+        and member.endlineno
+        and line
+        and member.lineno <= line <= member.endlineno
+        for member in (parent.members.values() if parent else ())
+    )
 
 
 def render_function(func: griffe.Function, level: int, qualname: str) -> list[str]:

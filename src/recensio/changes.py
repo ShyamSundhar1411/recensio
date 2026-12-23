@@ -1,0 +1,143 @@
+"""The write side: change sets, and sinks that mirror them into any index.
+
+Every publish or withdrawal emits one ChangeSet per affected scope: the
+records (segment validity intervals) that appeared, changed their end date,
+or disappeared, plus the graph edges they assert. Compaction emits `purge`
+(segments garbage-collected) and stale retirement emits `evict` (records
+leaving the hot index; they stay resolvable in the store).
+
+Sinks must be idempotent: a change set has a stable id (event, version,
+scope), upserts are keyed by record id, and `Ledger.replay(sink)` re-emits
+the whole history to backfill or rebuild an index.
+"""
+
+import asyncio
+import inspect
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any, Awaitable, Callable, Literal, Protocol
+
+from recensio.graph import Edge
+from recensio.records import Record, scope_tag
+from recensio.retrieval.embed import Embedder
+from recensio.retrieval.index import VectorIndex
+
+ChangeKind = Literal["publish", "withdraw", "purge", "evict", "restore"]
+
+
+@dataclass
+class ChangeSet:
+    id: str
+    kind: ChangeKind
+    document_id: str = ""
+    document_key: str = ""
+    version_id: str = ""
+    version_number: int | None = None
+    scope: str | None = None
+    valid_from: date | None = None
+    added: list[Record] = field(default_factory=list)
+    # (record id, new valid_to): a record closed (or re-opened) at a date.
+    updated: list[tuple[str, date | None]] = field(default_factory=list)
+    # Record ids whose interval no longer exists (a backdated change rewrote
+    # it, or it was evicted from the hot tier).
+    removed: list[str] = field(default_factory=list)
+    # Segment ids garbage-collected by compaction: delete every record of them.
+    purged_segments: list[str] = field(default_factory=list)
+    edges_added: list[Edge] = field(default_factory=list)
+    edges_updated: list[tuple[str, date | None]] = field(default_factory=list)
+    edges_removed: list[str] = field(default_factory=list)
+
+    def is_empty(self) -> bool:
+        return not (
+            self.added
+            or self.updated
+            or self.removed
+            or self.purged_segments
+            or self.edges_added
+            or self.edges_updated
+            or self.edges_removed
+        )
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "kind": self.kind,
+            "document_id": self.document_id,
+            "document_key": self.document_key,
+            "version_id": self.version_id,
+            "version_number": self.version_number,
+            "scope": scope_tag(self.scope),
+            "valid_from": self.valid_from.isoformat() if self.valid_from else None,
+            "added": [{"id": r.id, "text": r.text, **r.flat()} for r in self.added],
+            "updated": [
+                {"id": i, "valid_to": d.isoformat() if d else None}
+                for i, d in self.updated
+            ],
+            "removed": list(self.removed),
+            "purged_segments": list(self.purged_segments),
+            "edges_added": [e.as_dict() for e in self.edges_added],
+            "edges_updated": [
+                {"id": i, "valid_to": d.isoformat() if d else None}
+                for i, d in self.edges_updated
+            ],
+            "edges_removed": list(self.edges_removed),
+        }
+
+
+class ChangeSink(Protocol):
+    async def apply(self, change: ChangeSet) -> None: ...
+
+
+class CallbackSink:
+    """Calls `fn(change)` (sync or async) once per change set id."""
+
+    def __init__(
+        self, fn: Callable[[ChangeSet], Any | Awaitable[Any]], dedupe: bool = True
+    ) -> None:
+        self.fn = fn
+        self.dedupe = dedupe
+        self.seen: set[str] = set()
+
+    async def apply(self, change: ChangeSet) -> None:
+        if self.dedupe and change.id in self.seen:
+            return
+        self.seen.add(change.id)
+        result = self.fn(change)
+        if inspect.isawaitable(result):
+            await result
+
+
+class IndexSink:
+    """Keeps a VectorIndex (the hot tier) in step with the ledger."""
+
+    def __init__(self, index: VectorIndex, embedder: Embedder) -> None:
+        self.index = index
+        self.embedder = embedder
+
+    async def apply(self, change: ChangeSet) -> None:
+        if change.added:
+            texts = [r.text for r in change.added]
+            vectors = await self.embedder.embed(texts)
+            await self.index.upsert(
+                [r.id for r in change.added],
+                vectors,
+                texts,
+                [r.flat() for r in change.added],
+            )
+        if change.updated:
+            from recensio.records import OPEN_END, date_int
+
+            await self.index.update_metadata(
+                [i for i, _ in change.updated],
+                [{"rc_valid_to": date_int(d, OPEN_END)} for _, d in change.updated],
+            )
+        if change.removed:
+            await self.index.delete(change.removed)
+        if change.purged_segments and hasattr(self.index, "delete_where_segment"):
+            await self.index.delete_where_segment(change.purged_segments)
+
+
+async def apply_all(sinks: list[ChangeSink], changes: list[ChangeSet]) -> None:
+    for change in changes:
+        if not change.is_empty():
+            await asyncio.gather(*(s.apply(change) for s in sinks))

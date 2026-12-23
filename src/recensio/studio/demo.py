@@ -2,7 +2,7 @@
 
 A refund policy, a pricing page, a supplier contract, an incident runbook and
 an API guide, with revisions, a backdated branch and its merge, future-dated
-versions, a scope overlay, a withdrawal, a draft, a pin, an empty document
+versions, a scope overlay, a withdrawal, a draft, pins, an empty document
 and notes that need attention. Deterministic: a fixed clock.
 """
 
@@ -178,7 +178,7 @@ async def build_demo(ledger: Ledger | None = None) -> Ledger:
         author="legal",
     )
     clock.at(D(2025, 4, 1))
-    guide, _ = await ledger.create_document(
+    guide, g1 = await ledger.create_document(
         "api-guide",
         "API guide",
         API_GUIDE_1,
@@ -242,7 +242,7 @@ async def build_demo(ledger: Ledger | None = None) -> Ledger:
         r2.id, "Support answers of Q4 2025 cited this text", "audit-2025-q4"
     )
     clock.at(D(2026, 1, 5))
-    await ledger.ingest(
+    p2 = await ledger.ingest(
         pricing.id,
         PRICING_2,
         effective_from=D(2026, 1, 15),
@@ -250,13 +250,21 @@ async def build_demo(ledger: Ledger | None = None) -> Ledger:
         note="Team plan price rise",
     )
     clock.at(D(2026, 2, 1))
-    await ledger.merge(
+    merged = await ledger.merge(
         contract.id,
         [c2.id, amend.id],
         effective_from=D(2026, 2, 1),
         author="legal",
         note="Merge the amendment into the renegotiated terms",
     )
+    assert p2 is not None
+    # An application records what each answer relied on: one ref per run.
+    clock.at(D(2026, 2, 10), 14)
+    for vid in (r2.id, merged.id):
+        await ledger.pin(vid, "Answer relied on this version", "run:4821/answer:1")
+    clock.at(D(2026, 3, 2), 9)
+    for vid in (p2.id, g1.id):
+        await ledger.pin(vid, "Answer relied on this version", "run:5307/answer:2")
     clock.at(D(2026, 3, 28))
     await ledger.ingest(
         runbook.id,

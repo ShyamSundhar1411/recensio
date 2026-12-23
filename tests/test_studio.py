@@ -42,7 +42,7 @@ def test_meta_and_overview(ledger):
     o = c.get(f"{API}/overview").json()
     counts = o["counts"]
     assert counts["documents"] == 6
-    assert counts["pins"] == 1 and counts["drafts"] == 1 and counts["withdrawn"] == 1
+    assert counts["pins"] == 5 and counts["drafts"] == 1 and counts["withdrawn"] == 1
     assert counts["future"] >= 2
     flagged = {a["document_key"] for a in o["attention"]}
     assert {"refund-policy", "incident-runbook", "travel-policy"} <= flagged
@@ -56,7 +56,7 @@ def test_documents_resolve_and_diff(ledger):
     docs = c.get(f"{API}/documents", params={"kind": "policy"}).json()
     assert {d["key"] for d in docs} == {"refund-policy", "travel-policy"}
     refunds = next(d for d in docs if d["key"] == "refund-policy")
-    assert refunds["future"] and refunds["attention"] and refunds["pins"] == 1
+    assert refunds["future"] and refunds["attention"] and refunds["pins"] == 2
     # Global view hides the team overlay version.
     vs = doc_versions(c, "refund-policy")
     assert [v["number"] for v in vs] == [1, 2, 4]  # v3 is a team overlay
@@ -432,3 +432,66 @@ def test_console_is_served_with_the_mount_prefix(ledger, tmp_path):
     assert c.get("/kb-studio/../../etc/passwd").status_code in (404, 200)
     assert "root:" not in c.get("/kb-studio/..%2F..%2Fetc%2Fpasswd").text
     assert c.get("/kb-studio/config.json").json()["apiBase"] == "/kb-studio/api"
+
+
+def test_audit_lists_pins_grouped_by_ref(ledger):
+    c, _ = client(ledger)
+    a = c.get(f"{API}/audit").json()
+    assert a["total"] == 5 and a["count"] == 5
+    stamps = [p["created_at"] for p in a["pins"]]
+    assert stamps == sorted(stamps, reverse=True)
+    assert a["grouping"] == "ref"
+    runs = {g["ref"]: len(g["pins"]) for g in a["groups"]}
+    assert runs["run:4821/answer:1"] == 2 and runs["run:5307/answer:2"] == 2
+    first = a["pins"][0]
+    assert first["ref_parts"] == [
+        {"label": "run", "value": "5307"},
+        {"label": "answer", "value": "2"},
+    ]
+    assert first["document"]["key"] and first["version"]["number"]
+    # the refund policy's pinned v2 is superseded by now, in force on its own date
+    refund = [p for p in a["pins"] if p["document"]["key"] == "refund-policy"]
+    assert {p["now"]["status"] for p in refund} == {"in force"}
+    later = c.get(f"{API}/audit", params={"as_of": "2027-06-01"}).json()
+    assert {
+        p["now"]["status"]
+        for p in later["pins"]
+        if p["document"]["key"] == "refund-policy"
+    } == {"superseded"}
+    # filters: by document, by free text, by what was known
+    one = c.get(f"{API}/audit", params={"document": "pricing"}).json()
+    assert one["count"] == 1 and one["pins"][0]["document"]["key"] == "pricing"
+    assert c.get(f"{API}/audit", params={"q": "audit-2025"}).json()["count"] == 1
+    early = c.get(f"{API}/audit", params={"known_at": "2026-01-01T00:00:00Z"}).json()
+    assert early["count"] == 1 and early["hidden_by_known_at"] == 4
+    flat = c.get(f"{API}/audit", params={"group": "none"}).json()
+    assert flat["grouping"] == "none" and flat["groups"] == []
+    assert c.get(f"{API}/audit", params={"document": "nope"}).status_code == 404
+
+
+def test_meta_range_and_documents_in_force(ledger):
+    c, _ = client(ledger)
+    r = c.get(f"{API}/meta").json()["range"]
+    assert r["earliest"] < r["latest"]
+    docs = {
+        d["key"]: d
+        for d in c.get(f"{API}/documents", params={"as_of": "2025-01-01"}).json()
+    }
+    assert (
+        docs["refund-policy"]["in_force"] is None
+        or docs["refund-policy"]["in_force"]["effective_from"] <= "2025-01-01"
+    )
+    now = {d["key"]: d for d in c.get(f"{API}/documents").json()}
+    assert now["refund-policy"]["in_force"]["number"] >= 2
+
+
+def test_bundled_console_is_served(ledger):
+    from recensio.studio import app as studio_app
+
+    static = __import__("pathlib").Path(studio_app.__file__).parent / "static"
+    if not (static / "index.html").exists():
+        pytest.skip("no bundled console")
+    c, _ = client(ledger)
+    for page in ("", "documents/", "audit/"):
+        r = c.get(f"/studio/{page}")
+        assert r.status_code == 200 and "__recensio_studio__" not in r.text

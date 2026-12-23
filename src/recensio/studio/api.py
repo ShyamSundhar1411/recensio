@@ -29,6 +29,7 @@ from recensio.graph import Edge, KnowledgeGraph
 from recensio.ledger import Ledger, NotFound
 from recensio.model import Document, Version
 from recensio.records import GLOBAL_TAG, OPEN_END, int_date
+from recensio.resolve import choose
 from recensio.retrieval.corpus import Corpus
 from recensio.retrieval.hit import Hit
 from recensio.retrieval.pipeline import Pipeline, hybrid_graph, linear
@@ -351,6 +352,9 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
         except HTTPException:
             default_scope = scopes[0] if scopes else None
         role = await role_of(principal)
+        published = [
+            v for v in await ledger.store.list_all_versions() if v.published_at
+        ]
         return {
             "title": s.title,
             "version": __version__,
@@ -368,6 +372,14 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
             "dense": s.dense_note,
             "attention": s.attention,
             "today": date.today().isoformat(),
+            "range": {
+                "earliest": min((v.effective_from for v in published), default=None),
+                "latest": max((v.effective_from for v in published), default=None),
+                "first_recorded": min(
+                    (v.published_at for v in published), default=None
+                ),
+                "last_recorded": max((v.published_at for v in published), default=None),
+            },
         }
 
     # -- overview -------------------------------------------------------------------
@@ -468,9 +480,7 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
                         "reason": (
                             "no versions"
                             if not vs
-                            else "nothing published"
-                            if res is None
-                            else "no segments"
+                            else "nothing published" if res is None else "no segments"
                         ),
                     }
                 )
@@ -512,7 +522,11 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
 
     @router.get("/documents")
     async def documents(
-        scope: str | None = Scope, kind: str | None = None, q: str | None = None
+        scope: str | None = Scope,
+        kind: str | None = None,
+        q: str | None = None,
+        as_of: date | None = None,
+        known_at: datetime | None = None,
     ):
         docs = await ledger.documents(scope, kind or None, q or None)
         all_versions = scoped_versions(await ledger.store.list_all_versions(), scope)
@@ -526,7 +540,9 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
         out = []
         for d in docs:
             vs = by_doc.get(d.id, [])
-            head = ledger._head({v.id: v for v in vs}, scope)
+            vmap = {v.id: v for v in vs}
+            head = ledger._head(vmap, scope)
+            chosen = choose(vmap, as_of or today, scope, known_at)
             flagged = attention_re is not None and (
                 any(
                     attention_re.search(v.note or "")
@@ -558,6 +574,15 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
                             "effective_from": head.effective_from,
                         }
                         if head
+                        else None
+                    ),
+                    "in_force": (
+                        {
+                            "id": chosen.primary.id,
+                            "number": chosen.primary.number,
+                            "effective_from": chosen.primary.effective_from,
+                        }
+                        if chosen
                         else None
                     ),
                     "latest_effective": max(
@@ -1141,6 +1166,174 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
         out = rep.model_dump(mode="json")
         out["summary"] = rep.summary()
         return out
+
+    # -- audit ------------------------------------------------------------------------
+
+    @router.get("/audit")
+    async def audit(
+        document: str | None = None,
+        q: str | None = None,
+        group: Literal["auto", "ref", "none"] = "auto",
+        as_of: date | None = None,
+        known_at: datetime | None = None,
+        limit: int = Query(500, ge=1, le=5000),
+        scope: str | None = Scope,
+    ):
+        """Pins (what applications kept for audit), newest first, with what is in
+        force now (or on `as_of`, as known at `known_at`) beside each one."""
+        as_of = as_of or date.today()
+        docs = {d.id: d for d in await visible_docs(scope)}
+        all_pins = [p for p in await ledger.pins() if p.document_id in docs]
+        vmaps: dict[str, dict[str, Version]] = {}
+        for v in scoped_versions(await ledger.store.list_all_versions(), scope):
+            if v.document_id in docs:
+                vmaps.setdefault(v.document_id, {})[v.id] = v
+        doc_filter = None
+        if document:
+            doc_filter = (await doc_or_404(document, scope)).id
+        needle = (q or "").strip().lower()
+        pins = []
+        hidden = 0
+        for p in all_pins:
+            if doc_filter and p.document_id != doc_filter:
+                continue
+            if known_at is not None and p.created_at > known_at:
+                hidden += 1
+                continue
+            d = docs[p.document_id]
+            hay = " ".join([p.reason, p.ref or "", d.key, d.title]).lower()
+            if needle and needle not in hay:
+                continue
+            pins.append(p)
+        pins.sort(key=lambda p: p.created_at, reverse=True)
+        pins = pins[:limit]
+
+        def ref_parts(ref: str | None) -> list[dict]:
+            out = []
+            for part in (ref or "").split("/"):
+                if not part:
+                    continue
+                label, sep, value = part.partition(":")
+                out.append(
+                    {"label": label, "value": value}
+                    if sep
+                    else {"label": "", "value": part}
+                )
+            return out
+
+        def status(p, vmap) -> dict:
+            v = vmap.get(p.version_id)
+            choice = choose(vmap, as_of, scope, known_at)
+            now = choice.primary if choice else None
+            if v is None:
+                st = "compacted"
+            elif v.withdrawn_at is not None and (
+                known_at is None or v.withdrawn_at <= known_at
+            ):
+                st = "withdrawn"
+            elif now is not None and now.id == v.id:
+                st = "in force"
+            elif v.effective_from > as_of:
+                st = "not in force yet"
+            elif now is None:
+                st = "nothing in force"
+            else:
+                st = "superseded"
+            return {
+                "status": st,
+                "version_id": now.id if now else None,
+                "number": now.number if now else None,
+                "effective_from": now.effective_from if now else None,
+            }
+
+        rows = []
+        for p in pins:
+            vmap = vmaps.get(p.document_id, {})
+            v = vmap.get(p.version_id)
+            d = docs[p.document_id]
+            rows.append(
+                {
+                    "id": p.id,
+                    "created_at": p.created_at,
+                    "reason": p.reason,
+                    "ref": p.ref,
+                    "ref_parts": ref_parts(p.ref),
+                    "document": {"id": d.id, "key": d.key, "title": d.title},
+                    "version": (
+                        {
+                            "id": v.id,
+                            "number": v.number,
+                            "effective_from": v.effective_from,
+                            "published_at": v.published_at,
+                            "status": v.status,
+                            "parent_id": v.parents[0] if v.parents else None,
+                            "note": v.note,
+                        }
+                        if v
+                        else {"id": p.version_id, "number": None}
+                    ),
+                    "now": status(p, vmap),
+                }
+            )
+        shared: dict[str, int] = defaultdict(int)
+        for r in rows:
+            if r["ref"]:
+                shared[r["ref"]] += 1
+        grouping = group
+        if group == "auto":
+            grouping = "ref" if any(n > 1 for n in shared.values()) else "none"
+        groups = []
+        if grouping == "ref":
+            by: dict[str, list[dict]] = {}
+            for r in rows:
+                by.setdefault(r["ref"] or "", []).append(r)
+            for key, rs in by.items():
+                groups.append(
+                    {
+                        "ref": key or None,
+                        "ref_parts": ref_parts(key),
+                        "pins": [r["id"] for r in rs],
+                        "first_at": min(r["created_at"] for r in rs),
+                        "last_at": max(r["created_at"] for r in rs),
+                        "documents": len({r["document"]["id"] for r in rs}),
+                    }
+                )
+            groups.sort(key=lambda g: g["last_at"], reverse=True)
+        per_doc: dict[str, int] = defaultdict(int)
+        for p in all_pins:
+            per_doc[p.document_id] += 1
+        tombstones = []
+        for t in await ledger.store.list_tombstones():
+            d = docs.get(t.document_id)
+            if d is None:
+                continue
+            into = vmaps.get(t.document_id, {}).get(t.into or "")
+            tombstones.append(
+                {
+                    "id": t.id,
+                    "document_key": d.key,
+                    "numbers": t.numbers,
+                    "into_number": into.number if into else None,
+                    "recorded_from": t.recorded_from,
+                    "recorded_to": t.recorded_to,
+                    "reason": t.reason,
+                    "created_at": t.created_at,
+                }
+            )
+        tombstones.sort(key=lambda t: t["created_at"], reverse=True)
+        return {
+            "total": len(all_pins),
+            "count": len(rows),
+            "hidden_by_known_at": hidden,
+            "grouping": grouping,
+            "pins": rows,
+            "groups": groups,
+            "documents": [
+                {"key": docs[i].key, "title": docs[i].title, "pins": n}
+                for i, n in sorted(per_doc.items(), key=lambda x: docs[x[0]].key)
+            ],
+            "tombstones": tombstones,
+        }
 
     # -- writes (only with --write, for editors) ------------------------------------------
 

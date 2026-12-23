@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from recensio.mcp.__main__ import DEFAULT_PREFIX, open_existing
 from recensio.studio.api import DEFAULT_ATTENTION
 
 LOOPBACK = {"localhost", "127.0.0.1", "::1"}
@@ -48,20 +49,6 @@ def load(spec: str) -> Any:
     return obj
 
 
-def read_only_url(url: str) -> str:
-    """The async URL; a SQLite file is opened read-only (no journal writes)."""
-    from recensio.mcp.__main__ import store_url
-
-    url = store_url(url)
-    head = "sqlite+aiosqlite:///"
-    if url.startswith(head) and "mode=" not in url:
-        path = url[len(head) :]
-        if path and path != ":memory:":
-            sep = "&" if "?" in path else "?"
-            return f"{head}file:{path}{sep}mode=ro&uri=true"
-    return url
-
-
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(
         prog="python -m recensio.studio",
@@ -76,7 +63,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     src.add_argument(
         "--demo", action="store_true", help="Serve a built-in demo store (read-only)"
     )
-    p.add_argument("--prefix", default="rc_", help="Table prefix of the store (rc_)")
+    p.add_argument(
+        "--prefix",
+        default=os.environ.get("RECENSIO_PREFIX", DEFAULT_PREFIX),
+        help="Table prefix of the store (default rc_, env RECENSIO_PREFIX)",
+    )
     p.add_argument(
         "--chroma", help="Path of a persistent Chroma directory (dense channel)"
     )
@@ -142,26 +133,11 @@ def check_exposure(args: argparse.Namespace) -> str | None:
 
 async def open_store(args: argparse.Namespace):
     """(ledger, edge_sink or None) over an existing SQL store."""
-    from sqlalchemy import inspect as sa_inspect
-    from sqlalchemy.ext.asyncio import create_async_engine
-
     from recensio.ledger import Ledger
-    from recensio.mcp.__main__ import store_url
     from recensio.store.edges import SqlEdgeSink
     from recensio.store.sqlalchemy import SqlAlchemyStore
 
-    url = store_url(args.store) if args.write else read_only_url(args.store)
-    engine = create_async_engine(url)
-    async with engine.connect() as conn:
-        tables = await conn.run_sync(lambda c: sa_inspect(c).get_table_names())
-    if f"{args.prefix}documents" not in tables:
-        found = sorted(
-            t[: -len("documents")]
-            for t in tables
-            if t.endswith("documents") and t[: -len("documents")] + "versions" in tables
-        )
-        hint = f" Found prefixes: {', '.join(found)}" if found else ""
-        raise SystemExit(f"no {args.prefix}documents table in that store.{hint}")
+    engine, tables = await open_existing(args.store, args.prefix, args.write)
     store = SqlAlchemyStore(engine, prefix=args.prefix)
     kwargs: dict[str, Any] = {}
     if args.extractor:

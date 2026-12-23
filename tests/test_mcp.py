@@ -222,3 +222,85 @@ async def test_write_tools_over_mcp():
         assert res.structured_content["withdrawn"][0]["status"] == "withdrawn"
     r = await ledger.resolve("runbook", D(2025, 5, 1))
     assert r.text == "Page the on-call engineer."
+
+
+# -- opening a store: --prefix ---------------------------------------------------------
+
+needs_sqlalchemy = pytest.mark.skipif(
+    importlib.util.find_spec("sqlalchemy") is None
+    or importlib.util.find_spec("aiosqlite") is None,
+    reason="the sqlalchemy extra is not installed",
+)
+
+
+async def seed_prefixed(path, prefix):
+    from recensio.store import SqlAlchemyStore
+
+    store = SqlAlchemyStore(f"sqlite+aiosqlite:///{path}", prefix=prefix)
+    await store.create_all()
+    ledger = Ledger(store, segmenter=Lines())
+    await ledger.create_document(
+        "manual",
+        "Operations manual",
+        "Backups run nightly.",
+        effective_from=D(2025, 1, 1),
+    )
+    await store.engine.dispose()
+
+
+@needs_sqlalchemy
+async def test_prefix_opens_an_existing_store_read_only(tmp_path):
+    from recensio.mcp.__main__ import NoStore, open_ledger
+
+    path = tmp_path / "app.sqlite"
+    await seed_prefixed(path, "kb_")
+    url = f"sqlite:///{path}"
+
+    ledger = await open_ledger(url, prefix="kb_", write=False)
+    r = await ledger.resolve("manual", D(2025, 3, 1))
+    assert r.text == "Backups run nightly."
+    with pytest.raises(Exception, match="readonly"):
+        await ledger.ingest(
+            r.document.id, "Backups run hourly.", effective_from=D(2025, 6, 1)
+        )
+
+    # The default prefix finds no tables, but names the prefix that has them,
+    # rather than creating an empty rc_ store next to the real one.
+    with pytest.raises(NoStore, match="Found prefixes: kb_"):
+        await open_ledger(url, write=False)
+
+    # Writable when asked.
+    ledger = await open_ledger(url, prefix="kb_", write=True)
+    v2 = await ledger.ingest(
+        r.document.id, "Backups run hourly.", effective_from=D(2025, 6, 1)
+    )
+    assert v2.number == 2
+
+
+@needs_sqlalchemy
+async def test_a_fresh_store_is_created_under_the_prefix(tmp_path):
+    import sqlite3
+
+    from recensio.mcp.__main__ import open_ledger
+
+    path = tmp_path / "new.sqlite"
+    ledger = await open_ledger(f"sqlite:///{path}", prefix="kb_", write=False)
+    assert await ledger.store.list_documents() == []
+    tables = {
+        row[0]
+        for row in sqlite3.connect(path).execute(
+            "select name from sqlite_master where type='table'"
+        )
+    }
+    assert "kb_documents" in tables and "rc_documents" not in tables
+
+
+def test_prefix_flag_and_env(monkeypatch):
+    from recensio.mcp.__main__ import parse_args
+
+    monkeypatch.delenv("RECENSIO_PREFIX", raising=False)
+    assert parse_args([]).prefix == "rc_"
+    assert parse_args(["--prefix", "kb_"]).prefix == "kb_"
+    monkeypatch.setenv("RECENSIO_PREFIX", "env_")
+    assert parse_args([]).prefix == "env_"
+    assert parse_args(["--prefix", "kb_"]).prefix == "kb_"

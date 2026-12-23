@@ -61,7 +61,9 @@ class SqlEdgeSink:
             if change.edges_removed:
                 stmt = t.update().where(t.c.id.in_(change.edges_removed))
                 if change.kind in ("purge", "evict"):
-                    await conn.execute(delete(t).where(t.c.id.in_(change.edges_removed)))
+                    await conn.execute(
+                        delete(t).where(t.c.id.in_(change.edges_removed))
+                    )
                 else:
                     await conn.execute(stmt.values(valid_to=0))
             if change.removed and change.kind in ("purge", "evict"):

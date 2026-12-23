@@ -169,7 +169,15 @@ The built-in sinks:
 - `IndexSink(index, embedder)`: the built-in vector index.
 - `ChromaSink(collection, embedder=None)`: upserts records with the rc_*
   metadata and closes `rc_valid_to` on removal. It deletes only on purge and
-  evict.
+  evict. Create the collection with `metadata={"hnsw:space": "cosine"}`, so
+  scores are cosine similarity. Pass an `embedder` to supply the vectors
+  yourself; Chroma then never loads an embedding model of its own.
+- `SqlEdgeSink(engine, prefix="rc_")` (extra `[sqlalchemy]`): keeps the graph
+  as an adjacency table, `{prefix}edges`, with validity intervals.
+  `await sink.graph(as_of=..., scope=...)` loads the edges valid on a date
+  into a `KnowledgeGraph` for traversal, and `count()` gives the edge count.
+- `examples/neo4j_sink.py` shows a graph store fed by a `CallbackSink`.
+  Recensio has no Neo4j dependency; the example only shows the shape.
 
 Sinks are idempotent: change sets have stable ids, and upserts are keyed by
 record id. `await ledger.replay(sink, since=version_id)` re-emits history, to
@@ -272,6 +280,67 @@ the number of versions. For long histories, Recensio adds the following.
   `await store.create_all()`.
 - Anything that implements `recensio.store.LedgerStore`.
 
+## API reference
+
+The most used calls, all on `Ledger` unless the table says otherwise. All
+are async except `segments`, `touch`, `wrap` and `add_sink`.
+
+**Writing**
+
+| Call | Returns | Notes |
+|---|---|---|
+| `create_document(key, title, content, *, effective_from, kind, scope, metadata, segmenter, author, note, source, draft)` | `(Document, Version)` | `DocumentExists` if the key is taken in that scope |
+| `ingest(document, content, *, effective_from, scope, parent, branch, since, segmenter, ...)` | `Version` or `None` | `None`: nothing changed after normalisation. `since`: a three-way merge from the version the text was revised from |
+| `edit(document, [Edit(...)], *, parent, effective_from, scope, branch, ...)` | `Version` | `Edit("add", text, after=...)`, `Edit("remove", segment_id=...)`, `Edit("edit", text, segment_id=...)`, applied in order. `HeadConflict` when `parent` is not the head and `branch` is false |
+| `merge(document, [version_a, version_b], ...)` | `Version` | `MergeConflict` lists the clashing segments |
+| `publish(version_id)` / `withdraw(version_id, reason, by, cascade)` | `Version` / `list[Version]` | withdrawal is bitemporal |
+| `pin(version_id, reason, ref)` / `pins(document_id)` | `Pin` / `list[Pin]` | pinned versions are never compacted |
+
+**Reading**
+
+| Call | Returns | Notes |
+|---|---|---|
+| `resolve(document, as_of, scope, known_at)` | `Resolution` or `None` | the version in force and its segments; `None` when nothing is in force |
+| `versions(document, scope)` / `head(document, scope)` / `get_version(id)` | `Version`s | `parents` give the DAG |
+| `materialise(version_id)` / `diff(a, b)` | `list[SegmentView]` / `Diff` | the full text of any version; added, removed, moved, unchanged |
+| `search(query, k, *, as_of, scope, known_at, pipeline)` | `list[Hit]` | `hybrid_graph()` by default |
+| `filter_for(as_of, scope)` / `post_filter(hits, as_of, scope)` / `wrap(retriever)` | `Filter` / `list[Hit]` / `WrappedRetriever` | the three ways onto an existing RAG |
+| `records(scope, known_at)` / `corpus(scope, known_at)` | `list[Record]` / `Corpus` | what an index holds |
+
+**Operating**
+
+| Call | Returns | Notes |
+|---|---|---|
+| `replay(sink, since)` | `int` (change sets sent) | backfill or rebuild an index or a graph |
+| `stats()` | `LedgerStats` | per document, with growth and alerts |
+| `compact(policy, dry_run=True, archive=None)` | `CompactionPlan` | `dry_run=False` applies it |
+| `restore(path)` | `int` | puts archived history back after verifying the hash chain |
+| `touch(segment_ids, cited)` / `flush_usage()` | | usage counts for stale retirement |
+
+**Filters and translators** (`recensio.filters`): `point_in_time(as_of,
+scope, overlaid, basis_field)` and `matches(filter, metadata)`. Translators:
+`to_chroma`, `to_sql(style="named"|"numeric", column=...)`,
+`to_elasticsearch` and `to_qdrant`.
+
+**Retrieval** (`recensio.retrieval`):
+
+- the `Pipeline` and the presets `linear()`, `hybrid_graph()` and
+  `external(retriever)`;
+- the channels `Exact`, `BM25`, `Dense`, `Graph` and `External`;
+- `RRF(k, weights)` and `PointInTime()`;
+- `HybridRetriever`;
+- the embedders `HashingEmbedder` and `CachedEmbedder`;
+- the indexes `BruteForceIndex` and `recensio.adapters.chroma.ChromaIndex`.
+
+## LangChain (optional)
+
+```python
+from recensio.adapters.langchain import RecensioRetriever
+
+retriever = RecensioRetriever(ledger=ledger, k=6, as_of=case_date, scope="tenant-a")
+docs = await retriever.ainvoke("refund window")   # Documents with rc_* metadata
+```
+
 ## HTTP API (optional)
 
 ```python
@@ -311,7 +380,6 @@ The `ImpactReport` holds:
 
 A draft is analysed as if it were published now; nothing is written.
 
-
 ## Evidence bundles
 
 `attest` turns what an answer relied on into a portable, verifiable record:
@@ -342,7 +410,6 @@ backdated correction).
 The bundle is tamper-evident; the stored history is not yet. A hash chain
 across versions, so a verified bundle also proves the history it came from
 was not rewritten, is a planned core change.
-
 
 ## Use from agents (MCP)
 
@@ -397,7 +464,6 @@ and point an MCP client at it:
 `examples/mcp_server.py` calls the tools through the SDK's in-process client:
 `uv run --extra mcp python examples/mcp_server.py`.
 
-
 ## Customising for your project
 
 - **Units of change**: pick a segmenter per document (`Lines`, `Paragraphs`,
@@ -422,6 +488,33 @@ uv run pytest                # runs the test suite
 uv run --extra chroma python examples/overlay_chroma.py
 pre-commit run --all-files   # flake8, isort (black profile), black
 ```
+
+**Testing.** The suite is plain pytest with `asyncio_mode = "auto"`. It
+covers:
+
+- the DAG: branches, three-way merges and conflicts;
+- withdrawal and bitemporal `known_at`;
+- scope overlays and their isolation;
+- the minimality of the set difference;
+- retrieval: exact ranking, paraphrase through the dense channel, and
+  superseded text never returned;
+- sinks and their idempotency, and the SQL store and edge table;
+- compaction, the archive and restore;
+- the FastAPI router and the LangChain adapter.
+
+The live Chroma test is skipped unless `chromadb` is installed.
+
+**Measured** on an Apple M5 with Python 3.12, `uv run pytest -q
+--durations=3`:
+
+- The whole suite (66 tests) runs in about 0.5 s. The slowest test, the
+  SQLAlchemy store on SQLite, takes 0.08 s.
+- `test_snapshots_bound_the_materialise_walk` publishes 300 versions with
+  `snapshot_every=25`. It asserts that materialising any of them walks at
+  most 26 versions back, to the nearest snapshot.
+
+No other performance figures are claimed yet. The roadmap's evaluation
+harness is where they will come from.
 
 Versioning is semantic, starting at 0.1.0. To release a version:
 

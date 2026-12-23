@@ -5,21 +5,24 @@ All notable changes to Recensio are recorded here. The project follows
 
 ## [Unreleased]
 
+- `SqlEdgeSink`: the knowledge graph as an SQL adjacency table with validity
+  intervals; `graph(as_of, scope)` loads it back into a `KnowledgeGraph`.
+- `examples/neo4j_sink.py`: mirroring edges into a graph store with a
+  `CallbackSink` (no dependency).
+- The live Chroma test and the overlay example create cosine-space
+  collections, so scores are cosine similarity.
 - `recensio.impact.impact`: read-only impact analysis of a draft or version
   (segments changed, entities redefined, graph neighbours over edges valid on
   its effective date, pins it would supersede, saved-query top-k changes) as
   an `ImpactReport` with `summary()`.
-
 - `recensio.attest`: evidence bundles (`attest`, `EvidenceBundle`,
   `verify_bundle`) with canonical JSON, a sha256 digest, an optional
   HMAC-SHA256 signature over a caller-provided key, and ledger-backed
   verification.
-
 - `recensio.mcp` (extra `[mcp]`): `build_server(ledger, ...)` exposes search,
   resolve, history, diff, what-changed, impact and attest as MCP tools (write
   tools when `read_only=False`); `python -m recensio.mcp --store URL` runs it
   over stdio. `examples/mcp_server.py`.
-
 
 ## [0.1.0] - 2026-12-23
 

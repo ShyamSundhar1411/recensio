@@ -105,9 +105,13 @@ export function AsOfRail({ disabled, note }: { disabled?: boolean; note?: string
   const labels = useMemo(() => {
     const out: { d: number; text: string; major: boolean }[] = [];
     const years = span / 365;
-    const step = years > 6 ? 12 : years > 2.5 ? 6 : years > 1 ? 3 : 1;
+    const step = years > 30 ? 120 : years > 14 ? 60 : years > 6 ? 12 : years > 2.5 ? 6 : years > 1 ? 3 : 1;
     const start = new Date(lo * 864e5);
-    const c = new Date(Date.UTC(start.getUTCFullYear(), Math.floor(start.getUTCMonth() / step) * step + step, 1));
+    const yStep = step / 12;
+    const c =
+      step >= 12
+        ? new Date(Date.UTC(Math.ceil((start.getUTCFullYear() + 1) / yStep) * yStep, 0, 1))
+        : new Date(Date.UTC(start.getUTCFullYear(), Math.floor(start.getUTCMonth() / step) * step + step, 1));
     while (c.getTime() / 864e5 < hi) {
       const m = c.getUTCMonth();
       out.push({ d: Math.round(c.getTime() / 864e5), text: m === 0 ? String(c.getUTCFullYear()) : `${MONTHS[m]} ${String(c.getUTCFullYear()).slice(2)}`, major: m === 0 });
@@ -122,7 +126,7 @@ export function AsOfRail({ disabled, note }: { disabled?: boolean; note?: string
 
   return (
     <div className={cx("flex min-w-0 flex-1 items-center gap-3", disabled && "opacity-45")} title={disabled ? note : undefined}>
-      <div className="rail relative h-[40px] min-w-[180px] flex-1 select-none">
+      <div className="rail relative mx-6 h-[40px] min-w-[180px] flex-1 select-none">
         {labels.map((l) => (
           <span key={l.d} className="absolute bottom-[7px]" style={{ left: pos(l.d) }}>
             <span className={cx("rail-tick absolute bottom-0 w-px", l.major ? "h-[7px]" : "h-[4px]")} />
@@ -137,7 +141,7 @@ export function AsOfRail({ disabled, note }: { disabled?: boolean; note?: string
         <span className="rail-today absolute bottom-[3px] size-[5px] -translate-x-1/2 rounded-full" style={{ left: pos(todayN) }} title={`today ${today}`} />
         <div className="handle pointer-events-none absolute bottom-[3px] top-0" style={{ left: pos(local) }}>
           <span className="handle-line absolute bottom-[4px] left-0 top-[18px] w-[1.5px] -translate-x-1/2" />
-          <span className="handle-pill absolute left-0 top-0 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full py-[2px] pl-1 pr-2 font-mono text-[10.5px] leading-[14px]">
+          <span style={{ transform: `translateX(-${Math.round(12 + progress * 76)}%)` }} className="handle-pill absolute left-0 top-0 flex items-center gap-1 whitespace-nowrap rounded-full py-[2px] pl-1 pr-2 font-mono text-[10.5px] leading-[14px]">
             <span className={cx("glass grid size-[14px] place-items-center", flipped && "is-flipped")} style={{ "--p": progress } as CSSProperties}>
               <SandGlass />
             </span>

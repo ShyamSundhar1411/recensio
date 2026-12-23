@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { highlight } from 'fumadocs-core/highlight';
 import { Logo } from '@/components/logo';
 import { AgentArt, FlowArt, LedgerArt } from '@/components/home/iso-art';
+import { AssistantDemo } from '@/components/home/assistant-demo';
 import { CopyButton } from '@/components/home/copy-button';
 import { CountUp } from '@/components/home/count-up';
 import { LedgerDemo } from '@/components/home/ledger-demo';
@@ -51,6 +52,29 @@ for as_of in (date(2026, 2, 28),
 const OUTPUT = `2026-02-28 v1 Refunds are accepted within 30 days.
 2026-03-02 v2 Refunds are accepted within 14 days.`;
 
+const MCP_ADD = `claude mcp add recensio -- \\
+  python -m recensio.mcp \\
+  --store sqlite:////path/to/kb.sqlite`;
+
+const MCP_JSON = `{
+  "mcpServers": {
+    "recensio": {
+      "command": "python",
+      "args": [
+        "-m", "recensio.mcp", "--store",
+        "sqlite:////path/to/kb.sqlite"
+      ]
+    }
+  }
+}`;
+
+const MCP_FACTS = [
+  'search, resolve_document, document_history, diff_versions, what_changed, impact and attest',
+  'Read-only by default; --write adds ingest, publish_ops and withdraw',
+  'attest returns an evidence bundle, signed with a key you hold',
+  '--scope pins a tenant; --prefix opens a store inside your app database',
+];
+
 const HOOD = [
   {
     title: 'A version ledger',
@@ -67,7 +91,7 @@ const HOOD = [
   {
     title: 'Tools for agents',
     tag: 'MCP',
-    body: 'An MCP server exposes search as of a date, what changed, impact and attest as tools, read-only by default.',
+    body: 'An MCP server exposes search as of a date, what changed, impact and attest as tools, read-only by default. See § 04.',
     art: <AgentArt />,
   },
 ];
@@ -140,8 +164,8 @@ const GUARANTEES = [
   {
     title: 'Yours to run',
     body: 'MIT licensed and in-process, against memory or your own SQL database. Agents get read-only tools unless you start the server with writes.',
-    cite: 'For agents · MCP',
-    href: '/docs/agents',
+    cite: 'MCP · security',
+    href: '/docs/mcp#security',
     icon: <path d="M8 2.5 3 4.5v3.5c0 3 2.2 5 5 6 2.8-1 5-3 5-6V4.5z M6 8l1.5 1.5L10.5 6.5" />,
   },
 ];
@@ -161,6 +185,7 @@ const FOOTER = [
       { text: 'Concepts', href: '/docs/concepts' },
       { text: 'Integrating with your RAG', href: '/docs/integration' },
       { text: 'For agents', href: '/docs/agents' },
+      { text: 'MCP for assistants', href: '/docs/mcp' },
     ],
   },
   {
@@ -418,11 +443,75 @@ export default function HomePage() {
         </div>
       </section>
 
+
+      {/* MCP: the ledger in an assistant */}
+      <section id="mcp" className={`${WRAP} pt-28 sm:pt-40`}>
+        <SectionHead
+          n="04"
+          eyebrow="MCP"
+          title={
+            <>
+              Your assistant asks,
+              <br className="max-sm:hidden" /> <em>as of the date.</em>
+            </>
+          }
+          body="Recensio ships an MCP server. Claude Code, Claude Desktop, Cursor, VS Code or any MCP client gets tools that answer from the text in force on the date in question, and cite the version they quote."
+          action={
+            <Link href="/docs/mcp" className="rc-pill rc-pill-dark">
+              Set up the MCP server
+            </Link>
+          }
+        />
+        <div className="mt-12 grid gap-4 sm:mt-16 lg:grid-cols-12">
+          <Reveal className="min-w-0 lg:col-span-7" delay={80}>
+            <AssistantDemo />
+          </Reveal>
+          <Reveal className="rc-mcp-card flex min-w-0 flex-col gap-4 lg:col-span-5" delay={160}>
+            <div className="rc-code overflow-hidden rounded-[18px]">
+              <div className="rc-code-head flex items-center justify-between gap-3 px-5 py-2 font-mono text-[11.5px]">
+                <span>Claude Code</span>
+                <CopyButton text={MCP_ADD} className="grid size-7 place-items-center rounded-full opacity-70 hover:opacity-100" />
+              </div>
+              <div className="rc-code-wrap px-5 py-4">
+                <Code code={MCP_ADD} lang="bash" />
+              </div>
+            </div>
+            <div className="rc-code overflow-hidden rounded-[18px]">
+              <div className="rc-code-head flex items-center justify-between gap-3 px-5 py-2 font-mono text-[11.5px]">
+                <span>mcp.json · Claude Desktop, Cursor</span>
+                <CopyButton text={MCP_JSON} className="grid size-7 place-items-center rounded-full opacity-70 hover:opacity-100" />
+              </div>
+              <div className="px-5 py-4">
+                <Code code={MCP_JSON} lang="json" />
+              </div>
+              <p className="rc-code-foot px-5 pb-4 text-[12.5px] leading-relaxed">
+                Use the Python you installed Recensio into and an absolute store path. VS Code and other clients:
+                see the guide.
+              </p>
+            </div>
+            <ul className="space-y-2.5 px-1 pt-1 text-[14px] leading-snug text-fd-muted-foreground">
+              {MCP_FACTS.map((f) => (
+                <li key={f} className="flex gap-2.5">
+                  <span className="text-fd-foreground">
+                    <Check />
+                  </span>
+                  {f}
+                </li>
+              ))}
+            </ul>
+          </Reveal>
+        </div>
+        <p className="rc-caption mx-auto mt-5 max-w-[46rem] text-center text-[13.5px] leading-relaxed text-fd-muted-foreground">
+          The same policy as the console at the top: on 10 August 2025 the answer is v3, a correction to v2 that was in
+          force from 1 May but only learned on 10 July.
+        </p>
+      </section>
+
       {/* who it is for: the dark band */}
       <section className="rc-ink mt-28 py-24 sm:mt-40 sm:py-32">
         <div className={WRAP}>
           <SectionHead
-            n="04"
+            n="05"
             eyebrow="Who it is for"
             invert
             title={
@@ -462,7 +551,7 @@ export default function HomePage() {
       {/* guarantees */}
       <section className={`${WRAP} pt-28 sm:pt-40`}>
         <SectionHead
-          n="05"
+          n="06"
           eyebrow="Guarantees"
           title={
             <>
@@ -508,7 +597,7 @@ export default function HomePage() {
       {/* the interactive scene, kept to one side */}
       {TOPPLE_SCENE_URL ? (
         <section className={`${WRAP} pt-28 sm:pt-40`}>
-          <Mark n="06" label="Walk-through" />
+          <Mark n="07" label="Walk-through" />
           <div className="mt-8 grid gap-8 sm:mt-10 lg:grid-cols-12 lg:items-center lg:gap-10">
             <Reveal className="lg:col-span-4">
               <h2 className="rc-serif rc-h2 text-[clamp(2.1rem,1.5rem+2vw,3.1rem)] leading-[1.04]">

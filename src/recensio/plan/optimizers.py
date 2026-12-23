@@ -149,8 +149,9 @@ class Preset:
     - fast: rule rewrites; exact and lexical only (dense only over an external
       index that takes filters); oversample 2, at most 2 rounds; exact repeats
       collapsed.
-    - balanced: the rule rewrites (cost-based depth and budgets, and a tuned
-      profile when given one, come with the cost and tuned optimizers).
+    - balanced: the cost optimizer (rule rewrites, depth from selectivity, a
+      soft `budget_ms`), oversample 4, near repeats collapsed; with
+      `profile=` (a `Profile` or a path), its tuned settings on top.
     - audit-exact: every channel; lexical depth = every record (no
       truncation); deepen until no channel saturates; the pipeline's own
       weights; repeats collapsed with every copy listed in `Hit.duplicates`.
@@ -168,6 +169,27 @@ class Preset:
             raise ValueError(f"unknown preset settings: {', '.join(sorted(unknown))}")
         self.preset = preset
         self.overrides = overrides
+        self._cost: Any = None
+        self._tuned: Any = None
+
+    def observe(self, plan: Plan, trace: Any) -> None:
+        if self._cost is not None:
+            self._cost.observe(plan, trace)
+
+    @property
+    def profile(self) -> Any:
+        return self._tuned.profile if self._tuned is not None else None
+
+    def _cost_optimizer(self, stop: bool) -> Any:
+        if self._cost is None:
+            from recensio.plan.cost import CostOptimizer, PlanStats
+
+            self._cost = CostOptimizer(
+                stopwords=stop,
+                latency_budget_ms=self.overrides.get("budget_ms"),
+                stats=self.overrides.get("stats") or PlanStats(),
+            )
+        return self._cost
 
     @staticmethod
     def _extra() -> tuple[str, ...]:
@@ -198,8 +220,15 @@ class Preset:
         return d.finish()
 
     def _balanced(self, d: Draft, stop: bool) -> None:
-        RuleOptimizer(stopwords=stop).apply(d)
         d.oversample, d.dedupe = 4, Dedupe(0.9)
+        self._cost_optimizer(stop).apply(d)
+        profile = self.overrides.get("profile")
+        if profile is not None:
+            if self._tuned is None:
+                from recensio.plan.tune import Tuned
+
+                self._tuned = Tuned(profile)
+            self._tuned.apply_profile(d)
 
     def _fast(self, d: Draft) -> None:
         for e in d.entries:

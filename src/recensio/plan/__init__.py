@@ -10,6 +10,7 @@ given; nothing here is involved. See docs/optimizers.md.
 
 from typing import Any
 
+from recensio.plan.cost import CostOptimizer, PlanStats  # noqa: E402
 from recensio.plan.model import (
     Analysis,
     CacheUse,
@@ -38,21 +39,32 @@ from recensio.plan.planner import (
 OPTIMIZERS: dict[str, Any] = {
     "none": Identity,
     "rule": RuleOptimizer,
+    "cost": CostOptimizer,
     "legacy": Legacy,
     **{name: (lambda n=name: Preset(n)) for name in PRESETS if name != "legacy"},
 }
 
 
+_SHARED: dict[str, Any] = {}
+
+
 def resolve(optimizer: Any) -> Any:
-    """An optimizer from a name ("rule", "balanced"...) or an instance; None stays None."""
+    """An optimizer from a name ("rule", "balanced"...) or an instance; None
+    stays None. A name gives one shared instance per process, so the cost
+    optimizer's statistics accumulate; pass your own instance to keep them
+    apart."""
     if optimizer is None or hasattr(optimizer, "plan"):
         return optimizer
     if isinstance(optimizer, str):
+        shared = _SHARED.get(optimizer)
+        if shared is not None:
+            return shared
         make = OPTIMIZERS.get(optimizer)
         if make is None:
             known = ", ".join(sorted(OPTIMIZERS))
             raise ValueError(f"unknown optimizer {optimizer!r} (known: {known})")
-        return make()
+        shared = _SHARED[optimizer] = make()
+        return shared
     raise TypeError(f"not an optimizer: {optimizer!r}")
 
 
@@ -61,6 +73,7 @@ __all__ = [
     "Analysis",
     "CacheUse",
     "ChannelActual",
+    "CostOptimizer",
     "Decision",
     "Depth",
     "Draft",
@@ -70,6 +83,7 @@ __all__ = [
     "PRESETS",
     "Plan",
     "PlanContext",
+    "PlanStats",
     "Preset",
     "RuleOptimizer",
     "Scan",

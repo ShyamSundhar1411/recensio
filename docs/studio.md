@@ -57,8 +57,11 @@ in lists, `\` toggles the theme, `?` lists the shortcuts.
 
 ## Run it
 
+Not on PyPI yet; install from GitHub.
+
 ```bash
-pip install "recensio[studio]"
+pip install "recensio[studio] @ git+https://github.com/ShyamSundhar1411/recensio"
+# or: uv add "recensio[studio] @ git+https://github.com/ShyamSundhar1411/recensio"
 
 python -m recensio.studio --demo                         # a built-in demo store
 python -m recensio.studio --store sqlite:///kb.sqlite    # your store, read-only
@@ -138,7 +141,9 @@ and `--write` on a non-loopback host needs `--auth`.
 
 ```dockerfile
 FROM python:3.12-slim
-RUN pip install --no-cache-dir "recensio[studio]"
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+ && rm -rf /var/lib/apt/lists/*
+RUN pip install --no-cache-dir "recensio[studio] @ git+https://github.com/ShyamSundhar1411/recensio"
 EXPOSE 8765
 CMD ["python", "-m", "recensio.studio", "--demo", "--host", "0.0.0.0", "--port", "8765"]
 ```
@@ -171,7 +176,8 @@ From the command line, `--auth module:dependency` sets `auth_dependency`.
 
 The console is a static Next.js app (App Router, TypeScript, Tailwind) in
 `studio-ui/`, built with [Bun](https://bun.sh). The Python package ships the
-built files, so **using** Studio needs only `pip install "recensio[studio]"`.
+built files, so **using** Studio needs only the install above (no Bun, no
+Node).
 To **change** it:
 
 ```bash

@@ -144,10 +144,18 @@ Anything an agent reads that changes over time:
 
 ## Quickstart
 
+Not on PyPI yet; install from GitHub.
+
 ```bash
-pip install recensio                              # core
-pip install "recensio[sqlalchemy,mcp]"            # SQL storage, MCP server
-pip install chromadb                              # only if you use the Chroma adapter
+# core
+pip install "recensio @ git+https://github.com/ShyamSundhar1411/recensio"
+# SQL storage, MCP server
+pip install "recensio[sqlalchemy,mcp] @ git+https://github.com/ShyamSundhar1411/recensio"
+# only if you use the Chroma adapter
+pip install chromadb
+
+# or with uv
+uv add "recensio[sqlalchemy,mcp] @ git+https://github.com/ShyamSundhar1411/recensio"
 ```
 
 ```python

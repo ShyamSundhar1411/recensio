@@ -3,6 +3,8 @@
     python -m recensio.mcp --store sqlite:///kb.sqlite
     python -m recensio.mcp --store sqlite:///kb.sqlite --write --scope team-a
     python -m recensio.mcp --store sqlite:///app.sqlite --prefix kb_
+    python -m recensio.mcp --store sqlite:///kb.sqlite \
+        --chroma ./chroma --collection kb --embedder my_embed:factory
 
 `--store` takes a SQLAlchemy URL (`sqlite:///path` is mapped to the async
 `sqlite+aiosqlite` driver; needs the `sqlalchemy` extra) or `memory` for an
@@ -10,7 +12,10 @@ empty in-memory ledger. `--prefix` names the table prefix of an existing
 store (default `rc_`, the library default). An existing store is opened as
 it is; without `--write` a SQLite file is opened with a read-only connection.
 A store with no tables under the prefix (and no other Recensio prefix) is
-created. Logs go to stderr; stdout carries the protocol.
+created. `--chroma PATH --collection NAME` makes `search` use an existing
+persistent Chroma collection as its dense channel (as Studio does), queried
+with the embedder `--embedder module:factory` returns. Logs go to stderr;
+stdout carries the protocol.
 """
 
 import argparse
@@ -18,6 +23,7 @@ import asyncio
 import os
 from typing import Any
 
+from recensio.cli import add_dense_args, dense, say
 from recensio.ledger import Ledger
 from recensio.store import MemoryStore
 
@@ -144,6 +150,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         metavar="VAR",
         help="Sign evidence bundles with the key in this environment variable",
     )
+    add_dense_args(p)
     return p.parse_args(argv)
 
 
@@ -155,7 +162,31 @@ async def serve(args: argparse.Namespace) -> None:
     key = os.environ.get(args.key_env) if args.key_env else None
     if args.key_env and not key:
         raise SystemExit(f"--key-env {args.key_env}: that variable is not set")
+    embedder, index = dense(args)
+    pipeline = None
+    if embedder is not None or index is not None:
+        from recensio.retrieval.pipeline import hybrid_graph
+
+        # The ledger's default pipeline, with this dense channel.
+        pipeline = hybrid_graph(embedder, index)
     ledger = await open_ledger(args.store, prefix=args.prefix, write=args.write)
+    if index is not None:
+        say(
+            f"dense channel: Chroma collection {args.collection!r} "
+            f"({await index.count()} records), "
+            f"{getattr(embedder, 'name', 'hashing')} embedder"
+        )
+        if args.write:
+            if embedder is not None:
+                from recensio.adapters.chroma import ChromaSink
+
+                # New versions reach the collection as they are published.
+                ledger.add_sink(ChromaSink(index.collection, embedder))
+            else:
+                say(
+                    "warning: without --embedder, versions written through this "
+                    "server are not added to the Chroma collection"
+                )
     fixed = args.scope
     server = build_server(
         ledger,
@@ -163,6 +194,7 @@ async def serve(args: argparse.Namespace) -> None:
         read_only=not args.write,
         scope_resolver=(lambda _requested: fixed) if fixed else None,
         attest_key=key,
+        pipeline=pipeline,
     )
     await server.run_stdio_async()
 

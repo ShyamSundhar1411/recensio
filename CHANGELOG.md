@@ -87,6 +87,29 @@ All notable changes to Recensio are recorded here. The project follows
   duplicates, a long one-line document and grounding, run through
   `python -m recensio.eval` or as a test.
 
+- MCP: `list_scopes` (scope -> document count) and `list_documents` (filter by
+  scope, kind, key prefix and the dates versions came into force; key,
+  title, kind, version count and latest effective date; paged) tools. The
+  server's instructions name the store's scopes at startup. When every
+  document is scoped, `search` without a scope searches every scope, ranks
+  the merged hits by the embedder's similarity to the query and reports
+  `scopes_searched` and `hits_per_scope`; `what_changed` and
+  `list_documents` without a scope return their empty result with a `hint`
+  naming the scopes (document lookups add it to the "no document" error). Results with a
+  scope, or in a store with unscoped documents, are unchanged; a pinned
+  `--scope` names only itself. `build_server(..., scopes=...)` and
+  `recensio.mcp.tools.scope_counts(ledger)`.
+- `python -m recensio.mcp --chroma PATH --collection NAME --embedder
+  module:factory` (or `RECENSIO_CHROMA`, `RECENSIO_COLLECTION`,
+  `RECENSIO_EMBEDDER`): the MCP `search` tool uses an existing persistent
+  Chroma collection as its dense channel, with the point-in-time filter
+  pushed down, as Studio does. The options are parsed and opened by a module
+  shared with Studio (`recensio.cli`), so Studio gains the same environment
+  variables and checks: the directory and collection must exist (a missing
+  collection is refused with the names found, nothing is created), and an
+  embedder other than the one the collection records is warned about, now
+  also when `--embedder` is left out. With `--write`, the MCP server mirrors
+  new versions into the collection. See `docs/mcp.md`.
 - `tracing.instrument(..., backends=("langfuse",))` (or
   `RECENSIO_TRACE_BACKENDS`) writes only the chosen backends' attributes, so
   Langfuse, which keeps every raw attribute as metadata, no longer gets each

@@ -67,7 +67,7 @@ async def mcp_server(*args, env=None, errlog=None):
         args=["-m", "recensio.mcp", *args],
         env={**os.environ, **(env or {})},
     )
-    with open(os.devnull, "w") if errlog is None else errlog as err:
+    with open(os.devnull, "w") if errlog is None else errlog as err:  # noqa: SIM115
         async with stdio_client(params, errlog=err) as (read, write):
             async with ClientSession(read, write) as session:
                 yield session
@@ -89,7 +89,8 @@ async def test_initialize_and_read_only_tools(store):
         assert {t.name for t in tools} == set(READ_TOOLS)
         for t in tools:
             assert t.annotations.read_only_hint is True
-            assert t.description and t.input_schema["properties"]
+            assert t.description
+            assert t.input_schema["properties"] or t.name == "list_scopes"
 
 
 async def test_write_tools_appear_with_write(store):
@@ -267,3 +268,156 @@ async def test_prefix_over_stdio(tmp_path):
     assert done.returncode != 0
     assert "Found prefixes: kb_" in done.stderr
     assert done.stdout == ""
+
+
+HASHING = "recensio.retrieval.embed:HashingEmbedder"
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("chromadb") is None, reason="chromadb is not installed"
+)
+async def test_chroma_is_the_dense_channel(tmp_path):
+    import chromadb
+    from chromadb.config import Settings
+
+    from recensio import HashingEmbedder
+    from recensio.adapters.chroma import ChromaSink
+    from recensio.mcp.__main__ import open_ledger
+
+    path = tmp_path / "kb.sqlite"
+    await seed(path)
+    url = f"sqlite:///{path}"
+    chroma = str(tmp_path / "chroma")
+    client = chromadb.PersistentClient(
+        path=chroma, settings=Settings(anonymized_telemetry=False)
+    )
+    collection = client.create_collection(
+        "kb_chunks",
+        embedding_function=None,
+        metadata={"hnsw:space": "cosine", "embedder": "hashing"},
+    )
+    ledger = await open_ledger(url, write=False)
+    assert await ledger.replay(ChromaSink(collection, HashingEmbedder())) > 0
+    await ledger.store.engine.dispose()
+    # A passage only the collection holds, valid from 2025-01-01 to 2025-06-01:
+    # if it comes back, the dense channel read Chroma, filtered by date.
+    marker = "Chroma only: exchanges need a receipt."
+    collection.upsert(
+        ids=["chroma-only"],
+        documents=[marker],
+        embeddings=(await HashingEmbedder().embed([marker])),
+        metadatas=[
+            {
+                "rc_doc": "outside",
+                "rc_doc_key": "outside",
+                "rc_segment": "outside-1",
+                "rc_scope": "__global__",
+                "rc_valid_from": 20250101,
+                "rc_valid_to": 20250601,
+                "rc_version": "outside-v1",
+                "rc_version_number": 1,
+            }
+        ],
+    )
+    args = ["--store", url, "--chroma", chroma, "--collection", "kb_chunks"]
+    log = tmp_path / "stderr.txt"
+    with open(log, "w") as err:
+        async with mcp_server(*args, "--embedder", HASHING, errlog=err) as session:
+            await session.initialize()
+            res = await session.call_tool(
+                "search",
+                {"query": "exchanges need a receipt", "as_of": "2025-03-01"},
+            )
+            hits = res.structured_content["hits"]
+            assert hits[0]["text"] == marker and "dense" in hits[0]["why"]
+            res = await session.call_tool(
+                "search",
+                {"query": "exchanges need a receipt", "as_of": "2025-08-10"},
+            )
+            texts = [h["text"] for h in res.structured_content["hits"]]
+            assert marker not in texts
+
+            # Ledger passages come back from Chroma by date, with provenance.
+            for on, days, number in (("2025-08-10", 30, 1), ("2025-10-01", 14, 2)):
+                res = await session.call_tool(
+                    "search", {"query": "refund window", "as_of": on}
+                )
+                dense = [
+                    h for h in res.structured_content["hits"] if "dense" in h["why"]
+                ]
+                assert dense
+                refund = [h for h in dense if "days" in h["text"]]
+                assert [h["version_number"] for h in refund] == [number]
+                assert f"{days} days" in refund[0]["text"]
+                assert all("60 days" not in h["text"] for h in dense)
+    assert "dense channel: Chroma collection 'kb_chunks' (" in log.read_text()
+    # With --write (and an embedder), new versions reach the collection.
+    before = collection.count()
+    async with mcp_server(*args, "--embedder", HASHING, "--write") as session:
+        await session.initialize()
+        res = await session.call_tool(
+            "ingest",
+            {
+                "document": "refunds",
+                "text": "Refunds are accepted within 7 days of purchase.\n"
+                "Refunds go back to the original payment method.",
+                "effective_from": "2026-01-01",
+            },
+        )
+        assert not res.is_error
+        res = await session.call_tool(
+            "search", {"query": "refund window", "as_of": "2026-02-01"}
+        )
+        dense = [h for h in res.structured_content["hits"] if "dense" in h["why"]]
+        assert any("7 days" in h["text"] for h in dense)
+    assert collection.count() > before
+
+    # The checks run before the server speaks: a missing collection stops it.
+    done = subprocess.run(
+        [sys.executable, "-m", "recensio.mcp", "--store", url]
+        + ["--chroma", chroma, "--collection", "nope"],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode != 0 and "no collection 'nope'" in done.stderr
+
+
+async def test_scopes_in_the_instructions(tmp_path):
+    from recensio.store import SqlAlchemyStore
+
+    path = tmp_path / "scoped.sqlite"
+    store = SqlAlchemyStore(f"sqlite+aiosqlite:///{path}")
+    await store.create_all()
+    ledger = Ledger(store, segmenter=Lines())
+    for key, scope in (("a1", "team-a"), ("a2", "team-a"), ("b1", "team-b")):
+        await ledger.create_document(
+            key, key, f"Text of {key}.", effective_from=D(2025, 1, 1), scope=scope
+        )
+    await store.engine.dispose()
+    url = f"sqlite:///{path}"
+    async with mcp_server("--store", url) as session:
+        init = await session.initialize()
+        assert (
+            "Scopes in this knowledge base: team-a (2 documents), "
+            "team-b (1 documents)." in init.instructions
+        )
+        res = await session.call_tool(
+            "search", {"query": "text", "as_of": "2025-06-01"}
+        )
+        out = res.structured_content
+        assert out["scopes_searched"] == ["team-a", "team-b"]
+        assert {h["scope"] for h in out["hits"]} == {"team-a", "team-b"}
+        assert "hint" not in out
+        res = await session.call_tool("what_changed", {"since_date": "2024-01-01"})
+        out = res.structured_content
+        assert (
+            out["hint"] == "no unscoped documents; pass scope= one of [team-a, team-b]"
+        )
+    async with mcp_server("--store", url, "--scope", "team-b") as session:
+        init = await session.initialize()
+        assert "team-b (1 documents)" in init.instructions
+        assert "team-a" not in init.instructions
+        res = await session.call_tool("list_scopes", {})
+        assert res.structured_content["scopes"] == [{"scope": "team-b", "documents": 1}]

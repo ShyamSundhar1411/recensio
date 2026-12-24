@@ -54,6 +54,7 @@ uv run --no-project \
 
 ```bash
 python -m recensio.mcp --store URL [--prefix P] [--scope S] [--key-env VAR] [--write] [--name N]
+                       [--chroma PATH --collection NAME] [--embedder MODULE:FACTORY]
 ```
 
 | Option | Environment | Default | What it does |
@@ -64,6 +65,9 @@ python -m recensio.mcp --store URL [--prefix P] [--scope S] [--key-env VAR] [--w
 | `--key-env VAR` | | none | Sign evidence bundles (HMAC-SHA256) with the key in environment variable `VAR`; the server refuses to start if it is unset |
 | `--write` | | off | Also expose `ingest`, `publish_ops` and `withdraw`, and open the store read-write |
 | `--name N` | | `recensio` | The server name shown to clients |
+| `--chroma PATH` | `RECENSIO_CHROMA` | none | A persistent Chroma directory whose collection `search` uses as its dense channel; see [Dense search over Chroma](#dense-search-over-chroma) |
+| `--collection NAME` | `RECENSIO_COLLECTION` | none | The collection in `--chroma`; it must exist |
+| `--embedder MODULE:FACTORY` | `RECENSIO_EMBEDDER` | built-in hashing embedder | A callable returning the embedder queries are embedded with: the one the collection was filled with |
 
 **Use absolute paths.** The assistant starts the server from a directory you
 do not control, so a relative `sqlite:///kb.sqlite` may open (or create) a
@@ -205,6 +209,8 @@ The examples use a refund policy whose v1 (30 days) was in force from 1 Jan
 | Tool | Answers | Parameters |
 |---|---|---|
 | `search` | Which passages were in force on a date? Each hit carries its document, version, validity dates and why it was found (exact, lexical, dense, graph) | `query`, `as_of?`, `known_at?`, `k?` (8), `scope?` |
+| `list_scopes` | Which scopes do documents belong to, and how many documents does each hold? | none |
+| `list_documents` | Which documents are there: key, title, kind, number of versions, date the latest came into force | `scope?`, `kind?`, `key_prefix?`, `effective_since?`, `effective_until?`, `limit?` (50), `offset?` (0) |
 | `resolve_document` | What did this document say on a date, in full? | `document` (id or key), `as_of?`, `known_at?`, `scope?` |
 | `document_history` | Which versions exist, when did each come into force, and which decisions pinned one? | `document`, `scope?` |
 | `diff_versions` | What changed between two versions? | `document`, `from_version`, `to_version` (number, `v3`, or id), `scope?` |
@@ -332,6 +338,86 @@ query returns v2's "within 14 days".
 `by: "published"` lists versions recorded or withdrawn in the range
 instead, which catches late and backdated corrections.
 
+### list_scopes and list_documents
+
+```json
+{}
+```
+
+```json
+{
+  "scopes": [
+    {"scope": "sdk-openai-python", "documents": 335},
+    {"scope": "us-drones", "documents": 61}
+  ],
+  "unscoped_documents": 0
+}
+```
+
+`list_documents` browses by name and date rather than content. With
+`effective_since` and `effective_until` it keeps documents with a version
+that came into force in that range (inclusive), such as the release notes
+of a quarter:
+
+```json
+{"scope": "sdk", "key_prefix": "release/", "effective_since": "2023-06-01", "effective_until": "2024-06-01"}
+```
+
+```json
+{
+  "scope": "sdk",
+  "total": 1,
+  "offset": 0,
+  "limit": 50,
+  "documents": [
+    {
+      "key": "release/2.0", "title": "SDK release/2.0", "kind": "release-notes",
+      "scope": "sdk", "id": "5c1e…", "versions": 1, "latest_effective_from": "2024-02-01"
+    }
+  ]
+}
+```
+
+`versions` counts every version the scope sees (drafts and withdrawn ones
+included); `latest_effective_from` is the latest date a live version came
+into force. `total` is the number of matches before paging.
+
+### Scopes
+
+A document that belongs to a scope is found only when that scope is passed;
+unscoped documents are visible from every scope. So that an assistant does
+not take "nothing found" for an answer when every document is scoped:
+
+- The server's instructions name the scopes and their document counts at
+  startup.
+- `search` without a scope, when every document is scoped, searches every
+  scope and merges the hits. Each scope is searched on its own in-force
+  snapshot; fusion scores do not compare across scopes, so the merged hits
+  are ranked by the server's embedder (the `--embedder`, else the hashing
+  embedder) by similarity to the query. Each hit carries its `scope`, and
+  the result says which scopes were searched:
+
+  ```json
+  {"scope": null, "scopes_searched": ["sdk-openai-python", "us-drones"],
+   "hits_per_scope": {"us-drones": 4, "sdk-openai-python": 1}, "hits": [...]}
+  ```
+
+  Pass `scope` to search one.
+- `what_changed` and `list_documents` called without a scope that come back
+  empty for that reason carry a `hint`, and `resolve_document`,
+  `document_history`, `diff_versions` and `impact` add it to their "no
+  document" error:
+
+  ```json
+  {"changes": [], "hint": "no unscoped documents; pass scope= one of [sdk-openai-python, us-drones]"}
+  ```
+
+  Results with a scope, or in a store with unscoped documents, are
+  unchanged.
+- With `--scope` (or a `scope_resolver`), only that scope is named, in the
+  instructions and by `list_scopes`, and no hint is given: the server
+  decides the scope, not the assistant.
+
 ### attest
 
 ```json
@@ -378,6 +464,50 @@ assert result.ok, result.problems
 ```
 
 See [For agents](agents.md#evidence-bundles) for what verification checks.
+
+## Dense search over Chroma
+
+By default the dense channel of `search` embeds the store's passages in
+memory with a built-in hashing embedder (no model, no download). If you
+already keep the passages in a Chroma collection, embedded by a real model,
+point the server at it:
+
+```bash
+python -m recensio.mcp --store sqlite:////absolute/path/kb.sqlite \
+  --chroma /absolute/path/chroma --collection kb_chunks --embedder my_embed:factory
+```
+
+This is the same dense channel as [Studio](studio.md)'s `--chroma`, opened
+by the same code. `search` embeds the query with the embedder, asks Chroma
+for the nearest passages with the point-in-time filter pushed down as a
+`where` clause (in force on `as_of`, in the scope, as known at `known_at`),
+and fuses them with the exact, lexical and graph channels. Hits found this
+way carry `"dense"` in `why`.
+
+- **The collection is filled by Recensio.** Each passage needs the `rc_*`
+  metadata (`rc_valid_from`, `rc_valid_to`, `rc_scope`, ...) that
+  `recensio.adapters.chroma.ChromaSink` writes. Backfill a collection from
+  an existing store with `await ledger.replay(ChromaSink(collection,
+  embedder))`, created with `metadata={"hnsw:space": "cosine"}` (scores are
+  `1 - distance`).
+- **`--embedder` is `module:factory`.** The factory is called with no
+  arguments and returns an object with a `name` and an `async embed(texts)
+  -> list[list[float]]` (`recensio.retrieval.embed.Embedder`). The module
+  must be importable: install it, or put its directory on `PYTHONPATH` (for
+  Claude Code, `claude mcp add -e PYTHONPATH=/absolute/dir ...`). Without
+  `--embedder` queries use the hashing embedder, which only matches a
+  collection filled by it.
+- **Checks before serving.** The directory and the collection must exist
+  (nothing is created; a missing collection stops the server and lists the
+  ones found). If the collection's metadata records an `embedder` name that
+  differs from the query embedder's `name`, a warning is printed on stderr,
+  since vectors from different models do not compare. On start the server
+  prints the collection, its record count and the embedder on stderr.
+- **With `--write`**, versions written through the server are also added to
+  the collection (and closed ones get their `rc_valid_to`), with the
+  `--embedder`. Without `--embedder` they are not, and a warning says so.
+- Needs `chromadb` installed beside Recensio (`pip install chromadb`, or
+  `uv run --with chromadb ...`).
 
 ## Security
 
@@ -441,3 +571,6 @@ process instead, `recensio.mcp.build_server(ledger, ...)` returns it; see
 | Answers quote today's text for a past case | The assistant left out `as_of`. Ask with the date ("on 10 Aug 2025"); the tool descriptions already ask it to pass the case's date |
 | `--key-env VAR: that variable is not set` | Set `VAR` in the client's `env` block (or `claude mcp add -e VAR=...`) |
 | `ingest` is an unknown tool | The server runs read-only. Add `--write` if you mean it |
+| `no collection 'kb' in /path/chroma. Found: ...` | Use one of the collection names listed, or fill the collection first (see [Dense search over Chroma](#dense-search-over-chroma)) |
+| `warning: the collection was filled by 'X', queries use 'Y'` | `--embedder` returns another model than the one that filled the collection. Pass the same embedder, or refill the collection |
+| `--chroma needs chromadb` | `pip install chromadb`, or add `--with chromadb` to the `uv run` command |

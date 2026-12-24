@@ -113,7 +113,7 @@ Then open <http://127.0.0.1:8765/studio/>.
 | `--prefix` | Table prefix the store was created with (default `rc_`). If no table matches, Studio lists the prefixes it found. |
 | `--demo` | A small in-memory store with policies, pricing, a contract, a runbook and API docs: branches, a merge, a scope overlay, a withdrawn version, a draft, a future-dated version and a pin. Always read-only. |
 | `--reports DIR` | Folder of evaluation reports (`*.json`) for Quality and of `golden.jsonl` for the playground. |
-| `--chroma PATH --collection NAME` | Use a persistent Chroma collection for the dense channel. Pass `--embedder module:factory` for the embedder it was filled with. Without them, an in-memory index with the default embedder is built on first use. |
+| `--chroma PATH --collection NAME` | Use a persistent Chroma collection for the dense channel (or `RECENSIO_CHROMA`, `RECENSIO_COLLECTION`). Pass `--embedder module:factory` (or `RECENSIO_EMBEDDER`) for the embedder it was filled with. Without them, an in-memory index with the default embedder is built on first use. The MCP server takes the same options; see [Dense search over Chroma](mcp.md#dense-search-over-chroma). |
 | `--extractor module:attr` | Entity extractor (or a factory returning one) for the derived graph and the playground's graph channel. |
 | `--attention REGEX` | The "needs attention" rule. |
 | `--host`, `--port`, `--mount` | Address (default `127.0.0.1:8765`) and URL prefix (default `/studio`). |

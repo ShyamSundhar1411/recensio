@@ -18,6 +18,7 @@ from recensio.dag import LedgerError
 from recensio.impact import SavedQuery, impact
 from recensio.ledger import Edit, Ledger, NotFound
 from recensio.model import Document, Resolution, SegmentView, Version
+from recensio.retrieval.embed import Embedder, HashingEmbedder, cosine
 from recensio.retrieval.hit import Hit
 from recensio.retrieval.pipeline import Pipeline
 
@@ -167,6 +168,18 @@ def resolution_json(r: Resolution) -> dict[str, Any]:
     }
 
 
+async def scope_counts(ledger: Ledger) -> dict[str | None, int]:
+    """Documents per scope in the store (None: unscoped, seen by every scope)."""
+    counts: dict[str | None, int] = {}
+    for d in await ledger.store.list_documents():
+        counts[d.scope] = counts.get(d.scope, 0) + 1
+    return counts
+
+
+def _live(v: Version) -> bool:
+    return v.status == "published" and v.withdrawn_at is None
+
+
 class RecensioTools:
     """The handlers behind the MCP server, one method per tool."""
 
@@ -179,8 +192,10 @@ class RecensioTools:
         attest_key: bytes | str | None = None,
         pipeline: Pipeline | None = None,
         max_segments: int = 20,
+        embedder: Embedder | None = None,
     ) -> None:
         self.ledger = ledger
+        self.embedder = embedder or HashingEmbedder()
         self.scope_resolver = scope_resolver
         self.read_only = read_only
         self._attest_key = attest_key
@@ -222,6 +237,39 @@ class RecensioTools:
             )
             raise ToolInputError(f"no version {ref!r}{hint}") from None
 
+    async def scope_counts(self) -> dict[str | None, int]:
+        """Documents per scope (None: unscoped), as far as this server may show.
+
+        With a scope resolver only what it resolves an empty request to is
+        listed (and the unscoped documents every scope sees), so a server
+        pinned to one tenant does not reveal the others.
+        """
+        counts = await scope_counts(self.ledger)
+        if self.scope_resolver is None:
+            return counts
+        use = await self.scope(None)
+        return {s: n for s, n in counts.items() if s is None or s == use}
+
+    async def scope_hint(self, use: str | None) -> str | None:
+        """Why a call without a scope found nothing, when every document is scoped."""
+        if use is not None or self.scope_resolver is not None:
+            return None
+        counts = await scope_counts(self.ledger)
+        named = sorted(s for s in counts if s is not None)
+        if counts.get(None) or not named:
+            return None
+        return f"no unscoped documents; pass scope= one of [{', '.join(named)}]"
+
+    async def document(self, ref: str, use: str | None) -> Document:
+        """The document, or NotFound with the scope hint when it applies."""
+        try:
+            return await self.ledger.get_document(ref, use)
+        except NotFound as e:
+            hint = await self.scope_hint(use)
+            if hint:
+                raise NotFound(f"{e}; {hint}") from None
+            raise
+
     def _require_write(self) -> None:
         if self.read_only:
             raise ToolInputError("this server is read-only")
@@ -242,13 +290,65 @@ class RecensioTools:
         hits = await self.ledger.search(
             query, k, as_of=on, scope=use, known_at=known, pipeline=self.pipeline
         )
-        return {
+        out: dict[str, Any] = {
             "query": query,
             "as_of": on.isoformat(),
             "known_at": _iso(known),
             "scope": use,
             "hits": [hit_json(h) for h in hits],
         }
+        if not hits and use is None and self.scope_resolver is None:
+            searched = await self._every_scope(query, k, on, known)
+            if searched is not None:
+                out.update(searched)
+                return out
+        return await self._hinted(out, not hits, use)
+
+    async def _every_scope(
+        self, query: str, k: int, on: date, known: datetime | None
+    ) -> dict[str, Any] | None:
+        """No scope was given and every document is scoped: search every scope.
+
+        Each scope is searched on its own (its own in-force snapshot) and the
+        hits are ranked by the embedder's similarity to the query (fusion
+        scores do not compare across scopes); each hit names its scope.
+        """
+        counts = await scope_counts(self.ledger)
+        named = sorted(s for s in counts if s is not None)
+        if not named or counts.get(None):
+            return None
+        merged: list[Hit] = []
+        for s in named:
+            merged += await self.ledger.search(
+                query, k, as_of=on, scope=s, known_at=known, pipeline=self.pipeline
+            )
+        # Scores are only comparable within one scope (fusion ranks), so the
+        # merged hits are ordered by how close each passage is to the query.
+        if merged:
+            q, *vs = await self.embedder.embed([query] + [h.text for h in merged])
+            near = {id(h): cosine(q, v) for h, v in zip(merged, vs)}
+            merged.sort(key=lambda h: near[id(h)], reverse=True)
+        top = merged[:k]
+        found: dict[str, int] = {}
+        for h in top:
+            found[str(h.scope)] = found.get(str(h.scope), 0) + 1
+        return {
+            "scope": None,
+            "scopes_searched": named,
+            "hits_per_scope": found,
+            "note": "no scope given: searched every scope and ranked the hits by "
+            "similarity to the query; "
+            "pass scope= to search one",
+            "hits": [hit_json(h) for h in top],
+        }
+
+    async def _hinted(
+        self, out: dict[str, Any], empty: bool, use: str | None
+    ) -> dict[str, Any]:
+        hint = await self.scope_hint(use) if empty else None
+        if hint:
+            out["hint"] = hint
+        return out
 
     async def resolve_document(
         self,
@@ -260,6 +360,7 @@ class RecensioTools:
         on = parse_date(as_of, "as_of") or self.today()
         known = parse_datetime(known_at, "known_at")
         use = await self.scope(scope)
+        await self.document(document, use)
         r = await self.ledger.resolve(document, on, use, known)
         if r is None:
             return {
@@ -274,7 +375,7 @@ class RecensioTools:
         self, document: DocumentRef, scope: ScopeArg = None
     ) -> dict[str, Any]:
         use = await self.scope(scope)
-        doc = await self.ledger.get_document(document, use)
+        doc = await self.document(document, use)
         versions = await self.ledger.versions(doc.id, use)
         head = await self.ledger.head(doc.id, use)
         pins = await self.ledger.pins(doc.id)
@@ -308,7 +409,7 @@ class RecensioTools:
         scope: ScopeArg = None,
     ) -> dict[str, Any]:
         use = await self.scope(scope)
-        doc = await self.ledger.get_document(document, use)
+        doc = await self.document(document, use)
         a = await self.version(from_version, doc.id, use)
         b = await self.version(to_version, doc.id, use)
         if a.document_id != doc.id or b.document_id != doc.id:
@@ -323,6 +424,79 @@ class RecensioTools:
             "moved": [segment_json(s) for s in d.moved],
             "unchanged": d.unchanged,
         }
+
+    async def list_scopes(self) -> dict[str, Any]:
+        counts = await self.scope_counts()
+        return {
+            "scopes": [
+                {"scope": s, "documents": counts[s]}
+                for s in sorted(c for c in counts if c is not None)
+            ],
+            "unscoped_documents": counts.get(None, 0),
+        }
+
+    async def list_documents(
+        self,
+        scope: ScopeArg = None,
+        kind: Annotated[
+            str | None, Field(description="Only documents of this kind")
+        ] = None,
+        key_prefix: Annotated[
+            str | None, Field(description="Only documents whose key starts with this")
+        ] = None,
+        effective_since: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "YYYY-MM-DD: only documents with a version that came into force "
+                    "on or after this date (and on or before effective_until)"
+                )
+            ),
+        ] = None,
+        effective_until: Annotated[
+            str | None,
+            Field(description="YYYY-MM-DD, inclusive end of that range"),
+        ] = None,
+        limit: Annotated[int, Field(ge=1, le=500, description="Page size")] = 50,
+        offset: Annotated[int, Field(ge=0, description="Documents to skip")] = 0,
+    ) -> dict[str, Any]:
+        since = parse_date(effective_since, "effective_since")
+        until = parse_date(effective_until, "effective_until")
+        if since and until and until < since:
+            raise ToolInputError("effective_until is before effective_since")
+        use = await self.scope(scope)
+        docs = await self.ledger.documents(use, kind=kind)
+        if key_prefix:
+            docs = [d for d in docs if d.key.startswith(key_prefix)]
+        by_doc: dict[str, list[Version]] = {}
+        wanted = {d.id for d in docs}
+        for v in await self.ledger.store.list_all_versions():
+            if v.document_id in wanted and (v.scope is None or v.scope == use):
+                by_doc.setdefault(v.document_id, []).append(v)
+        rows = []
+        for d in docs:
+            versions = by_doc.get(d.id, [])
+            dates = [v.effective_from for v in versions if _live(v)]
+            if (since or until) and not any(
+                (since is None or since <= e) and (until is None or e <= until)
+                for e in dates
+            ):
+                continue
+            rows.append(
+                {
+                    **document_json(d),
+                    "versions": len(versions),
+                    "latest_effective_from": _iso(max(dates)) if dates else None,
+                }
+            )
+        out: dict[str, Any] = {
+            "scope": use,
+            "total": len(rows),
+            "offset": offset,
+            "limit": limit,
+            "documents": rows[offset : offset + limit],
+        }
+        return await self._hinted(out, not rows, use)
 
     async def what_changed(
         self,
@@ -374,13 +548,14 @@ class RecensioTools:
         changes.sort(
             key=lambda c: (c["date"], c["document"]["key"], c["version"]["number"])
         )
-        return {
+        out = {
             "since_date": start.isoformat(),
             "until_date": end.isoformat(),
             "by": by,
             "scope": use,
             "changes": changes,
         }
+        return await self._hinted(out, not changes, use)
 
     @staticmethod
     def _events(v: Version, by: str, start: date, end: date) -> list[tuple[str, date]]:
@@ -430,7 +605,7 @@ class RecensioTools:
         scope: ScopeArg = None,
     ) -> dict[str, Any]:
         use = await self.scope(scope)
-        doc = await self.ledger.get_document(document, use)
+        doc = await self.document(document, use)
         v = await self.version(version, doc.id, use)
         report = await impact(
             self.ledger,
@@ -569,7 +744,7 @@ class RecensioTools:
     ) -> dict[str, Any]:
         self._require_write()
         use = await self.scope(scope)
-        doc = await self.ledger.get_document(document, use)
+        doc = await self.document(document, use)
         if draft_version is not None:
             if ops:
                 raise ToolInputError("send either ops or draft_version, not both")
@@ -628,6 +803,8 @@ class RecensioTools:
 
 READ_TOOLS = (
     "search",
+    "list_scopes",
+    "list_documents",
     "resolve_document",
     "document_history",
     "diff_versions",

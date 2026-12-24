@@ -1,6 +1,6 @@
 [project]
 name = "recensio"
-version = "0.2.0"
+version = "0.2.1"
 description = "Versioned, point-in-time knowledge for agents: revisions stored as differences, answers pinned to the version in force on their date, on top of any RAG."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -13,6 +13,12 @@ classifiers = [
     "Typing :: Typed",
     "Development Status :: 3 - Alpha",
 ]
+
+[project.urls]
+Homepage = "https://github.com/ShyamSundhar1411/recensio"
+Documentation = "https://shyamsundhar1411.github.io/recensio/"
+Changelog = "https://github.com/ShyamSundhar1411/recensio/blob/master/CHANGELOG.md"
+Issues = "https://github.com/ShyamSundhar1411/recensio/issues"
 
 [project.optional-dependencies]
 sqlalchemy = ["sqlalchemy[asyncio]>=2.0", "aiosqlite>=0.20"]

@@ -45,7 +45,10 @@ Versioning is semantic, starting at 0.1.0. To release a version:
 1. Bump `version` in `pyproject.toml` and `__version__` in
    `src/recensio/__init__.py`.
 2. Add a `CHANGELOG.md` entry.
-3. Tag `vX.Y.Z`.
+3. Tag `vX.Y.Z` and push the tag. The `publish` workflow checks that the tag
+   matches the package version, builds the wheel and source archive, and
+   uploads them to PyPI with trusted publishing (no stored token). PyPI never
+   accepts the same version twice, so a mistake means a new version.
 
 While the version is below 1.0, a breaking change to the record metadata
 schema or to the store tables bumps the minor version.

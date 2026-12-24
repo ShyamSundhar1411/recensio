@@ -5,6 +5,13 @@ All notable changes to Recensio are recorded here. The project follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-24
+
+- First release on PyPI (`pip install recensio`). Project links (homepage,
+  documentation, changelog, issues) in the package metadata. Releases are
+  published from GitHub Actions with PyPI trusted publishing when a `vX.Y.Z`
+  tag is pushed. No code changes from 0.2.0.
+
 ## [0.2.0] - 2026-12-24
 
 - Planned searches with `EXPLAIN` (`recensio.plan`). `optimizer=` on

@@ -304,3 +304,105 @@ def test_prefix_flag_and_env(monkeypatch):
     monkeypatch.setenv("RECENSIO_PREFIX", "env_")
     assert parse_args([]).prefix == "env_"
     assert parse_args(["--prefix", "kb_"]).prefix == "kb_"
+
+
+needs_chromadb = pytest.mark.skipif(
+    importlib.util.find_spec("chromadb") is None, reason="chromadb is not installed"
+)
+
+
+def test_dense_flags_and_env(monkeypatch):
+    from recensio.mcp.__main__ import parse_args
+
+    for var in ("RECENSIO_CHROMA", "RECENSIO_COLLECTION", "RECENSIO_EMBEDDER"):
+        monkeypatch.delenv(var, raising=False)
+    args = parse_args([])
+    assert (args.chroma, args.collection, args.embedder) == (None, None, None)
+    args = parse_args(
+        ["--chroma", "/c", "--collection", "kb_chunks", "--embedder", "m:factory"]
+    )
+    assert (args.chroma, args.collection, args.embedder) == (
+        "/c",
+        "kb_chunks",
+        "m:factory",
+    )
+    monkeypatch.setenv("RECENSIO_CHROMA", "/env")
+    monkeypatch.setenv("RECENSIO_COLLECTION", "env_kb")
+    monkeypatch.setenv("RECENSIO_EMBEDDER", "env:factory")
+    args = parse_args([])
+    assert (args.chroma, args.collection, args.embedder) == (
+        "/env",
+        "env_kb",
+        "env:factory",
+    )
+    assert parse_args(["--collection", "kb_chunks"]).collection == "kb_chunks"
+
+
+def test_dense_options_are_checked(tmp_path, monkeypatch):
+    from recensio.cli import dense
+    from recensio.mcp.__main__ import parse_args
+
+    for var in ("RECENSIO_CHROMA", "RECENSIO_COLLECTION", "RECENSIO_EMBEDDER"):
+        monkeypatch.delenv(var, raising=False)
+    assert dense(parse_args([])) == (None, None)
+    embedder, index = dense(
+        parse_args(["--embedder", "recensio.retrieval.embed:HashingEmbedder"])
+    )
+    assert embedder.name == "hashing" and index is None
+    with pytest.raises(SystemExit, match="--collection needs --chroma"):
+        dense(parse_args(["--collection", "kb_chunks"]))
+    with pytest.raises(SystemExit, match="--chroma needs --collection"):
+        dense(parse_args(["--chroma", str(tmp_path)]))
+    with pytest.raises(SystemExit, match="expected module:attribute"):
+        dense(parse_args(["--embedder", "recensio.retrieval.embed"]))
+    # A missing directory is refused, not created.
+    missing = tmp_path / "nope"
+    if importlib.util.find_spec("chromadb") is not None:
+        with pytest.raises(SystemExit, match="no such directory"):
+            dense(parse_args(["--chroma", str(missing), "--collection", "kb_chunks"]))
+        assert not missing.exists()
+
+
+@needs_chromadb
+def test_dense_opens_an_existing_collection_only(tmp_path, capsys):
+    import chromadb
+    from chromadb.config import Settings
+
+    from recensio.adapters.chroma import ChromaIndex
+    from recensio.cli import dense
+    from recensio.mcp.__main__ import parse_args
+
+    path = str(tmp_path / "chroma")
+    client = chromadb.PersistentClient(
+        path=path, settings=Settings(anonymized_telemetry=False)
+    )
+    client.create_collection(
+        "kb_chunks",
+        embedding_function=None,
+        metadata={"hnsw:space": "cosine", "embedder": "hashing"},
+    )
+    with pytest.raises(SystemExit, match="no collection 'other'.*Found: kb_chunks"):
+        dense(parse_args(["--chroma", path, "--collection", "other"]))
+
+    hashing = "recensio.retrieval.embed:HashingEmbedder"
+    embedder, index = dense(
+        parse_args(
+            ["--chroma", path, "--collection", "kb_chunks", "--embedder", hashing]
+        )
+    )
+    assert isinstance(index, ChromaIndex) and embedder.name == "hashing"
+    assert "warning" not in capsys.readouterr().err
+
+    client.delete_collection("kb_chunks")
+    client.create_collection(
+        "kb_chunks", embedding_function=None, metadata={"embedder": "bge-small"}
+    )
+    dense(
+        parse_args(
+            ["--chroma", path, "--collection", "kb_chunks", "--embedder", hashing]
+        )
+    )
+    err = capsys.readouterr().err
+    assert "filled by 'bge-small', queries use 'hashing'" in err
+    dense(parse_args(["--chroma", path, "--collection", "kb_chunks"]))
+    assert "pass --embedder" in capsys.readouterr().err

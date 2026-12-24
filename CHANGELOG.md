@@ -5,6 +5,16 @@ All notable changes to Recensio are recorded here. The project follows
 
 ## [Unreleased]
 
+- MCP: `list_scopes` (scope -> document count) and `list_documents` (filter by
+  scope, kind, key prefix and the dates versions came into force; key,
+  title, kind, version count and latest effective date; paged) tools. The
+  server's instructions name the store's scopes at startup, and when every
+  document is scoped, `search`, `what_changed` and `list_documents` called
+  without a scope return their empty result with a `hint` naming the scopes
+  (document lookups add it to the "no document" error). Results with a
+  scope, or in a store with unscoped documents, are unchanged; a pinned
+  `--scope` names only itself. `build_server(..., scopes=...)` and
+  `recensio.mcp.tools.scope_counts(ledger)`.
 - `python -m recensio.mcp --chroma PATH --collection NAME --embedder
   module:factory` (or `RECENSIO_CHROMA`, `RECENSIO_COLLECTION`,
   `RECENSIO_EMBEDDER`): the MCP `search` tool uses an existing persistent

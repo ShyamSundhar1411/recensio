@@ -209,6 +209,8 @@ The examples use a refund policy whose v1 (30 days) was in force from 1 Jan
 | Tool | Answers | Parameters |
 |---|---|---|
 | `search` | Which passages were in force on a date? Each hit carries its document, version, validity dates and why it was found (exact, lexical, dense, graph) | `query`, `as_of?`, `known_at?`, `k?` (8), `scope?` |
+| `list_scopes` | Which scopes do documents belong to, and how many documents does each hold? | none |
+| `list_documents` | Which documents are there: key, title, kind, number of versions, date the latest came into force | `scope?`, `kind?`, `key_prefix?`, `effective_since?`, `effective_until?`, `limit?` (50), `offset?` (0) |
 | `resolve_document` | What did this document say on a date, in full? | `document` (id or key), `as_of?`, `known_at?`, `scope?` |
 | `document_history` | Which versions exist, when did each come into force, and which decisions pinned one? | `document`, `scope?` |
 | `diff_versions` | What changed between two versions? | `document`, `from_version`, `to_version` (number, `v3`, or id), `scope?` |
@@ -335,6 +337,74 @@ query returns v2's "within 14 days".
 
 `by: "published"` lists versions recorded or withdrawn in the range
 instead, which catches late and backdated corrections.
+
+### list_scopes and list_documents
+
+```json
+{}
+```
+
+```json
+{
+  "scopes": [
+    {"scope": "sdk-openai-python", "documents": 335},
+    {"scope": "us-drones", "documents": 61}
+  ],
+  "unscoped_documents": 0
+}
+```
+
+`list_documents` browses by name and date rather than content. With
+`effective_since` and `effective_until` it keeps documents with a version
+that came into force in that range (inclusive), such as the release notes
+of a quarter:
+
+```json
+{"scope": "sdk", "key_prefix": "release/", "effective_since": "2023-06-01", "effective_until": "2024-06-01"}
+```
+
+```json
+{
+  "scope": "sdk",
+  "total": 1,
+  "offset": 0,
+  "limit": 50,
+  "documents": [
+    {
+      "key": "release/2.0", "title": "SDK release/2.0", "kind": "release-notes",
+      "scope": "sdk", "id": "5c1e…", "versions": 1, "latest_effective_from": "2024-02-01"
+    }
+  ]
+}
+```
+
+`versions` counts every version the scope sees (drafts and withdrawn ones
+included); `latest_effective_from` is the latest date a live version came
+into force. `total` is the number of matches before paging.
+
+### Scopes
+
+A document that belongs to a scope is found only when that scope is passed;
+unscoped documents are visible from every scope. So that an assistant does
+not take "nothing found" for an answer when every document is scoped:
+
+- The server's instructions name the scopes and their document counts at
+  startup, and say to pass `scope` on each call when no document is
+  unscoped.
+- `search`, `what_changed` and `list_documents` called without a scope that
+  come back empty for that reason carry a `hint`, and `resolve_document`,
+  `document_history`, `diff_versions` and `impact` add it to their "no
+  document" error:
+
+  ```json
+  {"hits": [], "hint": "no unscoped documents; pass scope= one of [sdk-openai-python, us-drones]"}
+  ```
+
+  Results with a scope, or in a store with unscoped documents, are
+  unchanged.
+- With `--scope` (or a `scope_resolver`), only that scope is named, in the
+  instructions and by `list_scopes`, and no hint is given: the server
+  decides the scope, not the assistant.
 
 ### attest
 

@@ -5,6 +5,7 @@ with `seeded = True` run after the others and see their fused hits in
 `ctx.seeds` (the graph channel expands from them).
 """
 
+import inspect
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Mapping, Protocol, Sequence
@@ -48,7 +49,8 @@ class Context:
 class Channel(Protocol):
     name: str
 
-    async def retrieve(self, query: str, ctx: Context) -> list[Hit]: ...
+    async def retrieve(self, query: str, ctx: Context) -> list[Hit]:
+        ...
 
 
 def _require(ctx: Context) -> Corpus:
@@ -63,11 +65,14 @@ class Exact:
 
     Records that *define* a named entity rank first, then records that
     mention it, then the same for its ancestors in a hierarchy (a code's
-    heading, then its chapter). Ties break on BM25.
+    heading, then its chapter). Ties break on BM25. With `prefilter`, only
+    records in force at `as_of` for the scope are candidates.
     """
 
     name: str = "exact"
     seeded: bool = False
+    prefilter: bool = True
+    uses_entities = True  # reads the query as given, even when it is rewritten
 
     async def retrieve(self, query: str, ctx: Context) -> list[Hit]:
         corpus = _require(ctx)
@@ -75,12 +80,21 @@ class Exact:
         if not ordered:
             return []
         graph = corpus.graph
-        lexical = dict(corpus.bm25.search(query, len(corpus)))
+        valid = corpus.mask(ctx) if self.prefilter else None
+        lexical = dict(corpus.bm25.search(query, len(corpus), valid))
+        if valid is not None:
+            keep = {i for i, ok in zip(corpus.bm25.ids, valid) if ok}
         seen: set[str] = set()
         hits: list[Hit] = []
         for rank_group, entity in enumerate(ordered):
             for relation in ("defines", "mentions", "cites"):
-                ids = [i for i in graph.records_for(entity, relation) if i not in seen]
+                ids = [
+                    i
+                    for i in graph.records_for(entity, relation)
+                    if i not in seen
+                    and i in corpus.records
+                    and (valid is None or i in keep)
+                ]
                 ids.sort(key=lambda i: (-lexical.get(i, 0.0), i))
                 for i in ids:
                     seen.add(i)
@@ -91,14 +105,20 @@ class Exact:
 
 @dataclass
 class BM25:
+    """BM25 over the corpus. With `prefilter`, the point-in-time filter is
+    pushed down: only records in force are scored, with the statistics of
+    that snapshot (see `recensio.retrieval.bm25`)."""
+
     name: str = "lexical"
     seeded: bool = False
+    prefilter: bool = True
 
     async def retrieve(self, query: str, ctx: Context) -> list[Hit]:
         corpus = _require(ctx)
+        valid = corpus.mask(ctx) if self.prefilter else None
         return [
             Hit.from_record(corpus.records[i], s, self.name)
-            for i, s in corpus.bm25.search(query, ctx.limit)
+            for i, s in corpus.bm25.search(query, ctx.limit, valid)
         ]
 
 
@@ -129,7 +149,7 @@ class Dense:
         for r in results:
             if r.score < self.min_score:
                 continue
-            record = (ctx.corpus.records.get(r.id) if ctx.corpus else None) or (
+            record = (ctx.corpus.record(r.id) if ctx.corpus else None) or (
                 Record.from_flat(r.id, r.text, r.metadata)
             )
             hits.append(Hit.from_record(record, r.score, self.name))
@@ -138,7 +158,7 @@ class Dense:
 
 def _label(node: str, corpus: Corpus) -> str:
     if node.startswith("rec:"):
-        r = corpus.records.get(node[4:])
+        r = corpus.record(node[4:])
         if r is not None:
             return f"{r.document_key or r.document_id}#{r.segment_id[:8]}"
     return node
@@ -159,6 +179,7 @@ class Graph:
     seed_hits: int = 5
     name: str = "graph"
     seeded: bool = True
+    uses_entities = True
 
     async def retrieve(self, query: str, ctx: Context) -> list[Hit]:
         corpus = _require(ctx)
@@ -168,7 +189,7 @@ class Graph:
         def valid(edge: Edge) -> bool:
             ok = valid_cache.get(edge.record_id)
             if ok is None:
-                record = corpus.records.get(edge.record_id)
+                record = corpus.record(edge.record_id)
                 ok = record is not None and ctx.record_valid(record)
                 valid_cache[edge.record_id] = ok
             return ok
@@ -213,7 +234,8 @@ class Graph:
 
 
 class Searchable(Protocol):
-    async def search(self, query: str, k: int) -> Sequence[Any]: ...
+    async def search(self, query: str, k: int) -> Sequence[Any]:
+        ...
 
 
 def to_hit(item: Any, rank: int) -> Hit:
@@ -251,23 +273,54 @@ def to_hit(item: Any, rank: int) -> Hit:
 
 @dataclass
 class External:
-    """Wrap any existing retriever: `async search(query, k)`."""
+    """Wrap any existing retriever: `async search(query, k)`.
+
+    If its search also takes `where` (`async search(query, k, where=...)`),
+    `pushdown=True` passes the point-in-time filter (a `recensio.filters`
+    tree, or what `translate` turns it into, for a store with its own filter
+    language) so the store returns only records in force; the pipeline still
+    checks every hit. The cost optimizer turns pushdown on when few records
+    are in force."""
 
     retriever: Searchable
     name: str = "external"
     seeded: bool = False
+    pushdown: bool = False
+    translate: Any = None  # Callable[[Filter], Any]
+
+    @property
+    def can_push(self) -> bool:
+        search = getattr(self.retriever, "search", None)
+        if search is None:
+            return False
+        try:
+            params = inspect.signature(search).parameters
+        except (TypeError, ValueError):
+            return False
+        return "where" in params or any(
+            p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()
+        )
+
+    @property
+    def prefilter(self) -> bool:
+        return self.pushdown and self.can_push
 
     async def retrieve(self, query: str, ctx: Context) -> list[Hit]:
-        items = await self.retriever.search(query, ctx.limit)
+        f = ctx.filter() if self.prefilter else None
+        if f is not None:
+            where = self.translate(f) if self.translate else f
+            items = await self.retriever.search(query, ctx.limit, where=where)
+        else:
+            items = await self.retriever.search(query, ctx.limit)
         hits = []
         for rank, item in enumerate(items):
             hit = to_hit(item, rank)
-            if not hit.has_provenance() and ctx.corpus and hit.id in ctx.corpus.records:
-                known = Hit.from_record(
-                    ctx.corpus.records[hit.id], hit.score, self.name
-                )
-                hit = known
             hit.why = [self.name]
+            hit.channel_scores = {self.name: hit.score}
+            known = ctx.corpus.record(hit.id) if ctx.corpus else None
+            if known is not None:
+                # what the ledger knows wins over what the store kept
+                hit = hit.with_provenance(known)
             hit.channel_scores = {self.name: hit.score}
             hits.append(hit)
         return hits

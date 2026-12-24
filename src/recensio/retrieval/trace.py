@@ -3,9 +3,10 @@
     trace = SearchTrace()
     hits = await pipe.search("refund window", k=5, corpus=corpus, as_of=d, trace=trace)
     last = trace.rounds[-1]
-    last.channels        # per channel: its ranked hits, before fusion and filtering
-    last.fused           # the fused list, before the point-in-time filter
-    last.dropped         # what the filter removed, each with a reason
+    last.channels        # per channel: its ranked hits, as the channel returned them
+    last.dropped         # what the point-in-time filter removed, each with a reason
+    last.fused           # the fused list of what is in force (filtered first)
+    last.collapsed       # repeats folded into another hit (see `Dedupe`)
 
 Off by default: without `trace=` the pipeline runs exactly as before. The
 trace only observes; it never changes which hits come back or their order.
@@ -16,6 +17,7 @@ from dataclasses import dataclass, field
 from recensio.filters import as_of_for
 from recensio.records import GLOBAL_TAG, Record
 from recensio.retrieval.channels import Context
+from recensio.retrieval.dedupe import Collapsed
 from recensio.retrieval.hit import Hit
 
 # Why the point-in-time filter dropped a candidate.
@@ -38,8 +40,18 @@ class ChannelRun:
 
 @dataclass
 class Dropped:
+    """A candidate the point-in-time filter removed.
+
+    `stage` is "filter" when a channel returned it and the filter took it out
+    of that channel's list, or "pushdown" when a channel that filters while
+    it searches (BM25, exact, dense) never returned it: the trace then finds
+    it with an unfiltered lexical probe, so you can still see what was
+    withheld and why. The probe runs only when tracing; results are the same.
+    """
+
     hit: Hit
     reason: str
+    stage: str = "filter"
 
 
 @dataclass
@@ -52,6 +64,7 @@ class Round:
     fused: list[Hit] = field(default_factory=list)
     kept: list[str] = field(default_factory=list)
     dropped: list[Dropped] = field(default_factory=list)
+    collapsed: list[Collapsed] = field(default_factory=list)
     saturated: bool = False
 
 
@@ -60,6 +73,10 @@ class SearchTrace:
     rounds: list[Round] = field(default_factory=list)
     reranked: bool = False
     stages_ms: dict[str, float] = field(default_factory=dict)
+    # the query the text-scoring channels saw, when the pipeline rewrites it
+    query: str | None = None
+    # look up candidates a filtering channel withheld (Dropped stage "pushdown")
+    probe_withheld: bool = True
 
     @property
     def last(self) -> Round | None:
@@ -70,7 +87,7 @@ def drop_reason(hit: Hit, ctx: Context) -> str:
     """Why `PointInTime` would refuse `hit` in this context."""
     record: Record | None = None
     if ctx.corpus is not None:
-        record = ctx.corpus.records.get(hit.id)
+        record = ctx.corpus.record(hit.id)
     if record is None and hit.has_provenance():
         record = hit.record()
     if record is None:
@@ -95,6 +112,7 @@ def drop_reason(hit: Hit, ctx: Context) -> str:
 __all__ = [
     "DROP_REASONS",
     "ChannelRun",
+    "Collapsed",
     "Dropped",
     "Round",
     "SearchTrace",

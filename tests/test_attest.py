@@ -133,3 +133,39 @@ async def test_resolution_bundle():
     )
     changed = await verify_bundle(bundle, ledger)
     assert not changed.ok and any("now resolves to v3" in p for p in changed.problems)
+
+
+async def test_a_bundle_records_the_plan_and_collapsed_copies():
+    ledger, doc, _, _ = await contract_ledger()
+    await ledger.create_document(
+        "copy",
+        "Copy",
+        "Notice period is 60 days.\nInvoices are due in 14 days.",
+        effective_from=D(2025, 6, 1),
+    )
+    opts = {"k": 2, "as_of": D(2025, 7, 1), "optimizer": "audit-exact"}
+    hits = await ledger.search("notice period", **opts)
+    plan = await ledger.explain("notice period", **opts)
+    bundle = await attest(
+        hits, ledger, query="notice period", as_of=D(2025, 7, 1), plan=plan, key="k"
+    )
+    assert bundle.plan["optimizer"] == "audit-exact"
+    assert bundle.plan["fingerprint"] == plan.fingerprint
+    top = next(s for s in bundle.segments if "60 days" in s.text)
+    assert top.duplicates  # the copy is collapsed, and listed
+    assert (await verify_bundle(bundle.to_json(), ledger, key="k")).ok
+    tampered = json.loads(bundle.to_json())
+    tampered["plan"]["optimizer"] = "fast"
+    assert not (await verify_bundle(json.dumps(tampered), key="k")).ok
+
+
+async def test_bundles_made_before_plans_still_verify():
+    ledger, _, _, _ = await contract_ledger()
+    bundle = await bundle_for(ledger)
+    old = json.loads(bundle.to_json())  # as the first format wrote it
+    old.pop("plan")
+    for seg in old["segments"]:
+        seg.pop("duplicates")
+    raw = canonical(old)
+    assert EvidenceBundle.from_json(raw).compute_digest() == bundle.digest
+    assert (await verify_bundle(raw)).ok

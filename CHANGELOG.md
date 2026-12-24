@@ -5,6 +5,88 @@ All notable changes to Recensio are recorded here. The project follows
 
 ## [Unreleased]
 
+- Planned searches with `EXPLAIN` (`recensio.plan`). `optimizer=` on
+  `Ledger.search`, `Pipeline.search`, `HybridRetriever` and `evaluate`
+  (`Ledger(optimizer=...)` sets a default) plans the search. The options:
+  - `"rule"`: the filter pushed into every channel that takes it; exact
+    skipped when the query names no entity; question words and list
+    markers dropped from the text channels' query; the built-in hashing
+    embedder's dense weight halved; repeats collapsed.
+  - `"cost"`: rule, plus depth from in-force selectivity, a soft
+    `latency_budget_ms` that lowers depth and never drops a channel,
+    per-channel estimates learned from its own searches, and filter
+    pushdown into external stores that take `where=`.
+  - `"legacy"`: the ranking before per-channel filtering.
+  - the presets `"fast"`, `"balanced"` and `"audit-exact"`, each
+    overridable with `Preset(name, **settings)`.
+  - a tuned profile.
+
+  Every choice is a `Decision` in the plan.
+  `ledger.explain(...)` returns the `Plan`; `str(plan)` is EXPLAIN and
+  `to_dict()` is JSON. `analyze=True` runs it and attaches per-channel
+  depth, hits and time, rounds, dropped, collapsed and the hits.
+  `plan.fingerprint` identifies everything that can change results. A
+  `recensio.plan` span and `plan.*` attributes on the search span record
+  it. With no optimizer (the default) nothing is planned and results are
+  unchanged.
+- Tuned profiles. `python -m recensio.eval tune` (or `recensio.plan.tune.tune`)
+  splits a golden set into dev and test by document, deterministically. It
+  runs coordinate ascent over RRF weights, `rrf_k`, oversample and the
+  dedupe threshold on dev only, maximising nDCG@k (MRR reported) with zero
+  temporal violations and no more repeats than at the start. The result is
+  a JSON profile with dev and test metrics, split ids, a golden hash and a
+  corpus fingerprint. `Tuned` warns on another corpus, and `evaluate`
+  refuses a profile's own dev queries. One global profile;
+  `ProfileSettings.by_intent` is reserved.
+- `recensio.query.stopwords.QuestionWords`, usable without a planner as
+  `Pipeline(query_rewrite=QuestionWords())`. `Pipeline(filter_stage="fused")`
+  and `RRF(tiebreak="id")` give the old filter placement and tie order.
+- Validity masks, and with them BM25 snapshot statistics, are cached per
+  revision boundary rather than per date. `ledger.epoch` and
+  `ledger.corpus(cached=True)` share one corpus between planned searches
+  until the next write.
+- `External(retriever, pushdown=True, translate=...)` passes the
+  point-in-time filter to a store whose `search` takes `where=`.
+- Evidence bundles can carry the search plan (`attest(..., plan=...)`), and
+  each hit segment lists the repeats collapsed into it (`duplicates`). Both
+  are covered by the digest and left out while empty, so older bundles
+  still verify.
+- `evaluate(..., optimizer=...)` and `run --optimizer`. Reports name the
+  optimizer and profile, and each query records its plan fingerprint.
+- Retrieval at a date ranks as an index of that date's snapshot would. The
+  point-in-time filter now applies to each channel's list before fusion,
+  and BM25 and the exact channel push it down: BM25 scores only records in
+  force, with the snapshot's document count, frequencies and mean length.
+  Superseded and not-yet-valid copies no longer take ranks from the version
+  in force, and a past ranking no longer depends on later text. The trace
+  still lists what was withheld (`Dropped.stage == "pushdown"`, from an
+  unfiltered lexical probe that runs only when tracing). This changes
+  rankings; `BM25(prefilter=False)` and `Exact(prefilter=False)` restore
+  their old candidate generation.
+- Equal RRF scores break on the weighted sum of min-max normalised channel
+  scores before the record id.
+- `Dedupe` (on by default; `Pipeline(dedupe=None)` turns it off) collapses
+  repeated passages after the filter: the same normalised text, or token-set
+  Jaccard >= 0.9. One hit stands for the group at its best rank (with no
+  `as_of`, the open, latest copy), keeps every channel that found a copy,
+  and lists the others in `Hit.duplicates`. Rounds record `collapsed`, and
+  a `recensio.dedupe` span reports it.
+- Long records are searched as windows: the corpus cuts records over 1000
+  characters (`segment.Windows`) into overlapping windows that end at
+  sentence ends, keeping the whole record's validity, version and segment,
+  plus `window_of` and `start` / `end` offsets (`rc_window_of`, `rc_start`,
+  `rc_end`). Ledger segments, versions and sinks are unchanged;
+  `Corpus.record(id)` still finds whole records. `windows=None` on
+  `Ledger`, `Corpus` and `HybridRetriever` turns it off.
+- `Hit.citation()`: document key and id, version number and id, the date
+  the text took effect, segment id and character span, the same from every
+  channel. External hits known to the corpus take the ledger's provenance.
+  The LangChain document, MCP hit, tracing documents and eval hit views
+  carry `start`, `end` and `window_of`.
+- `examples/quality/`: a small deterministic ledger and golden set for
+  duplicates, a long one-line document and grounding, run through
+  `python -m recensio.eval` or as a test.
+
 - `tracing.instrument(..., backends=("langfuse",))` (or
   `RECENSIO_TRACE_BACKENDS`) writes only the chosen backends' attributes, so
   Langfuse, which keeps every raw attribute as metadata, no longer gets each

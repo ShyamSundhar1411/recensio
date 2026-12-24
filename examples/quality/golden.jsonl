@@ -1,0 +1,14 @@
+# Retrieval-quality fixture: see fixture.py. Run with k=5.
+{"id": "refund-window-any", "query": "refund window for orders", "as_of": null, "expected": [{"document": "policy:refunds", "version": 2, "text": "fourteen days"}], "tags": ["duplicates", "history"]}
+{"id": "refund-window-2025-03", "query": "refund window for orders", "as_of": "2025-03-01", "expected": [{"document": "policy:refunds", "version": 1, "text": "thirty days"}], "must_not": [{"text": "fourteen days"}], "tags": ["temporal"]}
+{"id": "refund-window-2025-08", "query": "refund window for orders", "as_of": "2025-08-01", "expected": [{"document": "policy:refunds", "version": 2, "text": "fourteen days"}], "must_not": [{"text": "thirty days"}], "tags": ["temporal"]}
+{"id": "exceptions", "query": "contact support for exceptions", "as_of": "2025-08-01", "expected": [{"text": "contact support for exceptions"}], "tags": ["duplicates"]}
+{"id": "opened-items", "query": "are opened items refunded", "as_of": "2025-08-01", "expected": [{"document": "policy:refunds", "text": "opened items"}], "tags": ["lookup"]}
+{"id": "express", "query": "when do express orders ship", "as_of": "2025-08-01", "expected": [{"document": "policy:shipping", "text": "express orders"}], "tags": ["lookup"]}
+{"id": "retention", "query": "backup retention period", "as_of": "2025-08-01", "expected": [{"document": "manual:operations", "text": "retention period is thirty-five days"}], "tags": ["long"]}
+{"id": "retention-any", "query": "backup retention period", "as_of": null, "expected": [{"document": "manual:operations", "version": 2, "text": "retention period is thirty-five days"}], "tags": ["long", "duplicates", "history"]}
+{"id": "failover", "query": "how often do failover drills run", "as_of": "2025-08-01", "expected": [{"document": "manual:operations", "text": "failover drills run every quarter"}], "tags": ["long"]}
+{"id": "access-reviews", "query": "access reviews by team leads", "as_of": "2025-08-01", "expected": [{"document": "manual:operations", "text": "access reviews are completed every month"}], "tags": ["long"]}
+{"id": "logs-2025-03", "query": "how long are logs kept", "as_of": "2025-03-01", "expected": [{"document": "manual:operations", "version": 1, "text": "logs are kept for one year"}], "must_not": [{"text": "logs are kept for two years"}], "tags": ["long", "temporal"]}
+{"id": "logs-2025-10", "query": "how long are logs kept", "as_of": "2025-10-01", "expected": [{"document": "manual:operations", "version": 2, "text": "logs are kept for two years"}], "must_not": [{"text": "logs are kept for one year"}], "tags": ["long", "temporal"]}
+{"id": "nightly-backups", "query": "are backups taken every night", "as_of": "2025-08-01", "expected": [{"document": "faq:backups", "text": "every night"}], "tags": ["lookup"]}

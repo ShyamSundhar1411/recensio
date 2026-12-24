@@ -37,6 +37,7 @@ from recensio.retrieval.pipeline import Pipeline
 class Retrieved:
     hits: list[Any]
     stages: dict[str, float] = field(default_factory=dict)
+    plan: str | None = None  # the plan's fingerprint, when the search was planned
 
 
 SearchFn = Callable[[GoldenQuery, int], Awaitable[Any]]
@@ -61,10 +62,17 @@ class LedgerRetriever:
     by scope, known_at and the ledger's change counter).
     """
 
-    def __init__(self, ledger: Any, pipeline: Pipeline, cache_corpus: bool = False):
+    def __init__(
+        self,
+        ledger: Any,
+        pipeline: Pipeline,
+        cache_corpus: bool = False,
+        optimizer: Any = None,
+    ):
         self.ledger = ledger
         self.pipeline = pipeline
         self.cache_corpus = cache_corpus
+        self.optimizer = optimizer
         self._corpora: dict[tuple, Corpus] = {}
 
     async def _corpus(self, scope: str | None, known_at: datetime | None) -> Corpus:
@@ -87,6 +95,8 @@ class LedgerRetriever:
         known_at: datetime | None = None,
     ) -> Retrieved:
         t0 = time.perf_counter()
+        if self.optimizer is not None:
+            return await self._planned(query, k, as_of, scope, known_at, t0)
         corpus = await self._corpus(scope, known_at)
         t1 = time.perf_counter()
         hits = await self.pipeline.search(
@@ -95,6 +105,26 @@ class LedgerRetriever:
         t2 = time.perf_counter()
         return Retrieved(
             hits, {"corpus": (t1 - t0) * 1000, "pipeline": (t2 - t1) * 1000}
+        )
+
+    async def _planned(self, query, k, as_of, scope, known_at, t0) -> Retrieved:
+        from recensio.plan import execute, make_plan, resolve
+
+        opt = resolve(self.optimizer)
+        ctx = await self.ledger.plan_context(self.pipeline, as_of, scope, known_at)
+        t1 = time.perf_counter()
+        plan = await make_plan(opt, query, k, ctx)
+        t2 = time.perf_counter()
+        hits = await execute(plan, ctx, observe=getattr(opt, "observe", None))
+        t3 = time.perf_counter()
+        return Retrieved(
+            hits,
+            {
+                "corpus": (t1 - t0) * 1000,
+                "plan": (t2 - t1) * 1000,
+                "pipeline": (t3 - t2) * 1000,
+            },
+            plan.fingerprint,
         )
 
 
@@ -110,6 +140,37 @@ def _accepts(fn: Callable, name: str) -> bool:
 
 async def _maybe_await(value: Any) -> Any:
     return await value if inspect.isawaitable(value) else value
+
+
+def with_optimizer(target: Any, optimizer: Any, ledger: Any = None) -> Any:
+    """`target` searched under `optimizer` (a ledger, a ledger retriever, or a
+    pipeline with `ledger=`); anything else gets `optimizer=` passed if its
+    search takes it."""
+    if optimizer is None:
+        return target
+    if isinstance(target, LedgerRetriever):
+        return LedgerRetriever(
+            target.ledger, target.pipeline, target.cache_corpus, optimizer
+        )
+    if isinstance(target, Pipeline) and ledger is not None:
+        return LedgerRetriever(ledger, target, True, optimizer)
+    if hasattr(target, "plan_context") and hasattr(target, "_default_pipeline"):
+        return LedgerRetriever(target, target._default_pipeline(), True, optimizer)
+    search = getattr(target, "search", None)
+    if search is not None and _accepts(search, "optimizer"):
+
+        class _Planned:
+            def __init__(self, inner: Any) -> None:
+                self.inner = inner
+                self.pipeline = getattr(inner, "pipeline", None)
+
+            async def search(self, query: str, k: int = 8, **kw: Any) -> Any:
+                return await _maybe_await(
+                    self.inner.search(query, k, optimizer=optimizer, **kw)
+                )
+
+        return _Planned(target)
+    raise TypeError(f"cannot plan {type(target).__name__}: give a ledger or pipeline")
 
 
 def as_search(
@@ -147,15 +208,27 @@ def as_search(
     )
 
 
-def _hits(raw: Any) -> tuple[list[Hit], dict[str, float]]:
+def _hits(raw: Any) -> tuple[list[Hit], dict[str, float], str | None]:
     stages: dict[str, float] = {}
+    plan = None
     if isinstance(raw, Retrieved):
-        raw, stages = raw.hits, raw.stages
-    return [to_hit(item, rank) for rank, item in enumerate(raw or [])], stages
+        raw, stages, plan = raw.hits, raw.stages, raw.plan
+    return [to_hit(item, rank) for rank, item in enumerate(raw or [])], stages, plan
 
 
-def describe(target: Any) -> dict[str, Any]:
-    """What was evaluated: a pipeline's channels, fusion and depth, if visible."""
+def describe(target: Any, optimizer: Any = None) -> dict[str, Any]:
+    """What was evaluated: a pipeline's channels, fusion and depth, if visible,
+    and the optimizer it was planned with."""
+    out = _describe(target)
+    if optimizer is not None:
+        out["optimizer"] = getattr(optimizer, "name", str(optimizer))
+        profile = getattr(optimizer, "profile", None)
+        if profile is not None and hasattr(profile, "hash"):
+            out["profile"] = profile.hash
+    return out
+
+
+def _describe(target: Any) -> dict[str, Any]:
     pipe = target if isinstance(target, Pipeline) else getattr(target, "pipeline", None)
     if not isinstance(pipe, Pipeline):
         return {"retriever": type(target).__name__}
@@ -167,6 +240,7 @@ def describe(target: Any) -> dict[str, Any]:
         "oversample": pipe.oversample,
         "max_rounds": pipe.max_rounds,
         "rerank": pipe.rerank is not None,
+        "dedupe": pipe.dedupe.near if pipe.dedupe is not None else None,
     }
 
 
@@ -183,8 +257,13 @@ async def evaluate(
     metadata: Mapping[str, Any] | None = None,
     warmup: int = 1,
     near_duplicate: float = 0.9,
+    optimizer: Any = None,
 ) -> Report:
     """Run every query; score it; aggregate overall and per tag.
+
+    With `optimizer` (a name or an optimizer), the ledger, ledger retriever
+    or pipeline-with-ledger is searched under it; the report's config names
+    it and each query records its plan fingerprint.
 
     `warmup` queries are run once first and not timed, so lazily built
     indexes do not land on the first measured query.
@@ -202,6 +281,7 @@ async def evaluate(
             metadata=metadata,
             warmup=warmup,
             near_duplicate=near_duplicate,
+            optimizer=optimizer,
         )
         if s is not None:
             m = report.overall
@@ -233,8 +313,17 @@ async def _evaluate(
     metadata: Mapping[str, Any] | None,
     warmup: int,
     near_duplicate: float,
+    optimizer: Any = None,
 ) -> Report:
     queries: Sequence[GoldenQuery] = list(golden)
+    if optimizer is not None:
+        from recensio.plan import resolve
+
+        optimizer = resolve(optimizer)
+        check = getattr(optimizer, "check", None)
+        if check is not None:
+            check(queries)  # a tuned profile refuses its own dev split
+        target = with_optimizer(target, optimizer, ledger)
     search = as_search(target, corpus=corpus, ledger=ledger)
     for q in queries[:warmup]:
         # A failure here is reported by the measured run.
@@ -247,8 +336,9 @@ async def _evaluate(
         with tracing.span("recensio.eval.query", "span", {"query_id": q.id}) as s:
             t0 = time.perf_counter()
             error = None
+            plan = None
             try:
-                hits, stages = _hits(await search(q, kq))
+                hits, stages, plan = _hits(await search(q, kq))
             except Exception as exc:  # noqa: BLE001 - one bad query is reported
                 hits, stages, error = [], {}, f"{type(exc).__name__}: {exc}"
             ms = (time.perf_counter() - t0) * 1000
@@ -263,6 +353,7 @@ async def _evaluate(
                 near_duplicate=near_duplicate,
             )
             result.error = error
+            result.plan = plan
             tracing.set_attrs(
                 s,
                 {
@@ -278,7 +369,7 @@ async def _evaluate(
         name=name or type(target).__name__,
         created_at=datetime.now(timezone.utc),
         k=k,
-        config={**describe(target), **dict(metadata or {})},
+        config={**describe(target, optimizer), **dict(metadata or {})},
         wall_s=round(time.perf_counter() - started, 3),
         overall=aggregate(results),
         by_tag=by_tag(results),

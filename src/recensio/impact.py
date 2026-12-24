@@ -340,14 +340,14 @@ def _walk(
     def valid(edge: Any) -> bool:
         ok = cache.get(edge.record_id)
         if ok is None:
-            rec = corpus.records.get(edge.record_id)
+            rec = corpus.record(edge.record_id)
             ok = rec is not None and corpus.valid(rec, f)
             cache[edge.record_id] = ok
         return ok
 
     def label(node: str) -> str:
         if node.startswith("rec:"):
-            r = corpus.records.get(node[4:])
+            r = corpus.record(node[4:])
             if r is not None:
                 return f"{r.document_key or r.document_id}#{r.segment_id[:8]}"
         return node
@@ -368,7 +368,7 @@ def _walk(
                 if node in starts or node in seen:
                     continue
                 if node.startswith("rec:"):
-                    rec = corpus.records.get(node[4:])
+                    rec = corpus.record(node[4:])
                     if rec is None:
                         continue
                     if rec.document_id == document_id and rec.segment_id in changed:
@@ -434,6 +434,7 @@ async def _corpus_at(
         overlaid={scope: overlaid} if scope else None,
         basis_field=ledger.basis_field,
         extraction_cache=cache,
+        windows=getattr(ledger, "windows", None),
     )
 
 

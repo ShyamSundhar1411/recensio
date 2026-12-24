@@ -59,7 +59,8 @@ def segment_id(normalised: str, key: str | None = None, occurrence: int = 1) -> 
 class Segmenter(Protocol):
     name: str
 
-    def split(self, source: Any) -> list[Piece]: ...
+    def split(self, source: Any) -> list[Piece]:
+        ...
 
 
 _BLOCK = re.compile(
@@ -140,6 +141,78 @@ class ExternalChunks:
                 text, key = chunk
                 pieces.append(Piece(text, key))
         return pieces
+
+
+_SENTENCE_END = re.compile(r"[.!?;:](?=\s)")
+
+
+@dataclass(frozen=True)
+class Windows:
+    """Bounded, overlapping windows over a long text, as `(start, end)` offsets.
+
+    A segment is the unit of change, so it stays whole in the ledger. For
+    retrieval, a text longer than `max_chars` (a document whose text does not
+    split, say one line of many thousand characters) is cut into windows of
+    at most `max_chars`, each starting about `overlap` characters (a tenth
+    of `max_chars` by default) before the previous one ended. A cut falls at the end of a sentence in the second
+    half of the window if there is one, else at whitespace, else at the
+    limit; a window starts at a word. `text[start:end]` is exactly the
+    window's text.
+    """
+
+    max_chars: int = 1000
+    overlap: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.max_chars < 2 or not 0 <= self.step_back < self.max_chars // 2:
+            raise ValueError("need max_chars >= 2 and 0 <= overlap < max_chars / 2")
+
+    @property
+    def step_back(self) -> int:
+        return self.max_chars // 10 if self.overlap is None else self.overlap
+
+    def spans(self, text: str) -> list[tuple[int, int]]:
+        n = len(text)
+        if n <= self.max_chars:
+            return [(0, n)]
+        out: list[tuple[int, int]] = []
+        start = _skip_space(text, 0, n)
+        while start < n:
+            if n - start <= self.max_chars:
+                out.append((start, _trim(text, start, n)))
+                break
+            end = self._cut(text, start)
+            out.append((start, _trim(text, start, end)))
+            nxt = end - self.step_back
+            if 0 < nxt < end and not text[nxt - 1].isspace():
+                space = next((i for i in range(nxt, end) if text[i].isspace()), nxt)
+                nxt = space
+            start = _skip_space(text, max(nxt, start + 1), n)
+        return out
+
+    def _cut(self, text: str, start: int) -> int:
+        hard = start + self.max_chars
+        lo = start + self.max_chars // 2
+        window = text[lo : hard + 1]
+        ends = [m.end() for m in _SENTENCE_END.finditer(window)]
+        if ends:
+            return lo + ends[-1]
+        for i in range(hard, lo, -1):
+            if text[i].isspace():
+                return i
+        return hard
+
+
+def _skip_space(text: str, i: int, n: int) -> int:
+    while i < n and text[i].isspace():
+        i += 1
+    return i
+
+
+def _trim(text: str, start: int, end: int) -> int:
+    while end > start and text[end - 1].isspace():
+        end -= 1
+    return end
 
 
 def hash_pieces(pieces: Sequence[Piece], normaliser: Normaliser) -> list[Segment]:

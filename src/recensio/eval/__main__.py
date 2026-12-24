@@ -66,10 +66,41 @@ async def _run(args: argparse.Namespace) -> int:
         k=args.k,
         name=args.name or args.pipeline,
         metadata={"golden": args.golden, "factory": args.pipeline},
+        optimizer=args.optimizer,
     )
     if args.out:
         report.save(args.out, queries=not args.summary_only)
     sys.stdout.write(render(report, tags=not args.no_tags) + "\n")
+    return 0
+
+
+async def _tune(args: argparse.Namespace) -> int:
+    from recensio.plan.tune import tune
+
+    golden = load_golden(args.golden)
+    target = await _build(args.pipeline)
+    ledger = getattr(target, "ledger", target)
+    if not hasattr(ledger, "plan_context"):
+        sys.stderr.write("tune needs a factory returning a Ledger or LedgerRetriever\n")
+        return 2
+    profile = await tune(
+        golden,
+        ledger,
+        k=args.k,
+        pipeline=getattr(target, "pipeline", None),
+        dev=args.dev,
+        by=args.by,
+        seed=args.seed,
+        progress=lambda line: sys.stderr.write(line + "\n"),
+    )
+    profile.save(args.out)
+    lines = [f"profile {profile.hash} -> {args.out}"]
+    for part, rows in profile.metrics.items():
+        for which, m in rows.items():
+            lines.append(
+                f"{part:<4} {which:<7} nDCG@{args.k} {m['ndcg']:.3f}  MRR {m['mrr']:.3f}"
+            )
+    sys.stdout.write("\n".join(lines) + "\n")
     return 0
 
 
@@ -83,10 +114,23 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("--k", type=int, default=10)
     run.add_argument("--name")
     run.add_argument("--tag", action="append", help="only queries with this tag")
+    run.add_argument(
+        "--optimizer",
+        help="plan each search: rule, cost, fast, balanced, audit-exact, "
+        "legacy, or a tuned profile (.json)",
+    )
     run.add_argument("--no-tags", action="store_true", help="overall row only")
     run.add_argument(
         "--summary-only", action="store_true", help="omit per-query detail"
     )
+    t = sub.add_parser("tune", help="tune fusion settings on a dev split")
+    t.add_argument("--golden", required=True)
+    t.add_argument("--pipeline", required=True, help="module:factory (a ledger)")
+    t.add_argument("--out", required=True, help="profile .json to write")
+    t.add_argument("--k", type=int, default=5)
+    t.add_argument("--dev", type=float, default=0.7, help="dev fraction")
+    t.add_argument("--by", choices=("document", "query"), default="document")
+    t.add_argument("--seed", type=int, default=0)
     show = sub.add_parser("show", help="print a saved report")
     show.add_argument("report")
     show.add_argument("--no-tags", action="store_true")
@@ -101,6 +145,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.cmd == "run":
         return asyncio.run(_run(args))
+    if args.cmd == "tune":
+        return asyncio.run(_tune(args))
     if args.cmd == "show":
         sys.stdout.write(render(load_report(args.report), tags=not args.no_tags) + "\n")
         return 0

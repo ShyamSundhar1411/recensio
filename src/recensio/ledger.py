@@ -54,6 +54,8 @@ from recensio.model import (
     Version,
     utcnow,
 )
+from recensio.plan import CacheUse, Identity, Plan, PlanContext, execute, make_plan
+from recensio.plan import resolve as resolve_optimizer
 from recensio.records import Record, record_id
 from recensio.resolve import Choice, boundaries, choose, in_compacted_range, visible
 from recensio.retention import (
@@ -69,7 +71,7 @@ from recensio.retention import (
     StorageThresholds,
 )
 from recensio.retrieval.channels import Context, Searchable, to_hit
-from recensio.retrieval.corpus import Corpus
+from recensio.retrieval.corpus import DEFAULT_WINDOWS, Corpus
 from recensio.retrieval.hit import Hit
 from recensio.retrieval.pipeline import Pipeline, PointInTime, external, hybrid_graph
 from recensio.segment import (
@@ -78,6 +80,7 @@ from recensio.segment import (
     Piece,
     Segment,
     Segmenter,
+    Windows,
     hash_pieces,
     segment_id,
 )
@@ -121,6 +124,8 @@ class Edit:
     key: str | None = None
 
 
+CORPORA_KEPT = 8  # corpora cached per ledger (scope x known_at) at one epoch
+
 RecordMetadata = Callable[[Document, SegmentRecord], Mapping[str, Any]]
 
 
@@ -141,6 +146,8 @@ class Ledger:
         on_alert: AlertHook | None = None,
         clock: Callable[[], datetime] = utcnow,
         usage_batch: int = 500,
+        windows: Windows | None = DEFAULT_WINDOWS,
+        optimizer: Any = None,
     ) -> None:
         self.store = store
         self.normaliser = normaliser or Normaliser()
@@ -155,6 +162,10 @@ class Ledger:
         self.on_alert = on_alert
         self.clock = clock
         self.usage_batch = usage_batch
+        self.windows = windows
+        # default optimizer for search(); None runs the pipeline as given
+        self.optimizer = optimizer
+        self._corpora: dict[tuple, Corpus] = {}
         self._last: datetime | None = None
         self._generation = 0
         self._records_cache: dict[tuple, tuple[list[Record], list[Edge]]] = {}
@@ -947,9 +958,23 @@ class Ledger:
         """Global documents the scope overlays with versions of its own."""
         return (await self._scoped_records(scope, known_at))[2]
 
+    @property
+    def epoch(self) -> int:
+        """Changes whenever anything the read side sees changes; caches key on it."""
+        return self._generation
+
     async def corpus(
-        self, scope: str | None = None, known_at: datetime | None = None
+        self,
+        scope: str | None = None,
+        known_at: datetime | None = None,
+        *,
+        cached: bool = False,
     ) -> Corpus:
+        """The corpus a scope sees. With `cached`, reuse the one built at this
+        epoch (its indexes and masks too)."""
+        if cached:
+            corpus, _ = await self._cached_corpus(scope, known_at)
+            return corpus
         records, edges, overlaid = await self._scoped_records(scope, known_at)
         return Corpus(
             records,
@@ -958,7 +983,22 @@ class Ledger:
             extra_edges=edges,
             basis_field=self.basis_field,
             extraction_cache=self._extractions,
+            windows=self.windows,
         )
+
+    async def _cached_corpus(
+        self, scope: str | None, known_at: datetime | None
+    ) -> tuple[Corpus, bool]:
+        key = (self.epoch, scope, known_at)
+        corpus = self._corpora.get(key)
+        if corpus is not None:
+            return corpus, True
+        corpus = await self.corpus(scope, known_at)
+        self._corpora = {k: v for k, v in self._corpora.items() if k[0] == self.epoch}
+        if len(self._corpora) >= CORPORA_KEPT:
+            self._corpora.pop(next(iter(self._corpora)))
+        self._corpora[key] = corpus
+        return corpus, False
 
     async def filter_for(
         self, as_of: AsOf, scope: str | None = None, known_at: datetime | None = None
@@ -989,8 +1029,9 @@ class Ledger:
         out = []
         for rank, item in enumerate(hits):
             hit = to_hit(item, rank)
-            if hit.id in corpus.records and not hit.has_provenance():
-                hit = Hit.from_record(corpus.records[hit.id], hit.score, hit.why[0])
+            known = corpus.record(hit.id)
+            if known is not None:
+                hit = hit.with_provenance(known)
             if keep.keep(hit, ctx):
                 out.append(hit)
         return out
@@ -1005,16 +1046,66 @@ class Ledger:
         known_at: datetime | None = None,
         pipeline: Pipeline | None = None,
         track: bool = True,
+        optimizer: Any = None,
     ) -> list[Hit]:
-        """Point-in-time retrieval over the ledger (default: hybrid_graph())."""
-        corpus = await self.corpus(scope, known_at)
+        """Point-in-time retrieval over the ledger (default: hybrid_graph()).
+
+        `optimizer` (a name such as "rule", "cost", "balanced", or an
+        optimizer) plans the search first; see `recensio.plan`. None (the
+        default, unless the ledger was given one) runs the pipeline as is."""
+        opt = resolve_optimizer(optimizer if optimizer is not None else self.optimizer)
         pipe = pipeline or self._default_pipeline()
-        hits = await pipe.search(
-            query, k, corpus=corpus, as_of=as_of, scope=scope, known_at=known_at
-        )
+        if opt is None:
+            corpus = await self.corpus(scope, known_at)
+            hits = await pipe.search(
+                query, k, corpus=corpus, as_of=as_of, scope=scope, known_at=known_at
+            )
+        else:
+            ctx = await self.plan_context(pipe, as_of, scope, known_at)
+            plan = await make_plan(opt, query, k, ctx)
+            hits = await execute(plan, ctx, observe=getattr(opt, "observe", None))
         if track:
             self.touch(h.segment_id for h in hits if h.segment_id)
         return hits
+
+    async def plan_context(
+        self,
+        pipeline: Pipeline | None = None,
+        as_of: AsOf = None,
+        scope: str | None = None,
+        known_at: datetime | None = None,
+    ) -> PlanContext:
+        corpus, hit = await self._cached_corpus(scope, known_at)
+        return PlanContext(
+            base=pipeline or self._default_pipeline(),
+            corpus=corpus,
+            as_of=as_of,
+            scope=scope,
+            known_at=known_at,
+            epoch=self.epoch,
+            caches=[CacheUse("corpus", f"epoch {self.epoch}", hit)],
+        )
+
+    async def explain(
+        self,
+        query: str,
+        k: int = 8,
+        *,
+        as_of: AsOf = None,
+        scope: str | None = None,
+        known_at: datetime | None = None,
+        pipeline: Pipeline | None = None,
+        optimizer: Any = None,
+        analyze: bool = False,
+    ) -> "Plan":
+        """The plan a search would run (`optimizer=None`: the pipeline as given).
+        With `analyze`, run it and attach what it did; `plan.hits` are its hits."""
+        opt = resolve_optimizer(optimizer if optimizer is not None else self.optimizer)
+        ctx = await self.plan_context(pipeline, as_of, scope, known_at)
+        plan = await make_plan(opt or Identity(), query, k, ctx)
+        if not analyze:
+            return plan
+        return await execute(plan, ctx, analyze=True)
 
     def _default_pipeline(self) -> Pipeline:
         pipe = getattr(self, "_pipeline", None)

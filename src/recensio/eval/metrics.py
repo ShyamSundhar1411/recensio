@@ -25,7 +25,6 @@ matching lines cannot inflate nDCG past 1.
 """
 
 import math
-import re
 from datetime import date
 from typing import Iterable, Mapping, Sequence
 
@@ -33,6 +32,7 @@ from pydantic import BaseModel, Field
 
 from recensio.eval.golden import GoldenQuery, Target
 from recensio.filters import as_of_for
+from recensio.retrieval.dedupe import jaccard, normalise, token_set
 from recensio.retrieval.hit import Hit
 
 VIOLATIONS = ("not_yet_valid", "superseded", "wrong_scope", "must_not")
@@ -48,6 +48,8 @@ class HitView(BaseModel):
     version: int | None = None
     valid_from: date | None = None
     valid_to: date | None = None
+    start: int | None = None
+    end: int | None = None
     score: float = 0.0
     why: list[str] = Field(default_factory=list)
     relevant: bool = False
@@ -81,6 +83,7 @@ class QueryResult(BaseModel):
     credited: int = Field(0, description="hits credited to a target")
     hits: list[HitView] = Field(default_factory=list)
     error: str | None = None
+    plan: str | None = Field(None, description="fingerprint of the plan, if planned")
 
 
 def violation(hit: Hit, query: GoldenQuery, basis_field: str = "basis") -> str | None:
@@ -103,21 +106,18 @@ def violation(hit: Hit, query: GoldenQuery, basis_field: str = "basis") -> str |
     return None
 
 
-_WORDS = re.compile(r"\w+")
-
-
 def duplicate_flags(texts: Sequence[str], near: float = 0.9) -> list[bool]:
     """True for each text that repeats an earlier one (exactly, or with a
-    token-set Jaccard similarity of at least `near`)."""
+    token-set Jaccard similarity of at least `near`): the rule `Dedupe`
+    applies in the pipeline."""
     seen_exact: set[str] = set()
     seen_sets: list[frozenset[str]] = []
     out = []
     for text in texts:
-        norm = " ".join(text.casefold().split())
-        tokens = frozenset(_WORDS.findall(norm))
+        norm = normalise(text)
+        tokens = token_set(norm)
         dup = norm in seen_exact or any(
-            tokens and other and len(tokens & other) / len(tokens | other) >= near
-            for other in seen_sets
+            jaccard(tokens, other) >= near for other in seen_sets
         )
         out.append(dup)
         seen_exact.add(norm)
@@ -185,6 +185,8 @@ def score_query(
                     version=hit.version_number,
                     valid_from=hit.valid_from,
                     valid_to=hit.valid_to,
+                    start=hit.start,
+                    end=hit.end,
                     score=round(hit.score, 6),
                     why=list(hit.why),
                     relevant=relevant,

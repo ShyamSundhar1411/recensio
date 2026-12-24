@@ -52,6 +52,7 @@
 | `rc_valid_from` | int YYYYMMDD | inclusive |
 | `rc_valid_to` | int YYYYMMDD | exclusive. `99991231` while open; `0` for an interval that a backdated change rewrote |
 | `rc_version` / `rc_version_number` | str / int | the version in force at `rc_valid_from` |
+| `rc_window_of`, `rc_start`, `rc_end` | str / int / int | only on a retrieval window of a long record: the whole record's id and the window's character offsets in the segment's text |
 | host fields | scalar | for example `basis` (see per-basis dates below), `kind`, `entity` |
 
 The record id is `{doc}:{scope}:{segment}:{valid_from}`. In pgvector, Qdrant,

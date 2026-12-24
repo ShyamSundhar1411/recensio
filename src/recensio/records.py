@@ -14,6 +14,12 @@ search engine can hold; see the README, "Metadata schema":
     rc_version        id of the version in force at rc_valid_from
     rc_version_number its number
 
+A record cut into retrieval windows (see `recensio.segment.Windows`) also
+carries:
+
+    rc_window_of      id of the whole record
+    rc_start, rc_end  character offsets of the window in the segment's text
+
 Dates are integers so every backend can range-filter them, and an open
 interval is a far-future sentinel because several backends cannot filter on
 null.
@@ -68,6 +74,9 @@ class Record:
     version_number: int | None = None
     order_key: str = ""
     metadata: Mapping[str, Any] = field(default_factory=dict)
+    start: int = 0
+    end: int | None = None  # None: to the end of the text
+    window_of: str = ""  # id of the whole record this window was cut from
 
     def flat(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -87,7 +96,31 @@ class Record:
                 "rc_version_number": self.version_number or 0,
             }
         )
+        if self.window_of:
+            out.update(
+                {
+                    "rc_window_of": self.window_of,
+                    "rc_start": self.start,
+                    "rc_end": self.span[1],
+                }
+            )
         return out
+
+    @property
+    def span(self) -> tuple[int, int]:
+        """Character offsets of this text in the segment's text."""
+        return self.start, self.end if self.end is not None else len(self.text)
+
+    def window(self, start: int, end: int) -> "Record":
+        """The window `text[start:end]` of this (whole) record."""
+        return replace(
+            self,
+            id=f"{self.id}@{start}",
+            text=self.text[start:end],
+            start=start,
+            end=end,
+            window_of=self.id,
+        )
 
     def with_valid_to(self, valid_to: date | None) -> "Record":
         return replace(self, valid_to=valid_to)
@@ -107,4 +140,7 @@ class Record:
             version_id=md.get("rc_version", ""),
             version_number=md.get("rc_version_number") or None,
             metadata={k: v for k, v in md.items() if not k.startswith(PREFIX)},
+            start=int(md.get("rc_start") or 0),
+            end=md.get("rc_end"),
+            window_of=md.get("rc_window_of", ""),
         )

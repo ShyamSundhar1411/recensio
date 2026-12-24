@@ -36,7 +36,7 @@ class Target(BaseModel):
     grade: float = Field(1.0, description="graded relevance for nDCG")
 
     def matches(self, hit: Hit) -> bool:
-        if self.record is not None and hit.id != self.record:
+        if self.record is not None and self.record not in (hit.id, hit.window_of):
             return False
         if self.segment is not None and hit.segment_id != self.segment:
             return False

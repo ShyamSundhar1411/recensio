@@ -480,7 +480,9 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
                         "reason": (
                             "no versions"
                             if not vs
-                            else "nothing published" if res is None else "no segments"
+                            else "nothing published"
+                            if res is None
+                            else "no segments"
                         ),
                     }
                 )
@@ -886,6 +888,7 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
                 rerank=pipe.rerank,
                 oversample=pipe.oversample,
                 max_rounds=pipe.max_rounds,
+                dedupe=pipe.dedupe,
             )
         trace = SearchTrace()
         hits = await pipe.search(
@@ -922,6 +925,7 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
                 d = _hit_out(dr.hit, 300)
                 d.update(
                     reason=dr.reason,
+                    stage=dr.stage,
                     fused_rank=fused_rank.get(dr.hit.id),
                     channels=ranks.get(dr.hit.id, {}),
                 )
@@ -983,6 +987,11 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
             "filter": render_filter(f),
             "oversample": pipe.oversample,
             "max_rounds": pipe.max_rounds,
+            "dedupe": ({"near": pipe.dedupe.near} if pipe.dedupe is not None else None),
+            "collapsed": [
+                {"id": c.hit.id, "into": c.into, "reason": c.reason}
+                for c in (last.collapsed if last else [])
+            ],
             "rounds": [
                 {
                     "limit": r.limit,

@@ -5,6 +5,17 @@ All notable changes to Recensio are recorded here. The project follows
 
 ## [Unreleased]
 
+- `python -m recensio.mcp --chroma PATH --collection NAME --embedder
+  module:factory` (or `RECENSIO_CHROMA`, `RECENSIO_COLLECTION`,
+  `RECENSIO_EMBEDDER`): the MCP `search` tool uses an existing persistent
+  Chroma collection as its dense channel, with the point-in-time filter
+  pushed down, as Studio does. The options are parsed and opened by a module
+  shared with Studio (`recensio.cli`), so Studio gains the same environment
+  variables and checks: the directory and collection must exist (a missing
+  collection is refused with the names found, nothing is created), and an
+  embedder other than the one the collection records is warned about, now
+  also when `--embedder` is left out. With `--write`, the MCP server mirrors
+  new versions into the collection. See `docs/mcp.md`.
 - `tracing.instrument(..., backends=("langfuse",))` (or
   `RECENSIO_TRACE_BACKENDS`) writes only the chosen backends' attributes, so
   Langfuse, which keeps every raw attribute as metadata, no longer gets each

@@ -54,6 +54,7 @@ uv run --no-project \
 
 ```bash
 python -m recensio.mcp --store URL [--prefix P] [--scope S] [--key-env VAR] [--write] [--name N]
+                       [--chroma PATH --collection NAME] [--embedder MODULE:FACTORY]
 ```
 
 | Option | Environment | Default | What it does |
@@ -64,6 +65,9 @@ python -m recensio.mcp --store URL [--prefix P] [--scope S] [--key-env VAR] [--w
 | `--key-env VAR` | | none | Sign evidence bundles (HMAC-SHA256) with the key in environment variable `VAR`; the server refuses to start if it is unset |
 | `--write` | | off | Also expose `ingest`, `publish_ops` and `withdraw`, and open the store read-write |
 | `--name N` | | `recensio` | The server name shown to clients |
+| `--chroma PATH` | `RECENSIO_CHROMA` | none | A persistent Chroma directory whose collection `search` uses as its dense channel; see [Dense search over Chroma](#dense-search-over-chroma) |
+| `--collection NAME` | `RECENSIO_COLLECTION` | none | The collection in `--chroma`; it must exist |
+| `--embedder MODULE:FACTORY` | `RECENSIO_EMBEDDER` | built-in hashing embedder | A callable returning the embedder queries are embedded with: the one the collection was filled with |
 
 **Use absolute paths.** The assistant starts the server from a directory you
 do not control, so a relative `sqlite:///kb.sqlite` may open (or create) a
@@ -379,6 +383,50 @@ assert result.ok, result.problems
 
 See [For agents](agents.md#evidence-bundles) for what verification checks.
 
+## Dense search over Chroma
+
+By default the dense channel of `search` embeds the store's passages in
+memory with a built-in hashing embedder (no model, no download). If you
+already keep the passages in a Chroma collection, embedded by a real model,
+point the server at it:
+
+```bash
+python -m recensio.mcp --store sqlite:////absolute/path/kb.sqlite \
+  --chroma /absolute/path/chroma --collection kb_chunks --embedder my_embed:factory
+```
+
+This is the same dense channel as [Studio](studio.md)'s `--chroma`, opened
+by the same code. `search` embeds the query with the embedder, asks Chroma
+for the nearest passages with the point-in-time filter pushed down as a
+`where` clause (in force on `as_of`, in the scope, as known at `known_at`),
+and fuses them with the exact, lexical and graph channels. Hits found this
+way carry `"dense"` in `why`.
+
+- **The collection is filled by Recensio.** Each passage needs the `rc_*`
+  metadata (`rc_valid_from`, `rc_valid_to`, `rc_scope`, ...) that
+  `recensio.adapters.chroma.ChromaSink` writes. Backfill a collection from
+  an existing store with `await ledger.replay(ChromaSink(collection,
+  embedder))`, created with `metadata={"hnsw:space": "cosine"}` (scores are
+  `1 - distance`).
+- **`--embedder` is `module:factory`.** The factory is called with no
+  arguments and returns an object with a `name` and an `async embed(texts)
+  -> list[list[float]]` (`recensio.retrieval.embed.Embedder`). The module
+  must be importable: install it, or put its directory on `PYTHONPATH` (for
+  Claude Code, `claude mcp add -e PYTHONPATH=/absolute/dir ...`). Without
+  `--embedder` queries use the hashing embedder, which only matches a
+  collection filled by it.
+- **Checks before serving.** The directory and the collection must exist
+  (nothing is created; a missing collection stops the server and lists the
+  ones found). If the collection's metadata records an `embedder` name that
+  differs from the query embedder's `name`, a warning is printed on stderr,
+  since vectors from different models do not compare. On start the server
+  prints the collection, its record count and the embedder on stderr.
+- **With `--write`**, versions written through the server are also added to
+  the collection (and closed ones get their `rc_valid_to`), with the
+  `--embedder`. Without `--embedder` they are not, and a warning says so.
+- Needs `chromadb` installed beside Recensio (`pip install chromadb`, or
+  `uv run --with chromadb ...`).
+
 ## Security
 
 - **Read-only unless you say otherwise.** Without `--write` the write tools
@@ -441,3 +489,6 @@ process instead, `recensio.mcp.build_server(ledger, ...)` returns it; see
 | Answers quote today's text for a past case | The assistant left out `as_of`. Ask with the date ("on 10 Aug 2025"); the tool descriptions already ask it to pass the case's date |
 | `--key-env VAR: that variable is not set` | Set `VAR` in the client's `env` block (or `claude mcp add -e VAR=...`) |
 | `ingest` is an unknown tool | The server runs read-only. Add `--write` if you mean it |
+| `no collection 'kb' in /path/chroma. Found: ...` | Use one of the collection names listed, or fill the collection first (see [Dense search over Chroma](#dense-search-over-chroma)) |
+| `warning: the collection was filled by 'X', queries use 'Y'` | `--embedder` returns another model than the one that filled the collection. Pass the same embedder, or refill the collection |
+| `--chroma needs chromadb` | `pip install chromadb`, or add `--with chromadb` to the `uv run` command |

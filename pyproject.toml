@@ -1,17 +1,27 @@
 [project]
 name = "recensio"
-version = "0.2.1"
-description = "Versioned, point-in-time knowledge for agents: revisions stored as differences, answers pinned to the version in force on their date, on top of any RAG."
-readme = "README.md"
+version = "0.2.2"
+description = "A bitemporal knowledge ledger for RAG: version history and point-in-time retrieval for AI agents."
+readme = "README.pypi.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = ["pydantic>=2.6"]
 keywords = ["rag", "retrieval", "versioning", "bitemporal", "knowledge-graph", "agents"]
 classifiers = [
-    "Programming Language :: Python :: 3",
-    "Typing :: Typed",
     "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Framework :: AsyncIO",
+    "Topic :: Database",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Text Processing :: Indexing",
+    "Typing :: Typed",
 ]
 
 [project.urls]

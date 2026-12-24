@@ -5,9 +5,15 @@ All notable changes to Recensio are recorded here. The project follows
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-24
+
+- PyPI description: a plain project page (`README.pypi.md`) with absolute
+  links and no diagrams, a shorter summary, and classifiers for supported
+  Python versions and topics. The GitHub README is unchanged.
 - Docs, README, site and error messages install from PyPI
   (`pip install recensio`); the GitHub install stays as the development
-  version.
+  version. The docs site home page shows `pip install recensio` in the hero.
+- No code changes from 0.2.1.
 
 ## [0.2.1] - 2026-12-24
 

@@ -156,6 +156,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 async def serve(args: argparse.Namespace) -> None:
     from recensio.mcp.server import build_server
+    from recensio.mcp.tools import scope_counts
 
     # One event loop for the store and the server: async database drivers
     # bind their connections to the loop that opened them.
@@ -188,6 +189,9 @@ async def serve(args: argparse.Namespace) -> None:
                     "server are not added to the Chroma collection"
                 )
     fixed = args.scope
+    counts = await scope_counts(ledger)
+    if fixed:
+        counts = {s: n for s, n in counts.items() if s is None or s == fixed}
     server = build_server(
         ledger,
         name=args.name,
@@ -195,6 +199,7 @@ async def serve(args: argparse.Namespace) -> None:
         scope_resolver=(lambda _requested: fixed) if fixed else None,
         attest_key=key,
         pipeline=pipeline,
+        scopes=counts,
     )
     await server.run_stdio_async()
 

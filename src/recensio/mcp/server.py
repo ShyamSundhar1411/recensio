@@ -8,7 +8,7 @@ Or from a shell: `python -m recensio.mcp --store sqlite:///kb.sqlite`.
 """
 
 import functools
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -30,8 +30,27 @@ late correction, say); leave it out to use everything known now.
 
 Start with `search` (or `resolve_document` when you know the document). Cite
 the version number and validity dates each hit carries. Use `attest` when the
-answer must be auditable later.
+answer must be auditable later. `list_documents` browses what is there (by
+scope, kind, key prefix or the dates versions came into force), and
+`list_scopes` lists the scopes.
 """
+
+
+def scopes_note(counts: Mapping[str | None, int]) -> str:
+    """A paragraph for the instructions naming the scopes and their sizes."""
+    named = sorted(s for s in counts if s is not None)
+    if not named:
+        return ""
+    listed = ", ".join(f"{s} ({counts[s]} documents)" for s in named)
+    unscoped = counts.get(None, 0)
+    tail = (
+        f" {unscoped} unscoped documents are visible from every scope."
+        if unscoped
+        else " Every document belongs to a scope: pass `scope` on each call, or"
+        " nothing is found."
+    )
+    return f"\nScopes in this knowledge base: {listed}.{tail}\n"
+
 
 DESCRIPTIONS = {
     "search": (
@@ -42,6 +61,20 @@ DESCRIPTIONS = {
         "it is valid between (valid_to null = still in force), why it was found "
         "(exact, lexical, dense, graph) and, for graph hits, the path of "
         "relations that reached it."
+    ),
+    "list_scopes": (
+        "List the scopes (tenants, teams, collections) documents belong to, with "
+        "how many documents each has, and how many documents are unscoped "
+        "(visible from every scope). Documents in a scope are only found when "
+        "that scope is passed."
+    ),
+    "list_documents": (
+        "Browse the documents visible in a scope: key, title, kind, number of "
+        "versions and the date the latest one came into force. Filter by kind, "
+        "key prefix, or effective_since/effective_until (documents with a version "
+        "that came into force in that range, e.g. release notes of a period); "
+        "page with limit and offset. Use it to find documents by name or date "
+        "rather than by content (that is search)."
     ),
     "resolve_document": (
         "Get the full text of one document as it stood on a date: the version in "
@@ -127,6 +160,7 @@ def build_server(
     attest_key: bytes | str | None = None,
     pipeline: Pipeline | None = None,
     instructions: str | None = None,
+    scopes: Mapping[str | None, int] | None = None,
 ) -> MCPServer:
     """An MCP server exposing the ledger to agents.
 
@@ -136,6 +170,8 @@ def build_server(
     Write tools (`ingest`, `publish_ops`, `withdraw`) exist only when
     `read_only=False`. `attest_key` signs evidence bundles (HMAC-SHA256); it
     is kept in memory only. `pipeline` overrides the retrieval pipeline.
+    `scopes` (scope -> document count, None for unscoped; see
+    `recensio.mcp.tools.scope_counts`) are named in the instructions.
     """
     tools = RecensioTools(
         ledger,
@@ -144,7 +180,8 @@ def build_server(
         attest_key=attest_key,
         pipeline=pipeline,
     )
-    server = MCPServer(name=name, instructions=instructions or INSTRUCTIONS)
+    text = (instructions or INSTRUCTIONS) + (scopes_note(scopes) if scopes else "")
+    server = MCPServer(name=name, instructions=text)
     for tool in READ_TOOLS:
         server.add_tool(
             _guard(getattr(tools, tool)),

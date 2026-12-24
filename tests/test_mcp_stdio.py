@@ -407,7 +407,11 @@ async def test_scopes_in_the_instructions(tmp_path):
             "search", {"query": "text", "as_of": "2025-06-01"}
         )
         out = res.structured_content
-        assert out["hits"] == []
+        assert out["scopes_searched"] == ["team-a", "team-b"]
+        assert {h["scope"] for h in out["hits"]} == {"team-a", "team-b"}
+        assert "hint" not in out
+        res = await session.call_tool("what_changed", {"since_date": "2024-01-01"})
+        out = res.structured_content
         assert (
             out["hint"] == "no unscoped documents; pass scope= one of [team-a, team-b]"
         )

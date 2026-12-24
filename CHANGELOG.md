@@ -8,10 +8,12 @@ All notable changes to Recensio are recorded here. The project follows
 - MCP: `list_scopes` (scope -> document count) and `list_documents` (filter by
   scope, kind, key prefix and the dates versions came into force; key,
   title, kind, version count and latest effective date; paged) tools. The
-  server's instructions name the store's scopes at startup, and when every
-  document is scoped, `search`, `what_changed` and `list_documents` called
-  without a scope return their empty result with a `hint` naming the scopes
-  (document lookups add it to the "no document" error). Results with a
+  server's instructions name the store's scopes at startup. When every
+  document is scoped, `search` without a scope searches every scope, ranks
+  the merged hits by the embedder's similarity to the query and reports
+  `scopes_searched` and `hits_per_scope`; `what_changed` and
+  `list_documents` without a scope return their empty result with a `hint`
+  naming the scopes (document lookups add it to the "no document" error). Results with a
   scope, or in a store with unscoped documents, are unchanged; a pinned
   `--scope` names only itself. `build_server(..., scopes=...)` and
   `recensio.mcp.tools.scope_counts(ledger)`.

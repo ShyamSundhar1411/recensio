@@ -449,8 +449,12 @@ async def test_scope_hint_when_every_document_is_scoped():
     tools = RecensioTools(ledger)
     hint = "no unscoped documents; pass scope= one of [drones, sdk]"
 
+    # A search without a scope covers every scope; each hit names its own.
     out = await tools.search("night flight", as_of="2022-01-01")
-    assert out["hits"] == [] and out["hint"] == hint
+    assert out["hits"] and "hint" not in out
+    assert out["scopes_searched"] == ["drones", "sdk"]
+    assert {h["scope"] for h in out["hits"]} <= {"drones", "sdk"}
+    assert sum(out["hits_per_scope"].values()) == len(out["hits"])
     out = await tools.search("night flight", as_of="2022-01-01", scope="drones")
     assert out["hits"] and "hint" not in out
     out = await tools.search("no such words anywhere", as_of="2022-01-01", scope="sdk")
@@ -473,7 +477,7 @@ async def test_scope_hint_when_every_document_is_scoped():
         "global", "Global", "Applies everywhere.", effective_from=D(2016, 1, 1)
     )
     out = await tools.search("night flight", as_of="2022-01-01")
-    assert "hint" not in out
+    assert "hint" not in out and "scopes_searched" not in out
     with pytest.raises(NotFound) as e:
         await tools.resolve_document("part-107", as_of="2022-01-01")
     assert "pass scope=" not in str(e.value)
@@ -555,7 +559,7 @@ async def test_instructions_name_the_scopes():
     async with Client(build_server(ledger, scopes=counts)) as client:
         text = client.instructions
         assert "Scopes in this knowledge base: drones (1 documents), sdk (3" in text
-        assert "pass `scope` on each call" in text
+        assert "A search without one covers every scope" in text
         res = await client.call_tool("list_scopes", {})
         assert res.structured_content["scopes"][1] == {"scope": "sdk", "documents": 3}
         res = await client.call_tool(

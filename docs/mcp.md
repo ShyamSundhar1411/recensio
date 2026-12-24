@@ -389,15 +389,27 @@ unscoped documents are visible from every scope. So that an assistant does
 not take "nothing found" for an answer when every document is scoped:
 
 - The server's instructions name the scopes and their document counts at
-  startup, and say to pass `scope` on each call when no document is
-  unscoped.
-- `search`, `what_changed` and `list_documents` called without a scope that
-  come back empty for that reason carry a `hint`, and `resolve_document`,
+  startup.
+- `search` without a scope, when every document is scoped, searches every
+  scope and merges the hits. Each scope is searched on its own in-force
+  snapshot; fusion scores do not compare across scopes, so the merged hits
+  are ranked by the server's embedder (the `--embedder`, else the hashing
+  embedder) by similarity to the query. Each hit carries its `scope`, and
+  the result says which scopes were searched:
+
+  ```json
+  {"scope": null, "scopes_searched": ["sdk-openai-python", "us-drones"],
+   "hits_per_scope": {"us-drones": 4, "sdk-openai-python": 1}, "hits": [...]}
+  ```
+
+  Pass `scope` to search one.
+- `what_changed` and `list_documents` called without a scope that come back
+  empty for that reason carry a `hint`, and `resolve_document`,
   `document_history`, `diff_versions` and `impact` add it to their "no
   document" error:
 
   ```json
-  {"hits": [], "hint": "no unscoped documents; pass scope= one of [sdk-openai-python, us-drones]"}
+  {"changes": [], "hint": "no unscoped documents; pass scope= one of [sdk-openai-python, us-drones]"}
   ```
 
   Results with a scope, or in a store with unscoped documents, are

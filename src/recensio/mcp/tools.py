@@ -18,6 +18,7 @@ from recensio.dag import LedgerError
 from recensio.impact import SavedQuery, impact
 from recensio.ledger import Edit, Ledger, NotFound
 from recensio.model import Document, Resolution, SegmentView, Version
+from recensio.retrieval.embed import Embedder, HashingEmbedder, cosine
 from recensio.retrieval.hit import Hit
 from recensio.retrieval.pipeline import Pipeline
 
@@ -188,8 +189,10 @@ class RecensioTools:
         attest_key: bytes | str | None = None,
         pipeline: Pipeline | None = None,
         max_segments: int = 20,
+        embedder: Embedder | None = None,
     ) -> None:
         self.ledger = ledger
+        self.embedder = embedder or HashingEmbedder()
         self.scope_resolver = scope_resolver
         self.read_only = read_only
         self._attest_key = attest_key
@@ -291,7 +294,50 @@ class RecensioTools:
             "scope": use,
             "hits": [hit_json(h) for h in hits],
         }
+        if not hits and use is None and self.scope_resolver is None:
+            searched = await self._every_scope(query, k, on, known)
+            if searched is not None:
+                out.update(searched)
+                return out
         return await self._hinted(out, not hits, use)
+
+    async def _every_scope(
+        self, query: str, k: int, on: date, known: datetime | None
+    ) -> dict[str, Any] | None:
+        """No scope was given and every document is scoped: search every scope.
+
+        Each scope is searched on its own (its own in-force snapshot) and the
+        hits are ranked by the embedder's similarity to the query (fusion
+        scores do not compare across scopes); each hit names its scope.
+        """
+        counts = await scope_counts(self.ledger)
+        named = sorted(s for s in counts if s is not None)
+        if not named or counts.get(None):
+            return None
+        merged: list[Hit] = []
+        for s in named:
+            merged += await self.ledger.search(
+                query, k, as_of=on, scope=s, known_at=known, pipeline=self.pipeline
+            )
+        # Scores are only comparable within one scope (fusion ranks), so the
+        # merged hits are ordered by how close each passage is to the query.
+        if merged:
+            q, *vs = await self.embedder.embed([query] + [h.text for h in merged])
+            near = {id(h): cosine(q, v) for h, v in zip(merged, vs)}
+            merged.sort(key=lambda h: near[id(h)], reverse=True)
+        top = merged[:k]
+        found: dict[str, int] = {}
+        for h in top:
+            found[str(h.scope)] = found.get(str(h.scope), 0) + 1
+        return {
+            "scope": None,
+            "scopes_searched": named,
+            "hits_per_scope": found,
+            "note": "no scope given: searched every scope and ranked the hits by "
+            "similarity to the query; "
+            "pass scope= to search one",
+            "hits": [hit_json(h) for h in top],
+        }
 
     async def _hinted(
         self, out: dict[str, Any], empty: bool, use: str | None

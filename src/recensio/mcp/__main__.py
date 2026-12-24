@@ -200,6 +200,7 @@ async def serve(args: argparse.Namespace) -> None:
         attest_key=key,
         pipeline=pipeline,
         scopes=counts,
+        embedder=embedder,
     )
     await server.run_stdio_async()
 

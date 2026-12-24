@@ -17,6 +17,7 @@ from mcp.types import ToolAnnotations
 from recensio.dag import LedgerError
 from recensio.ledger import Ledger
 from recensio.mcp.tools import READ_TOOLS, WRITE_TOOLS, RecensioTools, ScopeResolver
+from recensio.retrieval.embed import Embedder
 from recensio.retrieval.pipeline import Pipeline
 
 INSTRUCTIONS = """\
@@ -46,8 +47,8 @@ def scopes_note(counts: Mapping[str | None, int]) -> str:
     tail = (
         f" {unscoped} unscoped documents are visible from every scope."
         if unscoped
-        else " Every document belongs to a scope: pass `scope` on each call, or"
-        " nothing is found."
+        else " Every document belongs to a scope: pass `scope` to search one."
+        " A search without one covers every scope; other tools need it."
     )
     return f"\nScopes in this knowledge base: {listed}.{tail}\n"
 
@@ -58,7 +59,7 @@ DESCRIPTIONS = {
         "the knowledge base may answer. Pass as_of = the date of the case or "
         "event in question (it defaults to today, which is wrong for past or "
         "future cases). Each hit carries its document, version number, the dates "
-        "it is valid between (valid_to null = still in force), why it was found "
+        "it is valid between (valid_to null = still in force), its scope, why it was found "
         "(exact, lexical, dense, graph) and, for graph hits, the path of "
         "relations that reached it."
     ),
@@ -161,6 +162,7 @@ def build_server(
     pipeline: Pipeline | None = None,
     instructions: str | None = None,
     scopes: Mapping[str | None, int] | None = None,
+    embedder: Embedder | None = None,
 ) -> MCPServer:
     """An MCP server exposing the ledger to agents.
 
@@ -172,6 +174,8 @@ def build_server(
     is kept in memory only. `pipeline` overrides the retrieval pipeline.
     `scopes` (scope -> document count, None for unscoped; see
     `recensio.mcp.tools.scope_counts`) are named in the instructions.
+    `embedder` ranks hits when a search without a scope covers every scope
+    (default: the hashing embedder).
     """
     tools = RecensioTools(
         ledger,
@@ -179,6 +183,7 @@ def build_server(
         read_only=read_only,
         attest_key=attest_key,
         pipeline=pipeline,
+        embedder=embedder,
     )
     text = (instructions or INSTRUCTIONS) + (scopes_note(scopes) if scopes else "")
     server = MCPServer(name=name, instructions=text)

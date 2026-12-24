@@ -5,6 +5,8 @@ All notable changes to Recensio are recorded here. The project follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-24
+
 - Planned searches with `EXPLAIN` (`recensio.plan`). `optimizer=` on
   `Ledger.search`, `Pipeline.search`, `HybridRetriever` and `evaluate`
   (`Ledger(optimizer=...)` sets a default) plans the search. The options:

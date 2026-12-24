@@ -10,7 +10,7 @@ Tracing is off until you call `tracing.instrument()`. Without the extra
 installed nothing is imported and every hook is a single check.
 
 ```bash
-pip install "recensio[otel] @ git+https://github.com/ShyamSundhar1411/recensio"
+pip install "recensio[otel]"
 pip install opentelemetry-sdk opentelemetry-exporter-otlp-proto-http
 ```
 

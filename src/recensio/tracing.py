@@ -49,9 +49,7 @@ from typing import Any, Callable, Iterator, Mapping, Sequence
 
 CONTENT_MODES = ("none", "retrieval", "all")
 BACKENDS = ("langfuse", "langsmith", "openinference", "generic")
-INSTALL = (
-    'pip install "recensio[otel] @ git+https://github.com/ShyamSundhar1411/recensio"'
-)
+INSTALL = 'pip install "recensio[otel]"'
 
 # Our kinds, and what each backend calls them.
 _LANGSMITH_KIND = {"retriever": "retriever", "span": "chain", "chain": "chain"}

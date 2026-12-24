@@ -3,6 +3,7 @@
 </p>
 
 <p align="center">
+  <a href="https://pypi.org/project/recensio/"><img alt="PyPI" src="https://img.shields.io/pypi/v/recensio?style=flat-square&color=10b981"></a>
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-34d399?style=flat-square"></a>
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-2dd4bf?style=flat-square&logo=python&logoColor=white">
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-a3e635?style=flat-square">
@@ -144,18 +145,21 @@ Anything an agent reads that changes over time:
 
 ## Quickstart
 
-Not on PyPI yet; install from GitHub.
+Install from [PyPI](https://pypi.org/project/recensio/):
 
 ```bash
 # core
-pip install "recensio @ git+https://github.com/ShyamSundhar1411/recensio"
+pip install recensio
 # SQL storage, MCP server
-pip install "recensio[sqlalchemy,mcp] @ git+https://github.com/ShyamSundhar1411/recensio"
+pip install "recensio[sqlalchemy,mcp]"
 # only if you use the Chroma adapter
 pip install chromadb
 
 # or with uv
-uv add "recensio[sqlalchemy,mcp] @ git+https://github.com/ShyamSundhar1411/recensio"
+uv add "recensio[sqlalchemy,mcp]"
+
+# the development version, from GitHub
+pip install "recensio @ git+https://github.com/ShyamSundhar1411/recensio"
 ```
 
 ```python

@@ -27,11 +27,11 @@ answer   30 days (Refund policy, v1, in force 1 Jan to 1 Sep 2025;
 
 ## Install
 
-Recensio is **not on PyPI**. Install it from GitHub with the `sqlalchemy`
-(SQL stores) and `mcp` (the official MCP Python SDK) extras:
+Install Recensio from [PyPI](https://pypi.org/project/recensio/) with the
+`sqlalchemy` (SQL stores) and `mcp` (the official MCP Python SDK) extras:
 
 ```bash
-pip install "recensio[sqlalchemy,mcp] @ git+https://github.com/ShyamSundhar1411/recensio"
+pip install "recensio[sqlalchemy,mcp]"
 ```
 
 Then check that the server starts:
@@ -46,7 +46,7 @@ config below can use this form as its command:
 
 ```bash
 uv run --no-project \
-  --with "recensio[sqlalchemy,mcp] @ git+https://github.com/ShyamSundhar1411/recensio" \
+  --with "recensio[sqlalchemy,mcp]" \
   python -m recensio.mcp --store sqlite:////absolute/path/kb.sqlite
 ```
 
@@ -101,7 +101,7 @@ Everything after `--` is the server's command line. With uv:
 
 ```bash
 claude mcp add recensio -- uv run --no-project \
-  --with "recensio[sqlalchemy,mcp] @ git+https://github.com/ShyamSundhar1411/recensio" \
+  --with "recensio[sqlalchemy,mcp]" \
   python -m recensio.mcp --store sqlite:////absolute/path/app.sqlite --prefix kb_
 ```
 

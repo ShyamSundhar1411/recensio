@@ -5,6 +5,10 @@ All notable changes to Recensio are recorded here. The project follows
 
 ## [Unreleased]
 
+- Docs, README, site and error messages install from PyPI
+  (`pip install recensio`); the GitHub install stays as the development
+  version.
+
 ## [0.2.1] - 2026-12-24
 
 - First release on PyPI (`pip install recensio`). Project links (homepage,

@@ -95,11 +95,11 @@ the theme, `?` lists the shortcuts.
 
 ## Run it
 
-Not on PyPI yet; install from GitHub.
+Install from [PyPI](https://pypi.org/project/recensio/):
 
 ```bash
-pip install "recensio[studio] @ git+https://github.com/ShyamSundhar1411/recensio"
-# or: uv add "recensio[studio] @ git+https://github.com/ShyamSundhar1411/recensio"
+pip install "recensio[studio]"
+# or: uv add "recensio[studio]"
 
 python -m recensio.studio --demo                         # a built-in demo store
 python -m recensio.studio --store sqlite:///kb.sqlite    # your store, read-only
@@ -181,7 +181,7 @@ and `--write` on a non-loopback host needs `--auth`.
 FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends git \
  && rm -rf /var/lib/apt/lists/*
-RUN pip install --no-cache-dir "recensio[studio] @ git+https://github.com/ShyamSundhar1411/recensio"
+RUN pip install --no-cache-dir "recensio[studio]"
 EXPOSE 8765
 CMD ["python", "-m", "recensio.studio", "--demo", "--host", "0.0.0.0", "--port", "8765"]
 ```

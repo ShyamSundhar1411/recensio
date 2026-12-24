@@ -24,18 +24,21 @@ less context, all of it grounded, and nothing to reconcile.
 
 ## Install
 
-Not on PyPI yet; install from GitHub.
+Install from [PyPI](https://pypi.org/project/recensio/):
 
 ```bash
 # core: depends only on pydantic
-pip install "recensio @ git+https://github.com/ShyamSundhar1411/recensio"
+pip install recensio
 # SQL storage, MCP server
-pip install "recensio[sqlalchemy,mcp] @ git+https://github.com/ShyamSundhar1411/recensio"
+pip install "recensio[sqlalchemy,mcp]"
 # only if you use the Chroma adapter
 pip install chromadb
 
 # or with uv
-uv add "recensio[sqlalchemy,mcp] @ git+https://github.com/ShyamSundhar1411/recensio"
+uv add "recensio[sqlalchemy,mcp]"
+
+# the development version, from GitHub
+pip install "recensio @ git+https://github.com/ShyamSundhar1411/recensio"
 ```
 
 ## Sixty seconds

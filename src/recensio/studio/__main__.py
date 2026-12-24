@@ -19,15 +19,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from recensio.cli import add_dense_args, dense, load, say
 from recensio.mcp.__main__ import DEFAULT_PREFIX, open_existing
 from recensio.studio.api import DEFAULT_ATTENTION
 
 LOOPBACK = {"localhost", "127.0.0.1", "::1"}
-
-
-def say(message: str) -> None:
-    """A line on stderr: the console's own messages stay out of stdout."""
-    sys.stderr.write(message + "\n")
 
 
 def is_loopback(host: str) -> bool:
@@ -37,16 +33,6 @@ def is_loopback(host: str) -> bool:
         return ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
-
-
-def load(spec: str) -> Any:
-    module, _, attr = spec.partition(":")
-    if not attr:
-        raise SystemExit(f"expected module:attribute, got {spec!r}")
-    obj: Any = importlib.import_module(module)
-    for part in attr.split("."):
-        obj = getattr(obj, part)
-    return obj
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -68,14 +54,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=os.environ.get("RECENSIO_PREFIX", DEFAULT_PREFIX),
         help="Table prefix of the store (default rc_, env RECENSIO_PREFIX)",
     )
-    p.add_argument(
-        "--chroma", help="Path of a persistent Chroma directory (dense channel)"
-    )
-    p.add_argument("--collection", help="Chroma collection name (with --chroma)")
-    p.add_argument(
-        "--embedder",
-        help="module:factory returning the embedder the index was filled with",
-    )
+    add_dense_args(p)
     p.add_argument(
         "--extractor",
         help="module:attribute, an entity extractor (or a factory returning one)",
@@ -151,34 +130,6 @@ async def open_store(args: argparse.Namespace):
         else None
     )
     return ledger, edges
-
-
-def dense(args: argparse.Namespace) -> tuple[Any, Any]:
-    embedder = load(args.embedder)() if args.embedder else None
-    if not args.chroma:
-        return embedder, None
-    if not args.collection:
-        raise SystemExit("--chroma needs --collection")
-    try:
-        import chromadb
-        from chromadb.config import Settings
-    except ImportError as e:
-        raise SystemExit(
-            "--chroma needs chromadb: pip install chromadb"
-        ) from e
-    from recensio.adapters.chroma import ChromaIndex
-
-    client = chromadb.PersistentClient(
-        path=args.chroma, settings=Settings(anonymized_telemetry=False)
-    )
-    collection = client.get_collection(args.collection)
-    filled_by = (collection.metadata or {}).get("embedder")
-    if filled_by and embedder is not None and filled_by != embedder.name:
-        say(
-            f"warning: the collection was filled by {filled_by!r}, queries use "
-            f"{embedder.name!r}",
-        )
-    return embedder, ChromaIndex(collection)
 
 
 async def serve(args: argparse.Namespace) -> None:

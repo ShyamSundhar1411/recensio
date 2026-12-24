@@ -89,7 +89,8 @@ async def test_initialize_and_read_only_tools(store):
         assert {t.name for t in tools} == set(READ_TOOLS)
         for t in tools:
             assert t.annotations.read_only_hint is True
-            assert t.description and t.input_schema["properties"]
+            assert t.description
+            assert t.input_schema["properties"] or t.name == "list_scopes"
 
 
 async def test_write_tools_appear_with_write(store):
@@ -381,3 +382,38 @@ async def test_chroma_is_the_dense_channel(tmp_path):
         timeout=60,
     )
     assert done.returncode != 0 and "no collection 'nope'" in done.stderr
+
+
+async def test_scopes_in_the_instructions(tmp_path):
+    from recensio.store import SqlAlchemyStore
+
+    path = tmp_path / "scoped.sqlite"
+    store = SqlAlchemyStore(f"sqlite+aiosqlite:///{path}")
+    await store.create_all()
+    ledger = Ledger(store, segmenter=Lines())
+    for key, scope in (("a1", "team-a"), ("a2", "team-a"), ("b1", "team-b")):
+        await ledger.create_document(
+            key, key, f"Text of {key}.", effective_from=D(2025, 1, 1), scope=scope
+        )
+    await store.engine.dispose()
+    url = f"sqlite:///{path}"
+    async with mcp_server("--store", url) as session:
+        init = await session.initialize()
+        assert (
+            "Scopes in this knowledge base: team-a (2 documents), "
+            "team-b (1 documents)." in init.instructions
+        )
+        res = await session.call_tool(
+            "search", {"query": "text", "as_of": "2025-06-01"}
+        )
+        out = res.structured_content
+        assert out["hits"] == []
+        assert (
+            out["hint"] == "no unscoped documents; pass scope= one of [team-a, team-b]"
+        )
+    async with mcp_server("--store", url, "--scope", "team-b") as session:
+        init = await session.initialize()
+        assert "team-b (1 documents)" in init.instructions
+        assert "team-a" not in init.instructions
+        res = await session.call_tool("list_scopes", {})
+        assert res.structured_content["scopes"] == [{"scope": "team-b", "documents": 1}]

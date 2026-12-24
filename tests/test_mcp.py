@@ -5,6 +5,7 @@ import pytest
 
 from recensio import Ledger, Lines, MemoryStore
 from recensio.attest import EvidenceBundle, verify_bundle
+from recensio.ledger import NotFound
 from recensio.mcp import READ_TOOLS, WRITE_TOOLS, RecensioTools
 from recensio.mcp.tools import ToolInputError, parse_datetime
 
@@ -406,3 +407,163 @@ def test_dense_opens_an_existing_collection_only(tmp_path, capsys):
     assert "filled by 'bge-small', queries use 'hashing'" in err
     dense(parse_args(["--chroma", path, "--collection", "kb_chunks"]))
     assert "pass --embedder" in capsys.readouterr().err
+
+
+async def scoped_ledger():
+    """Every document in a scope: drone rules, and SDK release notes."""
+    ledger = Ledger(MemoryStore(), segmenter=Lines())
+    doc, _ = await ledger.create_document(
+        "part-107",
+        "Small drones",
+        "Night flight needs a waiver.",
+        effective_from=D(2016, 8, 29),
+        scope="drones",
+    )
+    await ledger.ingest(
+        doc.id,
+        "Night flight is allowed with anti-collision lights.",
+        effective_from=D(2021, 4, 21),
+        scope="drones",
+    )
+    for key, on in (("release/1.0", D(2023, 1, 5)), ("release/2.0", D(2024, 2, 1))):
+        await ledger.create_document(
+            key,
+            f"SDK {key}",
+            f"Changes in {key}.",
+            effective_from=on,
+            kind="release-notes",
+            scope="sdk",
+        )
+    await ledger.create_document(
+        "readme",
+        "SDK readme",
+        "Install the SDK.",
+        effective_from=D(2023, 1, 1),
+        scope="sdk",
+    )
+    return ledger
+
+
+async def test_scope_hint_when_every_document_is_scoped():
+    ledger = await scoped_ledger()
+    tools = RecensioTools(ledger)
+    hint = "no unscoped documents; pass scope= one of [drones, sdk]"
+
+    out = await tools.search("night flight", as_of="2022-01-01")
+    assert out["hits"] == [] and out["hint"] == hint
+    out = await tools.search("night flight", as_of="2022-01-01", scope="drones")
+    assert out["hits"] and "hint" not in out
+    out = await tools.search("no such words anywhere", as_of="2022-01-01", scope="sdk")
+    assert "hint" not in out
+
+    out = await tools.what_changed("2016-01-01", "2025-01-01")
+    assert out["changes"] == [] and out["hint"] == hint
+    out = await tools.what_changed("2016-01-01", "2025-01-01", scope="drones")
+    assert len(out["changes"]) == 2 and "hint" not in out
+
+    with pytest.raises(NotFound, match=r"no document 'part-107'.*pass scope="):
+        await tools.resolve_document("part-107", as_of="2022-01-01")
+    with pytest.raises(NotFound, match="pass scope="):
+        await tools.document_history("part-107")
+    r = await tools.resolve_document("part-107", as_of="2022-01-01", scope="drones")
+    assert "anti-collision" in r["text"]
+
+    # Once an unscoped document exists, an empty result is just empty.
+    await ledger.create_document(
+        "global", "Global", "Applies everywhere.", effective_from=D(2016, 1, 1)
+    )
+    out = await tools.search("night flight", as_of="2022-01-01")
+    assert "hint" not in out
+    with pytest.raises(NotFound) as e:
+        await tools.resolve_document("part-107", as_of="2022-01-01")
+    assert "pass scope=" not in str(e.value)
+
+
+async def test_list_scopes_and_documents():
+    ledger = await scoped_ledger()
+    tools = RecensioTools(ledger)
+    assert await tools.list_scopes() == {
+        "scopes": [
+            {"scope": "drones", "documents": 1},
+            {"scope": "sdk", "documents": 3},
+        ],
+        "unscoped_documents": 0,
+    }
+
+    out = await tools.list_documents()
+    assert out["total"] == 0 and out["documents"] == [] and "pass scope=" in out["hint"]
+
+    out = await tools.list_documents(scope="sdk")
+    assert [d["key"] for d in out["documents"]] == [
+        "readme",
+        "release/1.0",
+        "release/2.0",
+    ]
+    out = await tools.list_documents(scope="sdk", kind="release-notes")
+    assert [d["key"] for d in out["documents"]] == ["release/1.0", "release/2.0"]
+    out = await tools.list_documents(
+        scope="sdk",
+        key_prefix="release/",
+        effective_since="2023-06-01",
+        effective_until="2024-06-01",
+    )
+    assert out["total"] == 1 and "hint" not in out
+    (doc,) = out["documents"]
+    assert doc["key"] == "release/2.0" and doc["title"] == "SDK release/2.0"
+    assert doc["kind"] == "release-notes" and doc["scope"] == "sdk"
+    assert doc["versions"] == 1 and doc["latest_effective_from"] == "2024-02-01"
+
+    out = await tools.list_documents(scope="drones")
+    (doc,) = out["documents"]
+    assert doc["versions"] == 2 and doc["latest_effective_from"] == "2021-04-21"
+    out = await tools.list_documents(scope="drones", effective_since="2021-05-01")
+    assert out["total"] == 0 and "hint" not in out
+
+    out = await tools.list_documents(scope="sdk", limit=1, offset=1)
+    assert out["total"] == 3 and [d["key"] for d in out["documents"]] == ["release/1.0"]
+    with pytest.raises(ToolInputError, match="before effective_since"):
+        await tools.list_documents(
+            effective_since="2024-01-01", effective_until="2023-01-01"
+        )
+
+
+async def test_a_pinned_scope_hides_the_others():
+    ledger = await scoped_ledger()
+    tools = RecensioTools(ledger, scope_resolver=lambda _requested: "drones")
+    assert await tools.list_scopes() == {
+        "scopes": [{"scope": "drones", "documents": 1}],
+        "unscoped_documents": 0,
+    }
+    out = await tools.list_documents(scope="sdk")
+    assert out["scope"] == "drones" and [d["key"] for d in out["documents"]] == [
+        "part-107"
+    ]
+    out = await tools.search("no such words anywhere", as_of="2022-01-01")
+    assert "hint" not in out
+
+
+@needs_mcp
+async def test_instructions_name_the_scopes():
+    from mcp import Client
+
+    from recensio.mcp import build_server
+    from recensio.mcp.tools import scope_counts
+
+    ledger = await scoped_ledger()
+    counts = await scope_counts(ledger)
+    assert counts == {"drones": 1, "sdk": 3}
+    async with Client(build_server(ledger, scopes=counts)) as client:
+        text = client.instructions
+        assert "Scopes in this knowledge base: drones (1 documents), sdk (3" in text
+        assert "pass `scope` on each call" in text
+        res = await client.call_tool("list_scopes", {})
+        assert res.structured_content["scopes"][1] == {"scope": "sdk", "documents": 3}
+        res = await client.call_tool(
+            "list_documents", {"scope": "sdk", "key_prefix": "release/"}
+        )
+        assert res.structured_content["total"] == 2
+    async with Client(build_server(ledger, scopes={None: 2, "sdk": 1})) as client:
+        text = client.instructions
+        assert "2 unscoped documents are visible from every scope" in text
+    async with Client(build_server(ledger)) as client:
+        assert "Scopes in" not in client.instructions

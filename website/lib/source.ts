@@ -65,6 +65,7 @@ const rootMeta: VirtualFile = {
       'tracing',
       '...',
       'development',
+      'changelog',
       '---API reference---',
       '...reference',
     ],
@@ -85,6 +86,12 @@ export const source = loader(
 export function sourceUrlOf(page: InferPageType<typeof source>): { url: string; label: string } {
   const own = (page.data as { source?: string }).source;
   if (page.path.startsWith('reference/') && own) return { url: own, label: 'View source' };
+  // docs/changelog.md is a build-time copy of the repository's CHANGELOG.md
+  if (page.path === 'changelog.md')
+    return {
+      url: 'https://github.com/ShyamSundhar1411/recensio/blob/master/CHANGELOG.md',
+      label: 'View on GitHub',
+    };
   return {
     url: `https://github.com/ShyamSundhar1411/recensio/edit/master/docs/${page.path}`,
     label: 'Edit on GitHub',

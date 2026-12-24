@@ -14,3 +14,5 @@ website/content/reference
 website/public/logo.svg
 website/next-env.d.ts
 website/*.tsbuildinfo
+# build-time copy of CHANGELOG.md for the docs site (website/scripts/changelog.mjs)
+docs/changelog.md

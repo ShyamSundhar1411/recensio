@@ -129,10 +129,12 @@ class PointInTime:
         record: Record | None = None
         if ctx.corpus is not None:
             record = ctx.corpus.record(hit.id)
-            if record is None and ctx.known_at is not None and hit.has_provenance():
-                # The corpus is the snapshot known at `known_at`: a record the
-                # ledger governs but that snapshot lacks was recorded later (a
-                # correction made after `known_at`), so it was not known then.
+            if record is None and hit.has_provenance():
+                # The corpus is the snapshot known at `known_at` (or now): a
+                # record the ledger governs but that snapshot lacks was not
+                # known then (recorded later), or is gone (a withdrawn
+                # version, which a store keeps closed to nothing, e.g. with
+                # `rc_valid_to` 0, which the hit's metadata reads as open).
                 return False
         if record is None and hit.has_provenance():
             record = hit.record()

@@ -404,6 +404,51 @@ async def test_wrap_auto_never_pushes_a_known_at_search():
         assert rag.wheres[-1] is not None
 
 
+class MirrorStore:
+    """A host store kept by the ledger's change sets the way `ChromaSink`
+    keeps one: a rewritten or withdrawn interval is closed to nothing
+    (`rc_valid_to` 0), never deleted. Its search takes no `where`."""
+
+    def __init__(self):
+        self.rows = {}
+
+    async def apply(self, change):
+        from recensio.records import OPEN_END, date_int
+
+        for r in change.added:
+            self.rows[r.id] = (r.text, r.flat())
+        for rid, valid_to in change.updated:
+            self.rows[rid][1]["rc_valid_to"] = date_int(valid_to, OPEN_END)
+        for rid in change.removed:
+            self.rows[rid][1]["rc_valid_to"] = 0
+
+    async def search(self, query, k):
+        return [
+            {"id": i, "text": t, "metadata": dict(md)}
+            for i, (t, md) in self.rows.items()
+        ][:k]
+
+
+async def test_post_filtering_drops_a_withdrawn_version_the_store_kept():
+    # Before 0.3.0 a record closed to nothing (rc_valid_to 0) read as open
+    # when post-filtered, so a withdrawn version's text came back.
+    store = MirrorStore()
+    ledger = Ledger(MemoryStore(), segmenter=Lines(), sinks=[store])
+    doc, _ = await ledger.create_document(
+        "p", "P", "a\nb", effective_from=D(2026, 1, 1)
+    )
+    v2 = await ledger.ingest(doc.id, "a\nB", effective_from=D(2026, 6, 1))
+    await ledger.withdraw(v2.id, "typo")
+    for fused in (False, True):
+        hits = await ledger.wrap(store, with_ledger=fused).search(
+            "a b", k=10, as_of=D(2026, 7, 1)
+        )
+        assert sorted(h.text for h in hits) == ["a", "b"]
+    rows = await store.search("", 10)
+    kept = await ledger.post_filter(rows, D(2026, 7, 1))
+    assert sorted(h.text for h in kept) == ["a", "b"]
+
+
 async def test_external_chunks_with_keys_version_by_key():
     ledger = Ledger(MemoryStore())
     chunks = ExternalChunks()

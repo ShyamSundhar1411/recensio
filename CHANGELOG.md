@@ -9,6 +9,72 @@ signatures added, changed or removed; "None" when there are none) and the full
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
+> Qdrant, LanceDB, pgvector, LangChain and LlamaIndex integrations
+
+### Why
+
+Recensio should drop into the vector stores and frameworks people already
+run. Until now only Chroma had a sink, and Qdrant and SQL had filter
+translators but no way to write records or serve `wrap`, so adopting
+Recensio on Qdrant, LanceDB or Postgres meant writing that glue by hand. The
+LangChain retriever took its point in time only at construction, and
+LlamaIndex had nothing.
+
+### API changes
+
+- Added: extras `qdrant` (`qdrant-client`), `lancedb` (`lancedb`), `pgvector`
+  (`psycopg[binary]`) and `llamaindex` (`llama-index-core`). Each adapter
+  imports its client lazily, so the core gains no dependency.
+- Added: `recensio.adapters.qdrant`: `QdrantSink(client, collection, embedder,
+  *, text_key="text", vector_name=None)`, `QdrantIndex`, `QdrantRetriever`
+  (`async search(query, k, where=None)`), `to_qdrant_filter(f)` and
+  `point_id(record_id)`.
+- Added: `recensio.adapters.lancedb`: `LanceDBSink(db_or_table, embedder,
+  name="recensio", *, columns=None)`, `LanceDBIndex`, `LanceDBRetriever` and
+  `to_lancedb(f)` (a LanceDB `where` string).
+- Added: `recensio.adapters.pgvector`: `PgVectorSink(conn, embedder,
+  table="recensio_records")`, `PgVectorIndex` (with `create_table(dimensions,
+  extension=True)`), `PgVectorRetriever` and `to_pgvector(f)` (a WHERE
+  fragment with `%s` placeholders and its parameters).
+- Added: `recensio.adapters.llamaindex`: `RecensioRetriever(ledger=None, *,
+  wrapped=None, k=6, as_of=None, known_at=None, scope=None, pipeline=None)`, a
+  LlamaIndex `BaseRetriever` with `at(as_of=..., known_at=..., scope=...,
+  k=...)`, and `to_node(hit, as_of=None, known_at=None)`.
+- Added: each store retriever declares its filter translator as
+  `retriever.translate` and its dialect as `retriever.where_dialect`.
+- Changed: `recensio.adapters.langchain.RecensioRetriever` takes `as_of`,
+  `known_at`, `scope` and `k` per call (`ainvoke(query, as_of=...)`, or as
+  configurable fields), and `ledger` is optional when `wrapped` is given.
+  `to_document(hit, as_of=None, known_at=None)` gains the two optional
+  arguments.
+- Removed: none.
+
+### Changes
+
+- Qdrant, LanceDB and pgvector each get a sink (records upserted with the
+  `rc_*` metadata, closed rather than deleted, deleted only on purge and
+  evict), a `VectorIndex` for `Dense` channels, a retriever for
+  `ledger.wrap(retriever, pushdown=True, translate=retriever.translate)` and
+  a filter translator. Retrievers accept a `recensio.filters` tree or a
+  filter in the store's own dialect. Sinks and retrievers take an embedder
+  or any function `texts -> vectors`.
+- `to_pgvector` binds every value (and JSONB key) as a parameter; `to_lancedb`
+  writes checked SQL literals with quotes escaped and backtick-quoted
+  columns. Both keep rows without a field for `ne` and `nin`, as `matches`
+  does.
+- `recensio.filters.to_qdrant` now writes `nin` as `must_not` + `match.any`.
+  Qdrant's `match.except` dropped points without the field, so a record with
+  no basis lost the `"*"` date of a per-basis `as_of`.
+- LangChain documents and LlamaIndex nodes carry the citation, version,
+  validity dates and the `as_of` / `known_at` the search answered for. The
+  LlamaIndex LLM view shows only the citation. Sync `invoke` / `retrieve`
+  work inside a running event loop.
+- New guide, Integrations (`docs/integrations.md`), with a runnable snippet
+  per integration, in the docs site nav; the new modules are in the API
+  reference.
+
 ## [0.2.4] - 2026-12-26
 
 > `known_at` fixes for wrapped retrievers

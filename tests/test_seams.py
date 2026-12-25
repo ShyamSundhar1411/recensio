@@ -21,6 +21,7 @@ from recensio import (
     to_qdrant,
     to_sql,
 )
+from recensio.filters import Cmp
 from recensio.records import GLOBAL_TAG
 
 D = date
@@ -154,6 +155,10 @@ def test_filter_translations():
     }
     qd = to_qdrant(f)
     assert {"key": "rc_valid_to", "range": {"gt": 20260601}} in qd["must"][1]["must"]
+    # nin keeps points without the field, as `matches` does (not `match.except`)
+    assert to_qdrant(Cmp("basis", "nin", ["signed"])) == {
+        "must": [{"must_not": [{"key": "basis", "match": {"any": ["signed"]}}]}]
+    }
 
 
 def test_per_basis_dates():

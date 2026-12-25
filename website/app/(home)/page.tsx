@@ -12,8 +12,71 @@ import { SceneFrame } from '@/components/home/scene-frame';
 import { Sky } from '@/components/home/sky';
 import { SmoothScroll } from '@/components/home/smooth-scroll';
 import { TimeConsole } from '@/components/home/time-console';
-import { repoUrl, tagline } from '@/lib/shared';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Metadata } from 'next';
+import { pageMetadata } from '@/lib/metadata';
+import { appName, pypiUrl, repoUrl, siteDescription, siteUrl, tagline } from '@/lib/shared';
 import '@/components/home/home.css';
+
+export const metadata: Metadata = pageMetadata({
+  title: `${appName}: ${tagline.charAt(0).toLowerCase()}${tagline.slice(1).replace(/\.$/, '')}`,
+  description: siteDescription,
+  path: '/',
+  type: 'website',
+});
+
+/** The released version, read from pyproject.toml at build time (the site is built from master). */
+function version(): string | undefined {
+  try {
+    const toml = readFileSync(join(process.cwd(), '..', 'pyproject.toml'), 'utf8');
+    return /^version\s*=\s*"([^"]+)"/m.exec(toml)?.[1];
+  } catch {
+    return undefined;
+  }
+}
+
+/** Structured data for search engines: the library as source code and as an installable package. */
+function JsonLd() {
+  const v = version();
+  const common = {
+    name: appName,
+    description: siteDescription,
+    url: pypiUrl,
+    sameAs: [`${siteUrl}/`, repoUrl],
+    license: 'https://opensource.org/licenses/MIT',
+    ...(v ? { version: v } : {}),
+  };
+  const data = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'SoftwareSourceCode',
+        ...common,
+        codeRepository: repoUrl,
+        programmingLanguage: { '@type': 'ComputerLanguage', name: 'Python' },
+        runtimePlatform: 'Python 3.11+',
+      },
+      {
+        '@type': 'SoftwareApplication',
+        ...common,
+        applicationCategory: 'DeveloperApplication',
+        operatingSystem: 'Linux, macOS, Windows',
+        downloadUrl: pypiUrl,
+        installUrl: pypiUrl,
+        ...(v ? { softwareVersion: v } : {}),
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+      },
+    ],
+  };
+  return (
+    <script
+      type="application/ld+json"
+      // JSON with "<" escaped, so the text cannot close the script element
+      dangerouslySetInnerHTML={{ __html: JSON.stringify(data).replace(/</g, '\\u003c') }}
+    />
+  );
+}
 
 /**
  * TOPPLE SCENE: the interactive "how it works" scene, the same one docs/index.md embeds.
@@ -286,6 +349,7 @@ function SectionHead({
 export default function HomePage() {
   return (
     <div className="flex flex-1 flex-col">
+      <JsonLd />
       <SmoothScroll />
 
       {/* hero: the sky, the claim, and the product under it */}

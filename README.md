@@ -346,6 +346,9 @@ Using `impact()` and `attest()` from Python is covered in
 
 | Guide | What's inside |
 |---|---|
+| [Quickstart in 5 minutes](docs/quickstart.md) | Install, two versions, search as of two dates, `known_at`, wrap a Chroma retriever |
+| [When do you need Recensio?](docs/when-to-use.md) | When a date filter in your store is enough and when it is not, from the VersionQA benchmark |
+| [Recipes](docs/recipes.md) | Withdraw a wrong version, record a backdated correction, attest an answer |
 | [Concepts](docs/concepts.md) | Documents, segments, versions, the DAG, resolution, the metadata schema |
 | [Integrating with your RAG](docs/integration.md) | Filter, post-filter or wrap; change sets and sinks; stores; HTTP; LangChain; customising |
 | [Retrieval](docs/retrieval.md) | Channels, fusion, presets, entities and the graph |

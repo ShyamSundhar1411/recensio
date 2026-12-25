@@ -5,6 +5,12 @@ export const description =
 export const docsRoute = '/docs';
 export const basePath = process.env.NEXT_PUBLIC_BASE_PATH ?? '';
 export const siteUrl = 'https://shyamsundhar1411.github.io/recensio';
+/** The landing page's meta description: what it is, for search results and link previews. */
+export const siteDescription =
+  'Recensio is an MIT-licensed Python library: a bitemporal ledger between your vector store and your RAG pipeline. Ask any question as of a date (valid time) or as known at a past moment (knowledge time).';
+/** The link-preview image (1200x630), in public/. */
+export const ogImage = 'og.png';
+export const pypiUrl = 'https://pypi.org/project/recensio/';
 
 export const gitConfig = {
   user: 'ShyamSundhar1411',

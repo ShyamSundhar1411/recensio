@@ -11,7 +11,7 @@ signatures added, changed or removed; "None" when there are none) and the full
 
 ## [0.3.0] - 2026-12-26
 
-> `wrap` keeps your retriever's ranking and pushes the date filter down when it can
+> Safe `wrap` defaults (your retriever's ranking, filter pushed down when it can), property-tested guarantees, a quickstart and honest guidance on when you need Recensio
 
 ### Why
 
@@ -27,6 +27,12 @@ tied with or beat the date filter every time (0.796, 0.788, 0.530). A user
 who calls `ledger.wrap(retriever)` with no options should never do worse
 than filtering the store by date, so that is now the default, and fusion is
 opt-in.
+
+New users had no short path from `pip install` to a working point-in-time
+search on their own retriever, and no measured answer to "is my store's date
+filter enough?". The docs site had no sitemap, canonical links or per-page
+descriptions, so search engines indexed it poorly and link previews showed
+the same line on every page.
 
 ### API changes
 
@@ -64,6 +70,23 @@ opt-in.
 - The Chroma example's host retriever declares `recensio_translate =
   "chroma"`, so `wrap` pushes the date filter into the collection.
 - Docs: the new `wrap` defaults and when to turn fusion on.
+- New guides: Quickstart in 5 minutes (install, two versions, `as_of`,
+  `known_at`, wrapping a Chroma retriever), When do you need Recensio? (when a
+  date filter is enough and when it is not, from the VersionQA and
+  StreamingQA benchmarks; filter mode first, keyword fusion only after
+  measuring) and Recipes (withdraw a wrong version, record a backdated
+  correction, attest an answer).
+- `tests/test_docs_snippets.py` runs every Python snippet on the quickstart
+  and recipes pages and checks the output each one shows.
+- Docs site: `sitemap.xml` and `robots.txt`, a meta description, canonical
+  link, Open Graph and Twitter card (with a 1200x630 preview image) on every
+  page, and `SoftwareSourceCode`/`SoftwareApplication` JSON-LD on the landing
+  page. Guides without a summary line (evaluation, query, tracing) got one;
+  the overview and changelog pages got descriptions.
+- Search-engine ownership tokens can be set with the `GOOGLE_SITE_VERIFICATION`
+  and `BING_SITE_VERIFICATION` repository variables, which the docs workflow
+  passes to the build.
+- The landing page title keeps "AI" in capitals.
 
 ## [0.2.4] - 2026-12-26
 

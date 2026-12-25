@@ -81,6 +81,9 @@ asyncio.run(main())
 
 | Guide | What's inside |
 |---|---|
+| [Quickstart in 5 minutes](quickstart.md) | Install, two versions, search as of two dates, `known_at`, wrap a Chroma retriever |
+| [When do you need Recensio?](when-to-use.md) | When a date filter in your store is enough and when it is not, from the VersionQA benchmark |
+| [Recipes](recipes.md) | Withdraw a wrong version, record a backdated correction, attest an answer |
 | [Concepts](concepts.md) | Documents, segments, versions, the DAG, resolution, the metadata schema |
 | [Integrating with your RAG](integration.md) | Filter, post-filter or wrap; change sets and sinks; stores; HTTP; LangChain |
 | [Retrieval](retrieval.md) | Channels, fusion, presets, entities and the graph |

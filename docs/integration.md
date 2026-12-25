@@ -49,6 +49,9 @@ near-identical text never take candidate slots; every hit is still checked.
 Without `pushdown`, `wrap` asks for `k * oversample` candidates and drops
 those not in force.
 
+Qdrant, LanceDB and pgvector have the same sink, a retriever that takes
+`where` and a filter translator; see [Integrations](integrations.md).
+
 `examples/overlay_chroma.py` runs the whole path against an existing Chroma
 collection: `uv run --with chromadb python examples/overlay_chroma.py`. Without
 chromadb installed, the Chroma step is skipped and the rest still runs.
@@ -75,6 +78,10 @@ The built-in sinks:
   evict. Create the collection with `metadata={"hnsw:space": "cosine"}`, so
   scores are cosine similarity. Pass an `embedder` to supply the vectors
   yourself; Chroma then never loads an embedding model of its own.
+- `QdrantSink`, `LanceDBSink` and `PgVectorSink` (extras `[qdrant]`,
+  `[lancedb]`, `[pgvector]`): the same for those stores, each with an index
+  and a `search(query, k, where)` retriever for `wrap`. See
+  [Integrations](integrations.md).
 - `SqlEdgeSink(engine, prefix="rc_")` (extra `[sqlalchemy]`): keeps the graph
   as an adjacency table, `{prefix}edges`, with validity intervals.
   `await sink.graph(as_of=..., scope=...)` loads the edges valid on a date
@@ -121,8 +128,13 @@ run by default) and archive.
 from recensio.adapters.langchain import RecensioRetriever
 
 retriever = RecensioRetriever(ledger=ledger, k=6, as_of=as_of, scope="tenant-a")
-docs = await retriever.ainvoke("refund window")   # Documents with rc_* metadata
+docs = await retriever.ainvoke("refund window")   # Documents with provenance metadata
+older = await retriever.ainvoke("refund window", as_of=date(2025, 6, 1))
 ```
+
+`as_of`, `known_at`, `scope` and `k` can be set per call, and each document
+carries its version, validity dates and citation. A LlamaIndex retriever does
+the same; see [Integrations](integrations.md).
 
 ## Customising for your project
 

@@ -1,5 +1,9 @@
 # Evaluating retrieval
 
+> Measure any retriever against a golden set, check that answers come from the right version, compare runs and gate CI on regressions.
+>
+> [← Home](index.md)
+
 `recensio.eval` measures any retriever against a golden set, compares two
 runs, gates CI on regressions, and traces retrievals in production.
 

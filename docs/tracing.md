@@ -1,5 +1,9 @@
 # Tracing with LangSmith and Langfuse
 
+> OpenTelemetry spans for search, resolve, writes, query parsing and evaluation, shown in Langfuse, LangSmith or any OTLP backend.
+>
+> [← Home](index.md)
+
 `recensio.tracing` emits OpenTelemetry spans for search, resolve, writes,
 query parsing and evaluation runs. Langfuse and LangSmith both ingest
 OpenTelemetry, so one setup serves either (or any other OTLP backend), and

@@ -1120,10 +1120,22 @@ class Ledger:
         with_ledger: bool = True,
         oversample: int = 4,
         unknown: str = "keep",
+        pushdown: bool = False,
+        translate: Any = None,
     ) -> "WrappedRetriever":
         """Put point-in-time (and optionally the ledger's exact and BM25
-        channels) on top of any `async search(query, k)` retriever."""
-        return WrappedRetriever(self, retriever, with_ledger, oversample, unknown)
+        channels) on top of any `async search(query, k)` retriever.
+
+        By default the retriever is asked for `k * oversample` candidates and
+        those not in force are dropped afterwards. With `pushdown=True` the
+        point-in-time filter is passed to the retriever as `where=` (turned
+        into the store's own filter language by `translate`, e.g.
+        `recensio.filters.to_chroma`), so the store ranks only records in force
+        and a superseded copy never takes a candidate slot. Every hit is still
+        checked afterwards. The retriever's `search` must accept `where`."""
+        return WrappedRetriever(
+            self, retriever, with_ledger, oversample, unknown, pushdown, translate
+        )
 
     # -- change sets -------------------------------------------------------------
 
@@ -1763,11 +1775,15 @@ class WrappedRetriever:
         with_ledger: bool,
         oversample: int,
         unknown: str,
+        pushdown: bool = False,
+        translate: Any = None,
     ) -> None:
         self.ledger = ledger
         self.pipeline = external(
             retriever,
             with_ledger=with_ledger,
+            pushdown=pushdown,
+            translate=translate,
             oversample=oversample,
             filter=PointInTime(unknown),
         )

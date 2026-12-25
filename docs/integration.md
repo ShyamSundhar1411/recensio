@@ -35,6 +35,20 @@ There are three ways in, so any retriever fits:
 | Post-filter | `await ledger.post_filter(hits, as_of, scope)` | your retriever returns only ids or metadata |
 | Wrap | `ledger.wrap(retriever)` | you want oversampling, filtering and RRF fusion with the ledger's exact and BM25 channels done for you |
 
+If your retriever's `search` accepts a metadata filter, let `wrap` push the
+point-in-time filter into the store instead of filtering afterwards:
+
+```python
+from recensio.filters import to_chroma
+
+pit = ledger.wrap(my_retriever, pushdown=True, translate=to_chroma)
+```
+
+The store then ranks only records in force, so superseded copies of
+near-identical text never take candidate slots; every hit is still checked.
+Without `pushdown`, `wrap` asks for `k * oversample` candidates and drops
+those not in force.
+
 `examples/overlay_chroma.py` runs the whole path against an existing Chroma
 collection: `uv run --with chromadb python examples/overlay_chroma.py`. Without
 chromadb installed, the Chroma step is skipped and the rest still runs.

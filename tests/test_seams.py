@@ -219,6 +219,62 @@ async def test_wrap_drops_a_superseded_segment():
     ]
 
 
+class FilteringRAG(FakeRAG):
+    """A host store that applies a metadata filter when it is given one."""
+
+    def __init__(self, records):
+        super().__init__(records)
+        self.wheres = []
+
+    async def search(self, query, k, where=None):
+        from recensio.filters import matches
+
+        self.wheres.append(where)
+        rows = [r for r in self.records if where is None or matches(where, r.flat())]
+        return [
+            {"id": r.id, "text": r.text, "score": 0.9 - i * 0.01, "metadata": r.flat()}
+            for i, r in enumerate(rows)
+        ][:k]
+
+
+async def test_wrap_pushdown_passes_the_filter_to_the_store():
+    ledger = await _two_versions()
+    rag = FilteringRAG(await ledger.records())
+    wrapped = ledger.wrap(rag, with_ledger=False, pushdown=True)
+    hits = await wrapped.search("refund window", k=5, as_of=D(2026, 6, 1))
+    assert rag.wheres and rag.wheres[-1] is not None
+    texts = [h.text for h in hits]
+    assert "refund window: 14 days" in texts and "refund window: 30 days" not in texts
+    # the store only ever returned records in force
+    assert all(h.valid_from <= D(2026, 6, 1) for h in hits)
+    # default stays post-filtering: no filter reaches the store
+    plain = FilteringRAG(await ledger.records())
+    await ledger.wrap(plain, with_ledger=False).search(
+        "refund", k=5, as_of=D(2026, 6, 1)
+    )
+    assert plain.wheres == [None]
+
+
+async def test_wrap_pushdown_translates_and_needs_where():
+    from recensio.filters import to_chroma
+
+    ledger = await _two_versions()
+    seen = []
+
+    class ChromaLike(FakeRAG):
+        async def search(self, query, k, where=None):
+            seen.append(where)
+            return await super().search(query, k)
+
+    wrapped = ledger.wrap(
+        ChromaLike(await ledger.records()), pushdown=True, translate=to_chroma
+    )
+    await wrapped.search("refund", k=3, as_of=D(2026, 6, 1))
+    assert isinstance(seen[-1], dict)  # the Chroma `where` dialect
+    with pytest.raises(ValueError, match="accepts `where`"):
+        ledger.wrap(FakeRAG([]), pushdown=True)
+
+
 async def test_external_chunks_with_keys_version_by_key():
     ledger = Ledger(MemoryStore())
     chunks = ExternalChunks()

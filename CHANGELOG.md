@@ -5,6 +5,19 @@ All notable changes to Recensio are recorded here. The project follows
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-26
+
+- `Ledger.wrap(retriever, pushdown=True, translate=...)` passes the
+  point-in-time filter to the host store as `where=` (in the store's own
+  dialect through `translate`, e.g. `recensio.filters.to_chroma`), so the
+  store ranks only records in force instead of returning `k * oversample`
+  candidates that are filtered afterwards. Superseded copies no longer take
+  candidate slots, which matters when many versions share near-identical
+  text. Every hit is still checked afterwards; the default stays
+  post-filtering, and `pushdown=True` with a store whose `search` takes no
+  `where` raises `ValueError`. `recensio.retrieval.pipeline.external` takes the
+  same two options.
+
 ## [0.2.2] - 2026-12-24
 
 - PyPI description: a plain project page (`README.pypi.md`) with absolute

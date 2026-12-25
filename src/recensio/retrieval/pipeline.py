@@ -623,9 +623,23 @@ def hybrid_graph(
     )
 
 
-def external(retriever: Searchable, *, with_ledger: bool = True, **kwargs) -> Pipeline:
-    """An existing retriever, optionally fused with the exact and BM25 channels."""
-    channels: list[Channel] = [External(retriever)]
+def external(
+    retriever: Searchable,
+    *,
+    with_ledger: bool = True,
+    pushdown: bool = False,
+    translate: Any = None,
+    **kwargs,
+) -> Pipeline:
+    """An existing retriever, optionally fused with the exact and BM25 channels.
+    With `pushdown`, the point-in-time filter is passed to the retriever as
+    `where=` (through `translate`, if given) instead of only post-filtering."""
+    channel = External(retriever, pushdown=pushdown, translate=translate)
+    if pushdown and not channel.can_push:
+        raise ValueError(
+            "pushdown=True needs a retriever whose search() accepts `where`"
+        )
+    channels: list[Channel] = [channel]
     if with_ledger:
         channels += [Exact(), BM25()]
     return Pipeline(channels, **kwargs)

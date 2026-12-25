@@ -3,9 +3,28 @@
 All notable changes to Recensio are recorded here. The project follows
 [Semantic Versioning](https://semver.org/).
 
+Each release has a one-line headline, **Why** it was made, its **API changes** (public names and
+signatures added, changed or removed; "None" when there are none) and the full
+**Changes**. The docs site shows the same entries with a release timeline.
+
 ## [Unreleased]
 
 ## [0.2.3] - 2026-12-26
+
+> Filter pushdown in `wrap`
+
+### Why
+
+A benchmark on versioned UK legislation showed `wrap` ranking the right document first less often than the same store with a metadata filter. `wrap` asked the host for `k * oversample` candidates and dropped those not in force afterwards; when many versions share near-identical text, superseded copies filled those slots. Pushing the filter into the store removes the gap.
+
+### API changes
+
+- Added: `pushdown` and `translate` keyword arguments on `Ledger.wrap(retriever, *, pushdown=False, translate=None, ...)`.
+- Added: the same two keyword arguments on `recensio.retrieval.pipeline.external(retriever, *, pushdown=False, translate=None, ...)`.
+- Changed: none. Defaults keep the previous behaviour.
+- Removed: none.
+
+### Changes
 
 - `Ledger.wrap(retriever, pushdown=True, translate=...)` passes the
   point-in-time filter to the host store as `where=` (in the store's own
@@ -20,6 +39,18 @@ All notable changes to Recensio are recorded here. The project follows
 
 ## [0.2.2] - 2026-12-24
 
+> PyPI page fixed
+
+### Why
+
+The PyPI project page showed broken images and raw diagram code, and its summary read poorly. This release fixes the published description only.
+
+### API changes
+
+None.
+
+### Changes
+
 - PyPI description: a plain project page (`README.pypi.md`) with absolute
   links and no diagrams, a shorter summary, and classifiers for supported
   Python versions and topics. The GitHub README is unchanged.
@@ -30,12 +61,44 @@ All notable changes to Recensio are recorded here. The project follows
 
 ## [0.2.1] - 2026-12-24
 
+> On PyPI
+
+### Why
+
+Make Recensio installable with `pip install recensio`: first PyPI release, published automatically from release tags.
+
+### API changes
+
+None.
+
+### Changes
+
 - First release on PyPI (`pip install recensio`). Project links (homepage,
   documentation, changelog, issues) in the package metadata. Releases are
   published from GitHub Actions with PyPI trusted publishing when a `vX.Y.Z`
   tag is pushed. No code changes from 0.2.0.
 
 ## [0.2.0] - 2026-12-24
+
+> Snapshot ranking, EXPLAIN, MCP, Studio
+
+### Why
+
+A search at a past date could rank superseded or not-yet-valid copies above the version in force, and nothing explained how a search ran. This release makes retrieval at a date rank like an index of that date's snapshot, adds planned searches with EXPLAIN, and opens Recensio to agents and tooling: MCP, Studio, tracing and evaluation.
+
+### API changes
+
+- Added: `optimizer=` on `Ledger.search`, `Pipeline.search`, `HybridRetriever` and `evaluate`; `Ledger(optimizer=...)`.
+- Added: `recensio.plan` (`Plan`, `Decision`, `Preset`, `Tuned`; optimizers `"rule"`, `"cost"`, `"legacy"`, `"fast"`, `"balanced"`, `"audit-exact"`), `Ledger.explain(..., analyze=False)`, `recensio.plan.tune.tune` and `python -m recensio.eval tune`.
+- Added: `recensio.query.stopwords.QuestionWords`; `Pipeline(query_rewrite=..., filter_stage=..., dedupe=...)`; `RRF(tiebreak=...)`; `BM25(prefilter=...)`, `Exact(prefilter=...)`; `Dedupe`; `Hit.duplicates`; `Hit.citation()`.
+- Added: `External(retriever, pushdown=..., translate=...)`; `attest(..., plan=...)`; `Ledger.epoch`; `Ledger.corpus(cached=True)`; `segment.Windows` and `windows=` on `Ledger`, `Corpus` and `HybridRetriever`.
+- Added: `recensio.tracing.instrument(..., capture_content=..., backends=...)`; `recensio.studio` (`mount_studio`); `recensio.query` (`ExpandingRetriever`); `recensio.eval` (`evaluate`, `temporal_probes`, `assert_no_regression`); `Pipeline.search(..., trace=SearchTrace())`; `SqlEdgeSink`; `recensio.impact.impact` and `ImpactReport`.
+- Added: MCP tools `list_scopes` and `list_documents`; `build_server(..., scopes=...)`; `recensio.mcp.tools.scope_counts`; `python -m recensio.mcp` options `--chroma`, `--collection`, `--embedder`, `--prefix`, `--write`, `--key-env`.
+- Changed: the point-in-time filter applies to each channel before fusion, and BM25 and Exact push it down, so rankings at a date change (`prefilter=False` restores the old candidates).
+- Changed: equal RRF scores break on normalised channel scores before the record id; repeated passages are collapsed by default; long records are searched as windows by default.
+- Removed: the `chroma` extra (install `chromadb` yourself).
+
+### Changes
 
 - Planned searches with `EXPLAIN` (`recensio.plan`). `optimizer=` on
   `Ledger.search`, `Pipeline.search`, `HybridRetriever` and `evaluate`
@@ -209,7 +272,17 @@ All notable changes to Recensio are recorded here. The project follows
 
 ## [0.1.0] - 2026-12-23
 
-First release.
+> First release
+
+### Why
+
+First release: a bitemporal ledger for document revisions, so retrieval returns the text in force on a date (and as known at a time) instead of whatever version ranks highest.
+
+### API changes
+
+Initial public API: `Ledger`, segmenters (`Lines`, `Paragraphs`, `ExternalChunks`), sinks (`CallbackSink`, `IndexSink`, `ChromaSink`), filter translators, `post_filter`, `wrap`, retrieval channels and presets, `HybridRetriever`, stores (`MemoryStore`, `SqlAlchemyStore`) and the optional FastAPI router.
+
+### Changes
 
 - Version DAG of documents stored as segment-level set differences
   (add, remove, move) with fractional order keys; patience diff; three-way

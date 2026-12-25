@@ -44,7 +44,12 @@ Versioning is semantic, starting at 0.1.0. To release a version:
 
 1. Bump `version` in `pyproject.toml` and `__version__` in
    `src/recensio/__init__.py`.
-2. Add a `CHANGELOG.md` entry.
+2. Add a `CHANGELOG.md` entry: `## [X.Y.Z] - YYYY-MM-DD`, a one-line
+   headline (`> ...`), then `### Why` (the reason for the release),
+   `### API changes` (public names and signatures added, changed or removed,
+   or "None") and `### Changes`. `tests/test_changelog.py` enforces it, and
+   the docs site's changelog page builds its release timeline from these
+   entries (`website/scripts/changelog.mjs`).
 3. Tag `vX.Y.Z` and push the tag. The `publish` workflow checks that the tag
    matches the package version, builds the wheel and source archive, and
    uploads them to PyPI with trusted publishing (no stored token). PyPI never

@@ -19,6 +19,8 @@ jobs:
         run: |
           version=$(uv run --no-project --python 3.12 python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
           test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, package $version"; exit 1; }
+      - name: The changelog has this release (headline, Why, API changes, Changes)
+        run: uv run --all-extras pytest -q tests/test_changelog.py
       - name: Test
         run: uv run --all-extras pytest -q
       - name: Build

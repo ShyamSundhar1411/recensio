@@ -1117,22 +1117,33 @@ class Ledger:
         self,
         retriever: Searchable,
         *,
-        with_ledger: bool = True,
+        with_ledger: bool = False,
         oversample: int = 4,
         unknown: str = "keep",
-        pushdown: bool = False,
+        pushdown: bool | str = "auto",
         translate: Any = None,
     ) -> "WrappedRetriever":
-        """Put point-in-time (and optionally the ledger's exact and BM25
-        channels) on top of any `async search(query, k)` retriever.
+        """Make any `async search(query, k)` retriever point-in-time.
 
-        By default the retriever is asked for `k * oversample` candidates and
-        those not in force are dropped afterwards. With `pushdown=True` the
-        point-in-time filter is passed to the retriever as `where=` (turned
-        into the store's own filter language by `translate`, e.g.
-        `recensio.filters.to_chroma`), so the store ranks only records in force
-        and a superseded copy never takes a candidate slot. Every hit is still
-        checked afterwards. The retriever's `search` must accept `where`."""
+        By default the retriever's own ranking is kept and only records in
+        force are returned, so the result is never worse than filtering the
+        store by date yourself. How the filter runs (`pushdown`):
+
+        - `"auto"` (default): passed to the retriever as `where=` when its
+          `search` accepts `where` and a translator is known: `translate`
+          (a callable such as `recensio.filters.to_chroma`, or a dialect name:
+          "chroma", "elasticsearch", "qdrant", "recensio") or the retriever's
+          own `recensio_translate` attribute. Otherwise (or if the store
+          refuses the filter) `k * oversample` candidates are asked for and
+          those not in force dropped.
+        - `True`: always passed as `where=` (raises if `search` takes no
+          `where`); `False`: always filtered afterwards.
+
+        Every hit is checked afterwards either way, and a `known_at` search
+        is always filtered afterwards (the store holds validity as known now).
+        `with_ledger=True` also fuses the ledger's exact and BM25 channels by
+        RRF: it can help (identifiers, rare terms) or hurt (near-identical
+        versions); measure it on your data. `describe()` says what runs."""
         return WrappedRetriever(
             self, retriever, with_ledger, oversample, unknown, pushdown, translate
         )
@@ -1772,13 +1783,14 @@ class WrappedRetriever:
         self,
         ledger: Ledger,
         retriever: Searchable,
-        with_ledger: bool,
-        oversample: int,
-        unknown: str,
-        pushdown: bool = False,
+        with_ledger: bool = False,
+        oversample: int = 4,
+        unknown: str = "keep",
+        pushdown: bool | str = "auto",
         translate: Any = None,
     ) -> None:
         self.ledger = ledger
+        self.with_ledger = with_ledger
         self.pipeline = external(
             retriever,
             with_ledger=with_ledger,
@@ -1787,6 +1799,17 @@ class WrappedRetriever:
             oversample=oversample,
             filter=PointInTime(unknown),
         )
+
+    def describe(self) -> dict[str, Any]:
+        """What a search runs: the channels, whether they are fused, and where
+        the point-in-time filter runs (`filter`)."""
+        channel = self.pipeline.channels[0]
+        return {
+            "mode": "fusion (rrf)" if self.with_ledger else "retriever only",
+            "channels": [c.name for c in self.pipeline.channels],
+            "filter": channel.mode(),
+            "oversample": self.pipeline.oversample,
+        }
 
     async def search(
         self,

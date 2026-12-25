@@ -206,17 +206,20 @@ class FakeRAG:
 async def test_wrap_drops_a_superseded_segment():
     ledger = await _two_versions()
     rag = FakeRAG(await ledger.records())
-    wrapped = ledger.wrap(rag)
-    hits = await wrapped.search("refund window", k=5, as_of=D(2026, 6, 1))
+    fused = ledger.wrap(rag, with_ledger=True)
+    hits = await fused.search("refund window", k=5, as_of=D(2026, 6, 1))
     texts = [h.text for h in hits]
     assert "refund window: 30 days" not in texts
     assert texts[0] == "refund window: 14 days"
     assert set(hits[0].why) >= {"external", "lexical"}
     assert hits[0].version_number == 2 and hits[0].valid_from == D(2026, 1, 1)
-    bare = ledger.wrap(rag, with_ledger=False)
+    assert fused.describe()["mode"] == "fusion (rrf)"
+    # the default keeps the retriever's own ranking: no fusion
+    bare = ledger.wrap(rag)
     assert [h.why for h in await bare.search("refund", k=1, as_of=D(2026, 6, 1))] == [
         ["external"]
     ]
+    assert bare.describe()["channels"] == ["external"]
 
 
 class FilteringRAG(FakeRAG):
@@ -247,12 +250,12 @@ async def test_wrap_pushdown_passes_the_filter_to_the_store():
     assert "refund window: 14 days" in texts and "refund window: 30 days" not in texts
     # the store only ever returned records in force
     assert all(h.valid_from <= D(2026, 6, 1) for h in hits)
-    # default stays post-filtering: no filter reaches the store
+    # no translator known: the default ("auto") post-filters
     plain = FilteringRAG(await ledger.records())
-    await ledger.wrap(plain, with_ledger=False).search(
-        "refund", k=5, as_of=D(2026, 6, 1)
-    )
+    auto = ledger.wrap(plain)
+    await auto.search("refund", k=5, as_of=D(2026, 6, 1))
     assert plain.wheres == [None]
+    assert auto.describe()["filter"].startswith("post (no translator")
 
 
 async def test_wrap_pushdown_answers_as_known_at_a_backdated_correction():
@@ -304,6 +307,101 @@ async def test_wrap_pushdown_translates_and_needs_where():
     assert isinstance(seen[-1], dict)  # the Chroma `where` dialect
     with pytest.raises(ValueError, match="accepts `where`"):
         ledger.wrap(FakeRAG([]), pushdown=True)
+
+
+class DeclaringRAG(FilteringRAG):
+    """A store that says which filter language its `where` takes."""
+
+    recensio_translate = "recensio"
+
+
+async def test_wrap_auto_pushes_when_the_store_declares_a_translator():
+    ledger = await _two_versions()
+    rag = DeclaringRAG(await ledger.records())
+    wrapped = ledger.wrap(rag)  # pushdown="auto"
+    hits = await wrapped.search("refund window", k=5, as_of=D(2026, 6, 1))
+    assert rag.wheres[-1] is not None
+    assert "refund window: 30 days" not in [h.text for h in hits]
+    assert wrapped.describe()["filter"].startswith("pushdown (native")
+    # an explicit translate= also turns auto pushdown on
+    seen = FilteringRAG(await ledger.records())
+    await ledger.wrap(seen, translate=lambda f: f).search(
+        "refund", k=5, as_of=D(2026, 6, 1)
+    )
+    assert seen.wheres[-1] is not None
+    # a dialect name is accepted too
+    chroma = []
+
+    class ChromaLike(FakeRAG):
+        async def search(self, query, k, where=None):
+            chroma.append(where)
+            return await super().search(query, k)
+
+    await ledger.wrap(ChromaLike(await ledger.records()), translate="chroma").search(
+        "refund", k=3, as_of=D(2026, 6, 1)
+    )
+    assert isinstance(chroma[-1], dict) and "$and" in chroma[-1]
+    with pytest.raises(ValueError, match="unknown filter dialect"):
+        ledger.wrap(seen, translate="mongo")
+
+
+async def test_wrap_auto_falls_back_without_where_or_when_the_store_refuses():
+    ledger = await _two_versions()
+    # no `where` on search: post-filter, even with a translator
+    rag = FakeRAG(await ledger.records())
+    wrapped = ledger.wrap(rag, translate="recensio")
+    hits = await wrapped.search("refund window", k=5, as_of=D(2026, 6, 1))
+    assert "refund window: 14 days" in [h.text for h in hits]
+    assert "refund window: 30 days" not in [h.text for h in hits]
+    assert "takes no `where`" in wrapped.describe()["filter"]
+
+    class Refusing(DeclaringRAG):
+        async def search(self, query, k, where=None):
+            if where is not None:
+                raise ValueError("bad filter")
+            return await super().search(query, k)
+
+    refusing = ledger.wrap(Refusing(await ledger.records()))
+    with pytest.warns(RuntimeWarning, match="refused"):
+        hits = await refusing.search("refund window", k=5, as_of=D(2026, 6, 1))
+    assert "refund window: 14 days" in [h.text for h in hits]
+    assert "refund window: 30 days" not in [h.text for h in hits]
+    assert "refused" in refusing.describe()["filter"]
+    # an explicit pushdown=True does not hide the store's error
+    with pytest.raises(ValueError, match="bad filter"):
+        await ledger.wrap(Refusing(await ledger.records()), pushdown=True).search(
+            "refund", k=5, as_of=D(2026, 6, 1)
+        )
+
+
+async def test_wrap_pushdown_false_never_passes_a_filter():
+    ledger = await _two_versions()
+    rag = DeclaringRAG(await ledger.records())
+    wrapped = ledger.wrap(rag, pushdown=False)
+    hits = await wrapped.search("refund window", k=5, as_of=D(2026, 6, 1))
+    assert rag.wheres == [None]
+    assert "refund window: 30 days" not in [h.text for h in hits]
+    assert wrapped.describe()["filter"] == "post (pushdown=False)"
+    with pytest.raises(ValueError, match="True, False or"):
+        ledger.wrap(rag, pushdown="sometimes")
+
+
+async def test_wrap_auto_never_pushes_a_known_at_search():
+    ledger = Ledger(MemoryStore())
+    doc, _ = await ledger.create_document(
+        "policy", "Policy", "x: 1", effective_from=D(2026, 1, 1)
+    )
+    before_fix = ledger.now()
+    await ledger.ingest(doc.id, "x: 2", effective_from=D(2026, 3, 1))
+    rag = DeclaringRAG(await ledger.records())
+    for fused in (False, True):
+        wrapped = ledger.wrap(rag, with_ledger=fused)
+        then = await wrapped.search("x", k=5, as_of=D(2026, 4, 1), known_at=before_fix)
+        assert [h.text for h in then] == ["x: 1"]
+        assert rag.wheres[-1] is None
+        now = await wrapped.search("x", k=5, as_of=D(2026, 4, 1))
+        assert [h.text for h in now] == ["x: 2"]
+        assert rag.wheres[-1] is not None
 
 
 async def test_external_chunks_with_keys_version_by_key():

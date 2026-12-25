@@ -237,3 +237,31 @@ def _qdrant_condition(f: Filter) -> dict:
     if f.op == "nin":
         return {"key": f.field, "match": {"except": list(f.value)}}
     return {"key": f.field, "range": {f.op: f.value}}
+
+
+def native(f: Filter | None) -> Filter | None:
+    """The filter tree itself, for a store that evaluates `recensio.filters`
+    trees (with `matches`, say)."""
+    return f
+
+
+# Dialect names a retriever may declare (`recensio_translate = "chroma"`) or
+# pass as `translate=` to `Ledger.wrap`.
+TRANSLATORS = {
+    "recensio": native,
+    "chroma": to_chroma,
+    "elasticsearch": to_elasticsearch,
+    "qdrant": to_qdrant,
+}
+
+
+def translator(spec: Any) -> Any:
+    """A callable translator from a dialect name or a callable (None stays None)."""
+    if spec is None or callable(spec):
+        return spec
+    if isinstance(spec, str) and spec in TRANSLATORS:
+        return TRANSLATORS[spec]
+    raise ValueError(
+        f"unknown filter dialect {spec!r}; use one of {sorted(TRANSLATORS)} "
+        "or a callable"
+    )

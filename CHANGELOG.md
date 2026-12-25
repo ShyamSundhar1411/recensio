@@ -9,6 +9,62 @@ signatures added, changed or removed; "None" when there are none) and the full
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
+> `wrap` keeps your retriever's ranking and pushes the date filter down when it can
+
+### Why
+
+Benchmarks showed the old `wrap` default (fusing the host retriever with
+the ledger's exact and BM25 channels, then filtering) could do worse than
+the store's own date filter. Ranking the right document and version first,
+retrieval only: on UK legislation, where many versions are near-identical,
+fusion scored 0.706 against 0.784 for the date filter (a significant drop),
+and on news (StreamingQA) 0.730 against 0.790 (also significant). Fusion
+helped on one of three datasets (software documentation: 0.573 against
+0.523). `wrap` with filtering only and the filter pushed into the store
+tied with or beat the date filter every time (0.796, 0.788, 0.530). A user
+who calls `ledger.wrap(retriever)` with no options should never do worse
+than filtering the store by date, so that is now the default, and fusion is
+opt-in.
+
+### API changes
+
+- Added: `pushdown="auto"` on `Ledger.wrap`, `recensio.retrieval.pipeline.external` and `External`: push the filter when the retriever's `search` accepts `where` and a translator is known, else post-filter.
+- Added: `recensio_translate`, an attribute a retriever may set (a callable, or "chroma", "elasticsearch", "qdrant", "recensio") to declare the filter language its `where` takes.
+- Added: `translate=` also accepts those dialect names; `recensio.filters.translator`, `recensio.filters.native` and `recensio.filters.TRANSLATORS`.
+- Added: `WrappedRetriever.describe()`; `External.translator`, `External.pushable`, `External.mode()`.
+- Changed: `Ledger.wrap(retriever, *, with_ledger=False, pushdown="auto", ...)`; the defaults were `with_ledger=True, pushdown=False`. Pass `with_ledger=True` for the old fusion.
+- Changed: `recensio.retrieval.pipeline.external(retriever, *, with_ledger=False, pushdown="auto", ...)`; the defaults were `with_ledger=True, pushdown=False`. `External` keeps `pushdown=False`.
+- Changed: a hit the ledger governs whose record the ledger's snapshot lacks is dropped by the point-in-time filter with or without `known_at` (before, only with `known_at`).
+- Removed: none.
+
+### Changes
+
+- `ledger.wrap(retriever)` returns your retriever's hits in its own order,
+  only those in force. With `pushdown="auto"`, the point-in-time filter goes
+  to the store as `where=` when its `search` accepts `where` and a
+  translator is known (`translate=`, or the retriever's
+  `recensio_translate`); otherwise `k * oversample` candidates are asked for
+  and those not in force dropped. If the store raises on the pushed filter,
+  `"auto"` warns and post-filters from then on. `pushdown=True` still raises
+  for a store without `where`; `pushdown=False` always post-filters. Every
+  hit is still checked afterwards, and `known_at` searches still never push
+  down. `describe()` reports the mode and where the filter runs.
+- The cost optimizer pushes the filter into an `"auto"` store only when a
+  translator is known.
+- Fixed: a store kept by `ChromaSink` closes a withdrawn or rewritten
+  interval to nothing (`rc_valid_to` 0) instead of deleting it; read back
+  from a hit's metadata that meant "open", so a post-filtered `wrap` (and
+  `Ledger.post_filter`) returned a withdrawn version's text. Found by the
+  new property tests.
+- Property-based tests (`hypothesis`, a dev dependency) generate random
+  histories with backdated corrections and withdrawals and check every
+  search against `Ledger.resolve`.
+- The Chroma example's host retriever declares `recensio_translate =
+  "chroma"`, so `wrap` pushes the date filter into the collection.
+- Docs: the new `wrap` defaults and when to turn fusion on.
+
 ## [0.2.4] - 2026-12-26
 
 > `known_at` fixes for wrapped retrievers

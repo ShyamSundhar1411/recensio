@@ -1,6 +1,6 @@
 [project]
 name = "recensio"
-version = "0.2.4"
+version = "0.3.0"
 description = "A bitemporal knowledge ledger for RAG: version history and point-in-time retrieval for AI agents."
 readme = "README.pypi.md"
 requires-python = ">=3.11"

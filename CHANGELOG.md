@@ -9,6 +9,51 @@ signatures added, changed or removed; "None" when there are none) and the full
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
+> Agent tools without MCP: `recensio.agent_tools`
+
+### Why
+
+The MCP tools were only reachable through an MCP client. An application
+that runs its own agent loop (an OpenAI-compatible or Anthropic tool-calling
+loop, or a benchmark harness) had to rebuild the tool schemas and call the
+handlers by hand. `recensio.agent_tools` gives the same tools as plain tool
+definitions and one dispatcher.
+
+### API changes
+
+- Added: `recensio.agent_tools` with `openai_tools(names=None, *, read_only=True)`,
+  `anthropic_tools(names=None, *, read_only=True)`,
+  `await call(ledger, name, arguments, *, read_only=True, raise_errors=False, **options)`,
+  `AgentTools(ledger, *, names=None, read_only=True, **options)` (`.openai()`,
+  `.anthropic()`, `await .call(name, arguments, *, raise_errors=False)`),
+  `parameters(name)`, `description(name)`, `tool_names(read_only=True)`,
+  `SYSTEM_PROMPT`, `DATE_NOTE` and the `UnknownTool` error.
+- Changed: `INSTRUCTIONS` and `DESCRIPTIONS` now live in `recensio.mcp.tools`
+  (no MCP dependency); `recensio.mcp.server` still exports both.
+- Removed: none.
+
+### Changes
+
+- `recensio.agent_tools` exposes the MCP server's read tools (and, with
+  `read_only=False`, its write tools) as JSON-schema tool specs in the
+  OpenAI function format and the Anthropic tool format. The schemas come
+  from the `RecensioTools` handler signatures; optional arguments are plain
+  typed properties (no nullable unions), which every function-calling API
+  accepts. Descriptions are the server's, plus a note on every tool that
+  takes `as_of` or `known_at` to pass the date the question is about.
+- `call` / `AgentTools.call` validate the arguments (a dict or the model's
+  JSON string; numbers given for version references are accepted) and run
+  the same `RecensioTools` handlers the MCP server registers. An unknown
+  tool, invalid arguments or a ledger error come back as
+  `{"error": "Type: message"}` for the model to correct, or raise with
+  `raise_errors=True`.
+- The MCP server's behaviour, tools, schemas and descriptions are
+  unchanged.
+- Docs: "Use from any agent loop" on the agents page, with a minimal
+  tool-calling loop.
+
 ## [0.2.4] - 2026-12-26
 
 > `known_at` fixes for wrapped retrievers

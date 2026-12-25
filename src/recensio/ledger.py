@@ -1015,7 +1015,7 @@ class Ledger:
         unknown: str = "keep",
     ) -> list[Hit]:
         """Drop hits (ids or metadata from any retriever) not in force at `as_of`."""
-        corpus = await self.corpus(scope)
+        corpus = await self.corpus(scope, cached=True)
         ctx = Context(
             corpus=corpus,
             as_of=as_of,
@@ -1056,7 +1056,7 @@ class Ledger:
         opt = resolve_optimizer(optimizer if optimizer is not None else self.optimizer)
         pipe = pipeline or self._default_pipeline()
         if opt is None:
-            corpus = await self.corpus(scope, known_at)
+            corpus = await self.corpus(scope, known_at, cached=True)
             hits = await pipe.search(
                 query, k, corpus=corpus, as_of=as_of, scope=scope, known_at=known_at
             )
@@ -1797,7 +1797,7 @@ class WrappedRetriever:
         scope: str | None = None,
         known_at: datetime | None = None,
     ) -> list[Hit]:
-        corpus = await self.ledger.corpus(scope, known_at)
+        corpus = await self.ledger.corpus(scope, known_at, cached=True)
         return await self.pipeline.search(
             query, k, corpus=corpus, as_of=as_of, scope=scope, known_at=known_at
         )

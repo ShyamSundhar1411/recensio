@@ -42,7 +42,7 @@ the same line on every page.
 - Added: `WrappedRetriever.describe()`; `External.translator`, `External.pushable`, `External.mode()`.
 - Changed: `Ledger.wrap(retriever, *, with_ledger=False, pushdown="auto", ...)`; the defaults were `with_ledger=True, pushdown=False`. Pass `with_ledger=True` for the old fusion.
 - Changed: `recensio.retrieval.pipeline.external(retriever, *, with_ledger=False, pushdown="auto", ...)`; the defaults were `with_ledger=True, pushdown=False`. `External` keeps `pushdown=False`.
-- Changed: a hit the ledger governs whose record the ledger's snapshot lacks is dropped by the point-in-time filter with or without `known_at` (before, only with `known_at`).
+- Changed: `Record.from_flat` reads `rc_valid_to` 0 (closed to nothing) as an empty interval, never in force; before, it read as open.
 - Removed: none.
 
 ### Changes
@@ -62,8 +62,8 @@ the same line on every page.
 - Fixed: a store kept by `ChromaSink` closes a withdrawn or rewritten
   interval to nothing (`rc_valid_to` 0) instead of deleting it; read back
   from a hit's metadata that meant "open", so a post-filtered `wrap` (and
-  `Ledger.post_filter`) returned a withdrawn version's text. Found by the
-  new property tests.
+  `Ledger.post_filter`) returned a withdrawn version's text. Such a record
+  now reads as an empty interval. Found by the new property tests.
 - Property-based tests (`hypothesis`, a dev dependency) generate random
   histories with backdated corrections and withdrawals and check every
   search against `Ledger.resolve`.

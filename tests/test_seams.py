@@ -439,14 +439,24 @@ async def test_post_filtering_drops_a_withdrawn_version_the_store_kept():
     )
     v2 = await ledger.ingest(doc.id, "a\nB", effective_from=D(2026, 6, 1))
     await ledger.withdraw(v2.id, "typo")
+    # a passage only the store holds, from a document this ledger does not
+    # govern, in force by its own metadata: kept (the MCP --chroma path)
+    outside = {
+        "rc_doc": "outside",
+        "rc_segment": "o1",
+        "rc_scope": "__global__",
+        "rc_valid_from": 20260101,
+        "rc_valid_to": 99991231,
+    }
+    store.rows["outside-1"] = ("o", outside)
     for fused in (False, True):
         hits = await ledger.wrap(store, with_ledger=fused).search(
             "a b", k=10, as_of=D(2026, 7, 1)
         )
-        assert sorted(h.text for h in hits) == ["a", "b"]
+        assert sorted(h.text for h in hits) == ["a", "b", "o"]
     rows = await store.search("", 10)
     kept = await ledger.post_filter(rows, D(2026, 7, 1))
-    assert sorted(h.text for h in kept) == ["a", "b"]
+    assert sorted(h.text for h in kept) == ["a", "b", "o"]
 
 
 async def test_external_chunks_with_keys_version_by_key():

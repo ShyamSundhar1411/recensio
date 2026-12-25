@@ -9,6 +9,34 @@ signatures added, changed or removed; "None" when there are none) and the full
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-26
+
+> `known_at` fixes for wrapped retrievers
+
+### Why
+
+The knowledge-time benchmark showed that a wrapped retriever searched with
+`known_at` could still return text recorded after `known_at` (a correction
+made later), below rank 1, and that 0.2.3's filter pushdown made it miss the
+text that was in force as known then. Both broke the promise that a search
+"as known at" a time answers only from what was recorded by then.
+
+### API changes
+
+None. Searches without `known_at` are unchanged.
+
+### Changes
+
+- A wrapped retriever searched with `known_at` drops hits the ledger governs
+  but that the snapshot known at `known_at` lacks, so text recorded later (a
+  correction made after `known_at`) is no longer returned. Hits the ledger
+  does not govern still follow `unknown`.
+- `wrap(pushdown=True)` (and an `External` channel with pushdown) no longer
+  pushes the filter into the store when `known_at` is given. The store holds
+  validity as known now, so a version superseded later by a backdated
+  correction would be filtered out although it was in force as known then;
+  those searches post-filter instead.
+
 ## [0.2.3] - 2026-12-26
 
 > Filter pushdown in `wrap`

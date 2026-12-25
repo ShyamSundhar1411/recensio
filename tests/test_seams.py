@@ -255,6 +255,37 @@ async def test_wrap_pushdown_passes_the_filter_to_the_store():
     assert plain.wheres == [None]
 
 
+async def test_wrap_pushdown_answers_as_known_at_a_backdated_correction():
+    ledger = Ledger(MemoryStore())
+    doc, _ = await ledger.create_document(
+        "policy", "Policy", "x: 1", effective_from=D(2026, 1, 1)
+    )
+    before_fix = ledger.now()
+    # recorded later, effective from an earlier date: a backdated correction
+    await ledger.ingest(doc.id, "x: 2", effective_from=D(2026, 3, 1))
+    on = D(2026, 4, 1)
+    rag = FilteringRAG(await ledger.records())
+    wrapped = ledger.wrap(rag, with_ledger=False, pushdown=True)
+    then = await wrapped.search("x", k=5, as_of=on, known_at=before_fix)
+    assert [h.text for h in then] == ["x: 1"]
+    assert rag.wheres[-1] is None  # no store filter for a known_at search
+    now = await wrapped.search("x", k=5, as_of=on)
+    assert [h.text for h in now] == ["x: 2"]
+    assert rag.wheres[-1] is not None
+
+
+async def test_wrap_known_at_drops_text_recorded_later():
+    ledger = Ledger(MemoryStore())
+    doc, _ = await ledger.create_document(
+        "policy", "Policy", "x: 1", effective_from=D(2026, 1, 1)
+    )
+    before_fix = ledger.now()
+    await ledger.ingest(doc.id, "x: 2", effective_from=D(2026, 3, 1))
+    wrapped = ledger.wrap(FakeRAG(await ledger.records()), with_ledger=False)
+    then = await wrapped.search("x", k=5, as_of=D(2026, 4, 1), known_at=before_fix)
+    assert [h.text for h in then] == ["x: 1"]
+
+
 async def test_wrap_pushdown_translates_and_needs_where():
     from recensio.filters import to_chroma
 

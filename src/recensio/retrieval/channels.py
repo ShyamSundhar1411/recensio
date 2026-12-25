@@ -306,7 +306,13 @@ class External:
         return self.pushdown and self.can_push
 
     async def retrieve(self, query: str, ctx: Context) -> list[Hit]:
-        f = ctx.filter() if self.prefilter else None
+        # An external store holds each record's validity as known now. With
+        # `known_at`, a record superseded later by a backdated correction was
+        # still in force as known then, but the store's filter would drop it,
+        # so the search falls back to post-filtering (the pipeline still checks
+        # every hit against the snapshot known at `known_at`).
+        push = self.prefilter and ctx.known_at is None
+        f = ctx.filter() if push else None
         if f is not None:
             where = self.translate(f) if self.translate else f
             items = await self.retriever.search(query, ctx.limit, where=where)

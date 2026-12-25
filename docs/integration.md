@@ -33,21 +33,74 @@ There are three ways in, so any retriever fits:
 |---|---|---|
 | Push down | `await ledger.filter_for(as_of, scope)`, then `to_chroma`, `to_sql`, `to_elasticsearch` or `to_qdrant` | your index filters on metadata |
 | Post-filter | `await ledger.post_filter(hits, as_of, scope)` | your retriever returns only ids or metadata |
-| Wrap | `ledger.wrap(retriever)` | you want oversampling, filtering and RRF fusion with the ledger's exact and BM25 channels done for you |
+| Wrap | `ledger.wrap(retriever)` | you want the filtering (and, optionally, fusion with the ledger's exact and BM25 channels) done for you |
 
-If your retriever's `search` accepts a metadata filter, let `wrap` push the
-point-in-time filter into the store instead of filtering afterwards:
+### What `wrap` does by default
+
+`ledger.wrap(retriever)` keeps your retriever's own ranking and returns only
+records in force, so it never does worse than filtering the store by date
+yourself. Where the point-in-time filter runs is set by `pushdown`:
+
+| `pushdown` | The filter |
+|---|---|
+| `"auto"` (default) | goes to the store as `where=` when its `search` accepts `where` and a translator is known; otherwise `wrap` asks for `k * oversample` candidates and drops those not in force |
+| `True` | always goes to the store as `where=` (raises if `search` takes no `where`) |
+| `False` | always runs afterwards |
+
+A translator is known when you pass one, or when your retriever declares
+the filter language its `where` takes:
 
 ```python
-from recensio.filters import to_chroma
+pit = ledger.wrap(my_retriever, translate="chroma")   # or recensio.filters.to_chroma
 
-pit = ledger.wrap(my_retriever, pushdown=True, translate=to_chroma)
+class MyRetriever:
+    recensio_translate = "chroma"   # "chroma", "elasticsearch", "qdrant", "recensio" or a callable
+    async def search(self, query, k, where=None): ...
 ```
 
-The store then ranks only records in force, so superseded copies of
-near-identical text never take candidate slots; every hit is still checked.
-Without `pushdown`, `wrap` asks for `k * oversample` candidates and drops
-those not in force.
+With the filter in the store, it ranks only records in force, so superseded
+copies of near-identical text never take candidate slots. If the store
+raises on the filter, `"auto"` warns once and filters afterwards from then
+on. Either way every hit is checked again, and a `known_at` search always
+filters afterwards: the store holds each record's validity as known now,
+not as known then. `pit.describe()` says which mode runs:
+
+```python
+>>> pit.describe()
+{'mode': 'retriever only', 'channels': ['external'],
+ 'filter': 'pushdown (to_chroma; known_at searches post-filter)', 'oversample': 4}
+```
+
+### When to turn fusion on
+
+`ledger.wrap(retriever, with_ledger=True)` also fuses the ledger's exact and
+BM25 channels with your retriever by reciprocal rank fusion (the default
+before 0.3.0). On three benchmarks (retrieval only, rank 1 right document
+and version) it helped on one and hurt on two:
+
+- software documentation: fusion 0.573 against 0.523 for the store's date
+  filter;
+- UK legislation, many near-identical versions: fusion 0.706 against 0.784
+  (filter-only `wrap` with pushdown: 0.796);
+- news (StreamingQA): fusion 0.730 against 0.790 (filter-only `wrap`:
+  0.788).
+
+Fusion tends to help when queries name identifiers or rare terms your
+embeddings miss, and to hurt when many versions share near-identical text.
+Decide on your own data: build one factory per setting and compare them on
+a golden set:
+
+```bash
+python -m recensio.eval run --golden golden.jsonl --pipeline mymod:filtered --out a.json
+python -m recensio.eval run --golden golden.jsonl --pipeline mymod:fused --out b.json
+python -m recensio.eval diff a.json b.json
+```
+
+Here `mymod:filtered` returns `ledger.wrap(store)` and `mymod:fused`
+returns `ledger.wrap(store, with_ledger=True)`. `python -m recensio.eval
+tune --pipeline mymod:fused ...` also accepts a wrapped retriever and shows
+how far tuned fusion weights move nDCG on a held-out split, but the
+`run`/`diff` comparison is what decides. See [Evaluation](evaluation.md).
 
 `examples/overlay_chroma.py` runs the whole path against an existing Chroma
 collection: `uv run --with chromadb python examples/overlay_chroma.py`. Without

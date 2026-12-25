@@ -30,7 +30,14 @@ The channels:
 - `Graph(hops, decay)`: a decayed walk from the query's entities and the top
   linear hits. It follows only edges valid at `as_of`, and its hits carry
   their `paths`.
-- `External(retriever)`: any existing RAG.
+- `External(retriever, pushdown=False|True|"auto", translate=None)`: any
+  existing RAG. With `"auto"`, the point-in-time filter goes to the store as
+  `where=` when its `search` accepts `where` and a translator is known
+  (`translate`, or the retriever's `recensio_translate`); otherwise hits are
+  filtered afterwards. A `known_at` search is always filtered afterwards.
+  `ledger.wrap(retriever)` is this channel alone with `"auto"`;
+  `wrap(..., with_ledger=True)` adds `Exact` and `BM25` and fuses them. See
+  [When to turn fusion on](integration.md#when-to-turn-fusion-on).
 
 There are two presets: `linear()` (exact, BM25 and dense) and `hybrid_graph()`
 (the same plus graph). `hybrid_graph()` is the default for `ledger.search`.

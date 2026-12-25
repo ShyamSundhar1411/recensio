@@ -52,8 +52,11 @@ const rootMeta: VirtualFile = {
     pages: [
       '---Guides---',
       'index',
+      'quickstart',
+      'when-to-use',
       'concepts',
       'integration',
+      'recipes',
       'retrieval',
       'optimizers',
       'storage',

@@ -128,12 +128,18 @@ class Record:
     @classmethod
     def from_flat(cls, id: str, text: str, md: Mapping[str, Any]) -> "Record":
         scope = md.get("rc_scope", GLOBAL_TAG)
+        valid_from = int_date(md.get("rc_valid_from"))
+        valid_to = int_date(md.get("rc_valid_to"))
+        if md.get("rc_valid_to") == 0:
+            # closed to nothing (a withdrawn or rewritten interval, as
+            # `ChromaSink` keeps it): an empty interval, never in force
+            valid_to = valid_from or date.min
         return cls(
             id=id,
             text=text,
             scope=None if scope == GLOBAL_TAG else scope,
-            valid_from=int_date(md.get("rc_valid_from")),
-            valid_to=int_date(md.get("rc_valid_to")),
+            valid_from=valid_from,
+            valid_to=valid_to,
             document_id=md.get("rc_doc", ""),
             document_key=md.get("rc_doc_key", ""),
             segment_id=md.get("rc_segment", ""),

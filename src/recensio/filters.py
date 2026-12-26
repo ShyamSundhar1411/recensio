@@ -179,7 +179,12 @@ def to_sql(
             if not node.value:
                 return "FALSE" if node.op == "in" else "TRUE"
             marks = ", ".join(ph(v) for v in node.value)
-            return f"{col} {'IN' if node.op == 'in' else 'NOT IN'} ({marks})"
+            if node.op == "in":
+                return f"{col} IN ({marks})"
+            # NOT IN is unknown for NULL; a missing field passes, as in `matches`
+            return f"({col} IS NULL OR {col} NOT IN ({marks}))"
+        if node.op == "ne":
+            return f"({col} IS NULL OR {col} <> {ph(node.value)})"
         return f"{col} {_SQL[node.op]} {ph(node.value)}"
 
     if f is None:

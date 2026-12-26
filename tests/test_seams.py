@@ -138,7 +138,7 @@ def test_filter_translations():
     }
     sql, params = to_sql(f)
     assert sql.startswith(
-        '(("rc_scope" = :p1 OR ("rc_scope" = :p2 AND "rc_doc" NOT IN (:p3)))'
+        '(("rc_scope" = :p1 OR ("rc_scope" = :p2 AND ("rc_doc" IS NULL OR "rc_doc" NOT IN (:p3))))'
     )
     assert params == {
         "p1": "acme",
@@ -533,3 +533,25 @@ async def test_chroma_sink_and_index_live():
         (await emb.embed(["b"]))[0], 10, await ledger.filter_for(D(2026, 7, 1))
     )
     assert {h.text for h in hits} == {"a", "c"}
+
+
+def test_to_sql_keeps_rows_without_the_field_like_matches():
+    """`ne` and `nin` pass a row whose field is NULL, as `matches` passes a
+    record without the key (SQL's NOT IN and <> alone would drop it)."""
+    import sqlite3
+
+    rows = [{"basis": "signed"}, {"basis": "published"}, {"basis": None}]
+    db = sqlite3.connect(":memory:")
+    db.execute("create table t (basis text)")
+    db.executemany("insert into t values (?)", [(r["basis"],) for r in rows])
+    for f in (Cmp("basis", "nin", ["signed"]), Cmp("basis", "ne", "signed")):
+        sql, params = to_sql(f)
+        got = sorted(
+            str(b) for (b,) in db.execute(f"select basis from t where {sql}", params)
+        )
+        want = sorted(
+            str(r["basis"])
+            for r in rows
+            if matches(f, {k: v for k, v in r.items() if v is not None})
+        )
+        assert got == want == ["None", "published"]

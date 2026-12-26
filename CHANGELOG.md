@@ -49,6 +49,7 @@ LlamaIndex had nothing.
 - Added: `WrappedRetriever.describe()`; `External.translator`, `External.pushable`, `External.mode()`.
 - Changed: `Ledger.wrap(retriever, *, with_ledger=False, pushdown="auto", ...)`; the defaults were `with_ledger=True, pushdown=False`. Pass `with_ledger=True` for the old fusion.
 - Changed: `recensio.retrieval.pipeline.external(retriever, *, with_ledger=False, pushdown="auto", ...)`; the defaults were `with_ledger=True, pushdown=False`. `External` keeps `pushdown=False`.
+- Changed: `recensio.filters.to_sql` passes rows whose field is NULL for `ne` and `nin` (the WHERE text changes).
 - Changed: `Record.from_flat` reads `rc_valid_to` 0 (closed to nothing) as an empty interval, never in force; before, it read as open.
 - Added: extras `qdrant` (`qdrant-client`), `lancedb` (`lancedb`), `pgvector`
   (`psycopg[binary]`) and `llamaindex` (`llama-index-core`). Each adapter
@@ -132,6 +133,10 @@ LlamaIndex had nothing.
   writes checked SQL literals with quotes escaped and backtick-quoted
   columns. Both keep rows without a field for `ne` and `nin`, as `matches`
   does.
+- `recensio.filters.to_sql` writes `ne` and `nin` as `(col IS NULL OR ...)`:
+  SQL's `<>` and `NOT IN` alone dropped rows without the field, so a record
+  with no basis lost the `"*"` date of a per-basis `as_of` (as in `matches`,
+  a missing field now passes).
 - `recensio.filters.to_qdrant` now writes `nin` as `must_not` + `match.any`.
   Qdrant's `match.except` dropped points without the field, so a record with
   no basis lost the `"*"` date of a per-basis `as_of`.

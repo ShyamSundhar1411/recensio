@@ -63,6 +63,7 @@ const rootMeta: VirtualFile = {
       'query',
       'studio',
       'tracing',
+      'performance',
       '...',
       'development',
       'changelog',

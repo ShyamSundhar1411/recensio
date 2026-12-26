@@ -209,9 +209,11 @@ pit.describe()["filter"]         # how the date filter runs: pushed into the sto
 ```
 
 By default your ranking is kept and only versions in force on the date come
-back: the filter is pushed into your store when it has a translator (Chroma,
-Qdrant, LanceDB, pgvector, SQL), otherwise applied after the search; searches
-with `known_at` are always filtered after. `with_ledger=True` turns on fusion
+back: the filter is pushed into your store when Recensio knows its filter
+language (the bundled Qdrant, LanceDB and pgvector retrievers say so; for your
+own retriever pass `translate=to_chroma`, `to_qdrant` or `to_sql` from
+`recensio.filters`), otherwise applied after the search; searches with
+`known_at` are always filtered after. `with_ledger=True` turns on fusion
 with Recensio's own channels, which is opt-in because it can hurt ranking when
 many versions share near-identical text. See
 [Integrating with your RAG](docs/integration.md),

@@ -340,6 +340,34 @@ async def test_resolve_relative_uses_the_ledger_history():
     assert q.sub_queries[0].as_of == D(2026, 2, 28)
 
 
+async def test_resolve_relative_only_counts_changes_up_to_today():
+    led = Ledger(MemoryStore(), segmenter=Lines())
+    doc, _ = await led.create_document(
+        "act:fa2003", "Finance Act 2003", "v1", effective_from=D(2003, 7, 10)
+    )
+    for d in (D(2006, 4, 6), D(2013, 1, 30)):
+        await led.ingest(doc.id, f"text from {d}", effective_from=d)
+    asked = QueryParser(today=D(2009, 1, 1)).parse("the rate before fa2003 was amended")
+    assert asked.today == D(2009, 1, 1)
+    got = await resolve_relative(asked, led)
+    assert got.time[0].as_of == D(2006, 4, 5)  # not the 2013 change
+    # an explicit today wins; without any today every change counts (as before)
+    q = QueryParser().parse("the rate before fa2003 was amended")
+    assert (await resolve_relative(q, led)).time[0].as_of == D(2013, 1, 29)
+    q = QueryParser().parse("the rate before fa2003 was amended")
+    q = await resolve_relative(q, led, today=D(2009, 1, 1))
+    assert q.time[0].as_of == D(2006, 4, 5)
+    # no change yet on that day: left unresolved
+    q = QueryParser(today=D(2005, 1, 1)).parse("the rate before fa2003 was amended")
+    assert not (await resolve_relative(q, led)).time[0].resolved
+
+
+def test_change_dates_hook_only_counts_changes_up_to_today():
+    hook = lambda doc: [D(2025, 1, 1), D(2027, 3, 1)]  # noqa: E731
+    q = parser(change_dates=hook).parse("limit before R7 changed")
+    assert q.as_of == D(2024, 12, 31)
+
+
 # -- expanding retriever -----------------------------------------------------------
 
 

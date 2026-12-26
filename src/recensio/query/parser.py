@@ -107,6 +107,7 @@ class ParsedQuery:
     expansions: list[Expansion] = field(default_factory=list)
     sub_queries: list[SubQuery] = field(default_factory=list)
     residual: str = ""  # the text with time expressions taken out
+    today: date | None = None  # the parser's `today`, if it was given one
 
     @property
     def as_of(self) -> date | None:
@@ -343,8 +344,10 @@ class QueryParser:
             if t.kind in ("before_change", "after_change") and t.document:
                 dates = self.change_dates(t.document)
                 if dates:
-                    out.append(resolve_change(t, dates))
-                    continue
+                    got = resolve_change(t, dates, today=self.today)
+                    if got.resolved:
+                        out.append(got)
+                        continue
             out.append(t)
         return out
 
@@ -535,6 +538,7 @@ class QueryParser:
             entities=entities,
             time=exprs,
             residual=self._residual(text, exprs),
+            today=self.today,
         )
         expansions = self.lexicon.expand(text) if self.lexicon else []
         own = set(parsed.tokens)
@@ -560,9 +564,17 @@ class QueryParser:
         return parsed
 
 
-def resolve_change(t: TimeExpr, dates: Sequence[date]) -> TimeExpr:
-    """ "before X changed": the day before X's latest change; "after": that day."""
-    last = max(dates)
+def resolve_change(
+    t: TimeExpr, dates: Sequence[date], *, today: date | None = None
+) -> TimeExpr:
+    """ "before X changed": the day before X's latest change; "after": that day.
+
+    With `today`, only changes on or before it count (a change dated later
+    had not happened yet); if none did, `t` comes back unresolved."""
+    seen = [d for d in dates if today is None or d <= today]
+    if not seen:
+        return t
+    last = max(seen)
     if t.kind == "before_change":
         d = last - timedelta(days=1)
         return t.shifted(end=d, as_of=d, resolved=True)
@@ -570,12 +582,22 @@ def resolve_change(t: TimeExpr, dates: Sequence[date]) -> TimeExpr:
 
 
 async def resolve_relative(
-    parsed: ParsedQuery, ledger: Any, scope: str | None = None
+    parsed: ParsedQuery,
+    ledger: Any,
+    scope: str | None = None,
+    *,
+    today: date | None = None,
 ) -> ParsedQuery:
     """Resolve "before/after <document> changed" against a ledger's history:
     the change dates are the effective dates of its published versions after
     the first. A document is found by id or key, then by a unique match of
-    its key or title."""
+    its key or title.
+
+    Only changes on or before `today` count ("before it was last amended",
+    asked on 1 January 2009, means the last change before that day, not one
+    made in 2013). `today` defaults to the parser's (`parsed.today`); with
+    neither, every change counts, as before."""
+    today = today or parsed.today
     changed = False
     for i, t in enumerate(parsed.time):
         if t.resolved or not t.document:
@@ -590,7 +612,10 @@ async def resolve_relative(
         ]
         if not versions:
             continue
-        parsed.time[i] = resolve_change(t, [v.effective_from for v in versions])
+        got = resolve_change(t, [v.effective_from for v in versions], today=today)
+        if not got.resolved:
+            continue
+        parsed.time[i] = got
         parsed.time[i].document = doc.key
         changed = True
     if changed:

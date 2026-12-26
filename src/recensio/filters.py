@@ -235,7 +235,9 @@ def _qdrant_condition(f: Filter) -> dict:
     if f.op == "in":
         return {"key": f.field, "match": {"any": list(f.value)}}
     if f.op == "nin":
-        return {"key": f.field, "match": {"except": list(f.value)}}
+        # not `match.except`: Qdrant's except drops points without the field,
+        # where `matches` keeps them (a record with no basis takes the "*" date)
+        return {"must_not": [{"key": f.field, "match": {"any": list(f.value)}}]}
     return {"key": f.field, "range": {f.op: f.value}}
 
 

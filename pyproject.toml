@@ -39,6 +39,10 @@ mcp = [
 ]
 otel = ["opentelemetry-api>=1.20"]
 studio = ["fastapi>=0.110", "uvicorn>=0.30", "sqlalchemy[asyncio]>=2.0", "aiosqlite>=0.20"]
+qdrant = ["qdrant-client>=1.10"]
+lancedb = ["lancedb>=0.13"]
+pgvector = ["psycopg[binary]>=3.1"]
+llamaindex = ["llama-index-core>=0.11"]
 
 [dependency-groups]
 dev = [

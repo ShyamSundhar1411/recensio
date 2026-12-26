@@ -8,8 +8,10 @@
    the revision, gets the text that was in force on each date.
 3. Overlay on your RAG: a ChromaSink mirrors every version into the host's
    *existing* collection (rc_* metadata on each chunk). The host keeps its own
-   retriever unchanged; `ledger.wrap(host)` drops chunks not in force on the
-   case date and fuses the ledger's exact and BM25 channels by RRF.
+   retriever and its ranking; `ledger.wrap(host)` passes the case date's
+   filter to Chroma as `where` (the host declares `recensio_translate =
+   "chroma"`), so only chunks in force come back, each checked again.
+   `with_ledger=True` would also fuse the ledger's exact and BM25 channels.
 4. Graph: a query naming a clause reaches the setting it references, with
    no word in common, through a versioned reference edge.
 
@@ -59,15 +61,19 @@ EXTRACTOR = RegexExtractor(
 
 
 class HostRAG:
-    """Stands in for the host's retriever: plain vector search, no versions."""
+    """Stands in for the host's retriever: plain vector search, no versions.
+    Its search takes a Chroma `where`, and it says so, so `wrap` can push the
+    point-in-time filter into the collection."""
+
+    recensio_translate = "chroma"
 
     def __init__(self, collection, embedder):
         self.collection, self.embedder = collection, embedder
 
-    async def search(self, query: str, k: int):
+    async def search(self, query: str, k: int, where=None):
         vector = (await self.embedder.embed([query]))[0]
         n = min(k, self.collection.count())
-        res = self.collection.query(query_embeddings=[vector], n_results=n)
+        res = self.collection.query(query_embeddings=[vector], n_results=n, where=where)
         return [
             {"id": i, "text": t, "score": 1 - d, "metadata": m}
             for i, t, m, d in zip(
@@ -133,6 +139,7 @@ async def main() -> None:
     if collection is not None:
         host = HostRAG(collection, embedder)
         wrapped = ledger.wrap(host)
+        print(f"\nwrap filter: {wrapped.describe()['filter']}")
         print(f"\nhost collection holds {collection.count()} chunks (both versions)")
         show(
             "host retriever alone, 'refund window days':",

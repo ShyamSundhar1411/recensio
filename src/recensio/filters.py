@@ -179,7 +179,12 @@ def to_sql(
             if not node.value:
                 return "FALSE" if node.op == "in" else "TRUE"
             marks = ", ".join(ph(v) for v in node.value)
-            return f"{col} {'IN' if node.op == 'in' else 'NOT IN'} ({marks})"
+            if node.op == "in":
+                return f"{col} IN ({marks})"
+            # NOT IN is unknown for NULL; a missing field passes, as in `matches`
+            return f"({col} IS NULL OR {col} NOT IN ({marks}))"
+        if node.op == "ne":
+            return f"({col} IS NULL OR {col} <> {ph(node.value)})"
         return f"{col} {_SQL[node.op]} {ph(node.value)}"
 
     if f is None:
@@ -235,5 +240,35 @@ def _qdrant_condition(f: Filter) -> dict:
     if f.op == "in":
         return {"key": f.field, "match": {"any": list(f.value)}}
     if f.op == "nin":
-        return {"key": f.field, "match": {"except": list(f.value)}}
+        # not `match.except`: Qdrant's except drops points without the field,
+        # where `matches` keeps them (a record with no basis takes the "*" date)
+        return {"must_not": [{"key": f.field, "match": {"any": list(f.value)}}]}
     return {"key": f.field, "range": {f.op: f.value}}
+
+
+def native(f: Filter | None) -> Filter | None:
+    """The filter tree itself, for a store that evaluates `recensio.filters`
+    trees (with `matches`, say)."""
+    return f
+
+
+# Dialect names a retriever may declare (`recensio_translate = "chroma"`) or
+# pass as `translate=` to `Ledger.wrap`.
+TRANSLATORS = {
+    "recensio": native,
+    "chroma": to_chroma,
+    "elasticsearch": to_elasticsearch,
+    "qdrant": to_qdrant,
+}
+
+
+def translator(spec: Any) -> Any:
+    """A callable translator from a dialect name or a callable (None stays None)."""
+    if spec is None or callable(spec):
+        return spec
+    if isinstance(spec, str) and spec in TRANSLATORS:
+        return TRANSLATORS[spec]
+    raise ValueError(
+        f"unknown filter dialect {spec!r}; use one of {sorted(TRANSLATORS)} "
+        "or a callable"
+    )

@@ -81,12 +81,16 @@ asyncio.run(main())
 
 | Guide | What's inside |
 |---|---|
+| [Quickstart in 5 minutes](quickstart.md) | Install, two versions, search as of two dates, `known_at`, wrap a Chroma retriever |
+| [When do you need Recensio?](when-to-use.md) | When a date filter in your store is enough and when it is not, from the VersionQA benchmark |
+| [Recipes](recipes.md) | Withdraw a wrong version, record a backdated correction, attest an answer |
 | [Concepts](concepts.md) | Documents, segments, versions, the DAG, resolution, the metadata schema |
 | [Integrating with your RAG](integration.md) | Filter, post-filter or wrap; change sets and sinks; stores; HTTP; LangChain |
+| [Integrations](integrations.md) | Qdrant, LanceDB, pgvector, LangChain and LlamaIndex |
 | [Retrieval](retrieval.md) | Channels, fusion, presets, entities and the graph |
 | [Optimizers and EXPLAIN](optimizers.md) | Planned searches: rule, cost, tuned, presets, EXPLAIN ANALYZE, tuned profiles |
 | [Storage growth](storage.md) | Snapshots, pins, compaction, archive, tiers, stats |
-| [For agents](agents.md) | Impact analysis, evidence bundles, the MCP server |
+| [For agents](agents.md) | Impact analysis, evidence bundles, the MCP server, tool specs for any agent loop |
 | [MCP](mcp.md) | Use Recensio from Claude Code, Claude Desktop, Cursor or VS Code: setup, tools, testing |
 | [API reference](https://shyamsundhar1411.github.io/recensio/docs/reference/ledger/) | Generated from the code's docstrings |
 | [Development](development.md) | Tests, tooling, releases |

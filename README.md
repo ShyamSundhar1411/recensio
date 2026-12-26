@@ -106,7 +106,7 @@ Anything an agent reads that changes over time:
       <h4>On top of any RAG</h4>
       Keep your chunker, vector store and retriever. Recensio mirrors records into
       your index with validity metadata, and either pushes date filters down to
-      Chroma, SQL, Elasticsearch or Qdrant, or wraps any retriever.
+      Chroma, Qdrant, LanceDB, pgvector, SQL or Elasticsearch, or wraps any retriever.
     </td>
     <td valign="top">
       <h4>Hybrid linear + graph retrieval</h4>
@@ -125,8 +125,8 @@ Anything an agent reads that changes over time:
     <td valign="top">
       <h4>Built for agents</h4>
       An MCP server exposes search as of a date, resolve, history, diff,
-      what-changed, impact and attest as tools, read-only by default. There is also
-      a LangChain retriever and an optional FastAPI router.
+      what-changed, impact and attest as tools, read-only by default. There are also
+      LangChain and LlamaIndex retrievers and an optional FastAPI router.
     </td>
   </tr>
   <tr>
@@ -199,7 +199,26 @@ asyncio.run(main())
 2026-03-02  v2  Refunds are accepted within 14 days. Receipts are required.
 ```
 
-Already have a vector store? See [Integrating with your RAG](docs/integration.md).
+Already have a vector store? Keep your retriever and wrap it. Any object with
+`async search(query, k, where=None)` works:
+
+```python
+pit = ledger.wrap(my_retriever)  # filter mode, the default since 0.3.0
+hits = await pit.search("how many days do I have to return an item", k=5, as_of=date(2026, 2, 28))
+pit.describe()["filter"]         # how the date filter runs: pushed into the store, or after it
+```
+
+By default your ranking is kept and only versions in force on the date come
+back: the filter is pushed into your store when Recensio knows its filter
+language (the bundled Qdrant, LanceDB and pgvector retrievers say so; for your
+own retriever pass `translate=to_chroma`, `to_qdrant` or `to_sql` from
+`recensio.filters`), otherwise applied after the search; searches with
+`known_at` are always filtered after. `with_ledger=True` turns on fusion
+with Recensio's own channels, which is opt-in because it can hurt ranking when
+many versions share near-identical text. See
+[Integrating with your RAG](docs/integration.md),
+[Integrations](docs/integrations.md) (Qdrant, LanceDB, pgvector, LangChain,
+LlamaIndex) and [Performance](docs/performance.md).
 
 ## How it works
 
@@ -336,7 +355,7 @@ Using `impact()` and `attest()` from Python is covered in
 - **Content is the source of truth; indexes are derived.**
 - **Never silently wrong.** Compaction never changes what `resolve(date)`
   returns. If something can't be answered exactly, the result says so.
-- **No lock-in.** Storage, vectors, HTTP, LangChain and MCP are optional extras
+- **No lock-in.** Storage, vectors, HTTP, LangChain, LlamaIndex and MCP are optional extras
   behind small protocols.
 - **Explainable.** Every hit carries its version, why it was found and the path
   that led to it.
@@ -346,8 +365,13 @@ Using `impact()` and `attest()` from Python is covered in
 
 | Guide | What's inside |
 |---|---|
+| [Quickstart in 5 minutes](docs/quickstart.md) | Install, two versions, search as of two dates, `known_at`, wrap a Chroma retriever |
+| [When do you need Recensio?](docs/when-to-use.md) | When a date filter in your store is enough and when it is not, from the VersionQA benchmark |
+| [Recipes](docs/recipes.md) | Withdraw a wrong version, record a backdated correction, attest an answer |
 | [Concepts](docs/concepts.md) | Documents, segments, versions, the DAG, resolution, the metadata schema |
 | [Integrating with your RAG](docs/integration.md) | Filter, post-filter or wrap; change sets and sinks; stores; HTTP; LangChain; customising |
+| [Integrations](docs/integrations.md) | Qdrant, LanceDB, pgvector, LangChain and LlamaIndex: sinks, retrievers, filters |
+| [Performance](docs/performance.md) | Measured latency and ingest speed from 1k to 100k records; pushdown against post-filtering |
 | [Retrieval](docs/retrieval.md) | Channels, fusion, presets, entities and the graph |
 | [Storage growth](docs/storage.md) | Snapshots, pins, compaction, archive, tiers, stats |
 | [For agents](docs/agents.md) | Impact analysis, evidence bundles, the MCP server |
@@ -366,6 +390,7 @@ Using `impact()` and `attest()` from Python is covered in
 - [x] Versioned, bitemporal ledger with a version DAG and three-way merge
 - [x] Hybrid retrieval (exact · BM25 · dense · versioned graph) with point-in-time filtering
 - [x] Sinks and filters for Chroma, SQL, Elasticsearch and Qdrant; LangChain; HTTP
+- [x] Sinks, retrievers and filters for Qdrant, LanceDB and pgvector; a LlamaIndex retriever
 - [x] Storage growth: snapshots, pins, compaction, hash-chained archive
 - [x] Impact analysis, evidence bundles, MCP server
 - [x] Retrieval quality harness: golden sets, recall@k / MRR / nDCG, temporal correctness, CI gate

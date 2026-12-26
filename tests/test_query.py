@@ -153,6 +153,43 @@ def test_months_ago_lands_on_the_last_day_of_a_shorter_month():
     assert TimeParser(today=TODAY).parse("a few years ago") == []
 
 
+@pytest.mark.parametrize(
+    "text,start,end",
+    [
+        ("in early 2011", D(2011, 1, 1), D(2011, 4, 30)),
+        ("in mid-2011", D(2011, 5, 1), D(2011, 8, 31)),
+        ("mid 2011", D(2011, 5, 1), D(2011, 8, 31)),
+        ("in late 2012", D(2012, 9, 1), D(2012, 12, 31)),
+        ("in the spring of 2015", D(2015, 3, 1), D(2015, 5, 31)),
+        ("summer 2015", D(2015, 6, 1), D(2015, 8, 31)),
+        ("in the autumn of 2015", D(2015, 9, 1), D(2015, 11, 30)),
+        ("in winter 2015", D(2015, 12, 1), D(2016, 2, 29)),
+        ("at the start of 2011", D(2011, 1, 1), D(2011, 1, 31)),
+        ("at the beginning of 2011", D(2011, 1, 1), D(2011, 1, 31)),
+        ("by the middle of 2011", None, D(2011, 8, 31)),
+        ("at the end of 2010", D(2010, 12, 1), D(2010, 12, 31)),
+        ("in the late 2000s", D(2007, 1, 1), D(2009, 12, 31)),
+        ("in the early 1990s", D(1990, 1, 1), D(1993, 12, 31)),
+        ("in the mid-2010s", D(2014, 1, 1), D(2016, 12, 31)),
+        ("in the 2010s", D(2010, 1, 1), D(2019, 12, 31)),
+        ("between early 2011 and late 2012", D(2011, 1, 1), D(2012, 12, 31)),
+    ],
+)
+def test_vague_periods_are_their_own_ranges(text, start, end):
+    (t,) = TimeParser(today=TODAY).parse(f"what did the policy say {text}?")
+    assert (t.start, t.end, t.as_of) == (start, end, end)
+
+
+def test_middle_of_a_range_and_at_present():
+    (t,) = TimeParser(today=TODAY).parse("in early 2011")
+    assert t.kind == "range" and t.middle == D(2011, 3, 1)
+    (t,) = TimeParser(today=TODAY).parse("on 31 Jan 2026")
+    assert t.middle == t.as_of == D(2026, 1, 31)
+    (t,) = TimeParser(today=TODAY).parse("what does it say at present")
+    assert (t.kind, t.as_of) == ("latest", TODAY)
+    assert TimeParser(today=TODAY).parse("in 2011")[0].middle == D(2011, 7, 2)
+
+
 # -- lexicon ---------------------------------------------------------------------
 
 

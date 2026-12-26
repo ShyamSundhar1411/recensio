@@ -56,6 +56,14 @@ class TimeExpr:
     def shifted(self, **kw) -> "TimeExpr":
         return replace(self, **kw)
 
+    @property
+    def middle(self) -> date | None:
+        """The middle day of start..end for a range (the one date that best
+        stands for "in early 2011" or "the late 2000s"); as_of otherwise."""
+        if self.kind == "range" and self.start and self.end:
+            return self.start + timedelta(days=(self.end - self.start).days // 2)
+        return self.as_of
+
 
 @dataclass
 class _Raw:
@@ -76,6 +84,24 @@ def _safe(y: int, m: int, d: int) -> date | None:
     except ValueError:
         return None
 
+
+# Parts of a year as (first month, last month). Early / mid / late are
+# thirds; seasons are northern-hemisphere meteorological (winter: see _raw).
+PERIODS = {
+    "early": (1, 4),
+    "mid": (5, 8),
+    "middle": (5, 8),
+    "late": (9, 12),
+    "start": (1, 1),
+    "beginning": (1, 1),
+    "end": (12, 12),
+    "spring": (3, 5),
+    "summer": (6, 8),
+    "autumn": (9, 11),
+    "fall": (9, 11),
+}
+# Parts of a decade as (first year, last year) after its start.
+DECADE_PARTS = {"all": (0, 9), "early": (0, 3), "mid": (4, 6), "late": (7, 9)}
 
 _SMALL = [
     "zero",
@@ -170,6 +196,26 @@ class TimeParser:
                 re.compile(rf"\bq([1-4])\s+{_YEAR}\b|\b{_YEAR}\s+q([1-4])\b", f),
                 "quarter",
             ),
+            (re.compile(rf"\b(early|mid|late)(?:\s+|-){_YEAR}\b", f), "part"),
+            (
+                re.compile(
+                    rf"\b(?:the\s+)?(start|beginning|middle|end)\s+of\s+{_YEAR}\b", f
+                ),
+                "edge",
+            ),
+            (
+                re.compile(
+                    rf"\b(?:the\s+)?(spring|summer|autumn|fall|winter)\s+(?:of\s+)?{_YEAR}\b",
+                    f,
+                ),
+                "season",
+            ),
+            (
+                re.compile(
+                    r"\b(?:the\s+)?(?:(early|mid|late)(?:\s+|-))?((?:19|20)\d0)s\b", f
+                ),
+                "decade",
+            ),
             (
                 re.compile(
                     rf"\b(?:in|during|for|of|since|before|after|until|by|from|to|and|between)\s+{_YEAR}\b"
@@ -223,6 +269,16 @@ class TimeParser:
             return _Raw(
                 s, e, date(int(y), first, 1), _month_end(int(y), first + 2), False
             )
+        if kind in ("part", "edge", "season"):
+            name, y = g[0].lower(), int(g[1])
+            if name == "winter":  # December of y to February of y + 1
+                return _Raw(s, e, date(y, 12, 1), _month_end(y + 1, 2), False)
+            first, last = PERIODS[name]
+            return _Raw(s, e, date(y, first, 1), _month_end(y, last), False)
+        if kind == "decade":
+            y = int(g[1])
+            lo, hi = DECADE_PARTS[g[0].lower() if g[0] else "all"]
+            return _Raw(s, e, date(y + lo, 1, 1), date(y + hi, 12, 31), False)
         if kind == "year":
             n = 1 if g[0] else 2
             y = int(m.group(n))
@@ -233,7 +289,8 @@ class TimeParser:
     # -- relative -----------------------------------------------------------------
 
     _LATEST = re.compile(
-        r"\b(latest|current(?:ly)?|right now|now|as it stands|in force today|today'?s?)\b",
+        r"\b(latest|current(?:ly)?|right now|now|at present|presently|as it stands|"
+        r"in force today|today'?s?)\b",
         re.I,
     )
     _RELATIVE = re.compile(

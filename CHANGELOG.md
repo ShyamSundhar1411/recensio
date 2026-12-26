@@ -9,6 +9,36 @@ signatures added, changed or removed; "None" when there are none) and the full
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-26
+
+> Published performance numbers, and searches that reuse the corpus
+
+### Why
+
+No performance figures existed. A benchmark of search overhead, ingestion and
+scaling found that `Ledger.search`, `wrap` and `post_filter` rebuilt the
+corpus and its indexes on every call. A fused `wrap` search took 276 ms at 10k
+records and `Ledger.search` took 937 ms.
+
+### API changes
+
+None.
+
+### Changes
+
+- `Ledger.search` (without an optimizer), `WrappedRetriever.search` and
+  `Ledger.post_filter` reuse the corpus cached for the current epoch, as the
+  optimizer path already did. Every write starts a new epoch, so a search
+  after a write still sees it. At 10k records a fused `wrap` search drops
+  from 276 ms to 18 ms and `Ledger.search` from 937 ms to 199 ms (medians).
+- `benchmarks/perf/run.py`: a seeded benchmark of raw Chroma queries,
+  `wrap` in each mode, `Ledger.search`, ingestion into `MemoryStore` and
+  SQLite, and the Chroma sink, at 1k, 10k and 100k records. Results are in
+  `benchmarks/perf/results/`.
+- A Performance page in the docs: the method, the machine, the results and
+  the costs found but not yet fixed (the point-in-time mask for the ledger's
+  own channels, the in-memory dense index, rebuilding after a write).
+
 ## [0.2.4] - 2026-12-26
 
 > `known_at` fixes for wrapped retrievers

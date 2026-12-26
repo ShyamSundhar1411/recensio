@@ -2,19 +2,25 @@
 
     "on 31 Jan 2026", "2026-01-31", "31/01/2026"   point        as_of = that day
     "in March 2025", "Q1 2025", "in 2025"          range        as_of = its last day
+    "early 2011", "the spring of 2015", "the late 2000s"
+                                                   range        as_of = its last day
     "before 1 March 2026"                          before       as_of = the day before
     "after 1 March 2026", "since 2025"             after        start = the date
     "between Jan 2025 and Mar 2026", "from X to Y" range
     "latest", "current", "now", "today"            latest       as_of = today
     "yesterday", "last month", "last year"         point/range  relative to today
-    "before D31 changed", "before the last change to the refund policy"
-                                                   before_change  needs the ledger
+    "13 years ago", "five years back"              point        calendar years back
+    "before D31 changed", "before the last change to the refund policy",
+    "just before it was last amended", "two amendments ago",
+    "a year after its first amendment", "the original version"
+                                                   before_change / after_change
+                                                   needs the ledger
                                                    (see `resolve_relative`)
 
 Numeric dates are day-first by default (31/01/2026); pass `day_first=False`
 for month-first. A bare year counts only after a preposition ("in 2025",
 "since 2024") or before "version", so codes such as 2009 or 4100 are never
-read as years.
+read as years. For one date that stands for a range, use `TimeExpr.middle`.
 """
 
 import calendar

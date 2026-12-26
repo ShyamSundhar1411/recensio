@@ -85,7 +85,8 @@ class ChangeSet:
 
 
 class ChangeSink(Protocol):
-    async def apply(self, change: ChangeSet) -> None: ...
+    async def apply(self, change: ChangeSet) -> None:
+        ...
 
 
 class CallbackSink:

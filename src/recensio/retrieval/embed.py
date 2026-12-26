@@ -9,7 +9,8 @@ from typing import Protocol, Sequence
 class Embedder(Protocol):
     name: str
 
-    async def embed(self, texts: Sequence[str]) -> list[list[float]]: ...
+    async def embed(self, texts: Sequence[str]) -> list[list[float]]:
+        ...
 
 
 def cosine(a: Sequence[float], b: Sequence[float]) -> float:

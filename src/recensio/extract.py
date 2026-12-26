@@ -46,7 +46,8 @@ class Extraction:
 
 
 class EntityExtractor(Protocol):
-    def extract(self, text: str, metadata: Mapping[str, Any]) -> Extraction: ...
+    def extract(self, text: str, metadata: Mapping[str, Any]) -> Extraction:
+        ...
 
 
 QUERY = {"__query__": True}

@@ -77,6 +77,81 @@ def _safe(y: int, m: int, d: int) -> date | None:
         return None
 
 
+_SMALL = [
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+]
+_TENS = ["twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"]
+NUMBER_WORDS = {w: i for i, w in enumerate(_SMALL)} | {
+    w: 20 + 10 * i for i, w in enumerate(_TENS)
+}
+# A count in words or digits: "3", "three", "twenty-one", "a", "a couple of",
+# "a dozen".
+NUMBER = (
+    r"\d{1,3}|a\s+couple\s+of|a\s+dozen|"
+    rf"(?:{'|'.join(_TENS)})(?:[\s-](?:{'|'.join(_SMALL[1:10])}))?|"
+    rf"{'|'.join(sorted(_SMALL, key=len, reverse=True))}|an?"
+)
+
+
+def number(text: str) -> int | None:
+    """A count written in digits or words ("13", "thirteen", "twenty-one",
+    "a", "a couple of", "a dozen"), or None."""
+    t = " ".join(text.lower().replace("-", " ").split())
+    if t.isdigit():
+        return int(t)
+    if t in ("a", "an"):
+        return 1
+    if t == "a couple of":
+        return 2
+    if t == "a dozen":
+        return 12
+    parts = t.split()
+    if not parts or any(p not in NUMBER_WORDS for p in parts):
+        return None
+    if len(parts) == 2 and parts[0] in _TENS and NUMBER_WORDS[parts[1]] < 10:
+        return NUMBER_WORDS[parts[0]] + NUMBER_WORDS[parts[1]]
+    return NUMBER_WORDS[parts[0]] if len(parts) == 1 else None
+
+
+def add_months(d: date, months: int) -> date:
+    """`d` moved by whole calendar months; a day the target month lacks
+    becomes its last day (31 August + 6 months = 28 or 29 February)."""
+    idx = d.year * 12 + d.month - 1 + months
+    y, m = divmod(idx, 12)
+    return date(y, m + 1, min(d.day, calendar.monthrange(y, m + 1)[1]))
+
+
+def shift(d: date, n: int, unit: str) -> date:
+    """`d` moved by `n` days, weeks, months, years or decades, in calendar
+    terms: "3 years ago" from 29 Feb 2016 is 28 Feb 2013, not 1095 days."""
+    unit = unit.lower().rstrip("s")
+    if unit == "day":
+        return d + timedelta(days=n)
+    if unit == "week":
+        return d + timedelta(weeks=n)
+    months = {"month": 1, "year": 12, "decade": 120}[unit]
+    return add_months(d, n * months)
+
+
 @dataclass
 class TimeParser:
     today: date | None = None
@@ -162,7 +237,8 @@ class TimeParser:
         re.I,
     )
     _RELATIVE = re.compile(
-        r"\b(yesterday|tomorrow|(?:last|this|next) (?:month|year|week)|(\d+) (day|week|month|year)s? ago)\b",
+        r"\b(yesterday|tomorrow|(?:last|this|next) (?:month|year|week)|"
+        rf"({NUMBER})\s+(day|week|month|year|decade)s?\s+(?:ago|back))\b",
         re.I,
     )
     _CHANGE = re.compile(
@@ -185,9 +261,10 @@ class TimeParser:
                 d = today + timedelta(days=1)
                 out.append((s, e, TimeExpr(m.group(0), "point", (s, e), d, d, d)))
             elif m.group(2):
-                n, unit = int(m.group(2)), m.group(3).lower()
-                days = {"day": 1, "week": 7, "month": 30, "year": 365}[unit] * n
-                d = today - timedelta(days=days)
+                n, unit = number(m.group(2)), m.group(3).lower()
+                if n is None:
+                    continue
+                d = shift(today, -n, unit)
                 out.append((s, e, TimeExpr(m.group(0), "point", (s, e), d, d, d)))
             else:
                 which, unit = word.split()

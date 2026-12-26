@@ -125,6 +125,34 @@ def test_relative_to_a_change_is_left_for_the_ledger():
     assert TimeParser(today=TODAY).parse("what did it say before it changed") == []
 
 
+@pytest.mark.parametrize(
+    "text,as_of",
+    [
+        ("3 years ago", D(2013, 2, 28)),  # calendar years: 29 Feb -> 28 Feb
+        ("13 years ago", D(2003, 2, 28)),
+        ("thirteen years ago", D(2003, 2, 28)),
+        ("five years ago", D(2011, 2, 28)),
+        ("twenty-one days ago", D(2016, 2, 8)),
+        ("7 years back", D(2009, 2, 28)),
+        ("a year ago", D(2015, 2, 28)),
+        ("a decade ago", D(2006, 2, 28)),
+        ("a couple of years ago", D(2014, 2, 28)),
+        ("2 months ago", D(2015, 12, 29)),
+        ("6 months ago", D(2015, 8, 29)),
+        ("two weeks ago", D(2016, 2, 15)),
+    ],
+)
+def test_ago_uses_calendar_arithmetic_and_number_words(text, as_of):
+    (t,) = TimeParser(today=D(2016, 2, 29)).parse(f"what did it say {text}?")
+    assert (t.kind, t.as_of) == ("point", as_of)
+
+
+def test_months_ago_lands_on_the_last_day_of_a_shorter_month():
+    (t,) = TimeParser(today=D(2016, 8, 31)).parse("six months ago")
+    assert t.as_of == D(2016, 2, 29)
+    assert TimeParser(today=TODAY).parse("a few years ago") == []
+
+
 # -- lexicon ---------------------------------------------------------------------
 
 

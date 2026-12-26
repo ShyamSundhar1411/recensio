@@ -1,0 +1,11 @@
+# gitleaks config: the default rules, plus one narrow allowlist.
+[extend]
+useDefault = true
+
+# The bundled Studio build is minified JavaScript, where the generic rule
+# matches identifiers such as `keyCount`. Only that rule is silenced there:
+# the specific detectors (cloud keys, tokens) still scan the build output.
+[[allowlists]]
+description = "Minified studio-ui build output"
+targetRules = ["generic-api-key"]
+paths = ['''^src/recensio/studio/static/''']

@@ -90,7 +90,7 @@ asyncio.run(main())
 | [Retrieval](retrieval.md) | Channels, fusion, presets, entities and the graph |
 | [Optimizers and EXPLAIN](optimizers.md) | Planned searches: rule, cost, tuned, presets, EXPLAIN ANALYZE, tuned profiles |
 | [Storage growth](storage.md) | Snapshots, pins, compaction, archive, tiers, stats |
-| [For agents](agents.md) | Impact analysis, evidence bundles, the MCP server |
+| [For agents](agents.md) | Impact analysis, evidence bundles, the MCP server, tool specs for any agent loop |
 | [MCP](mcp.md) | Use Recensio from Claude Code, Claude Desktop, Cursor or VS Code: setup, tools, testing |
 | [API reference](https://shyamsundhar1411.github.io/recensio/docs/reference/ledger/) | Generated from the code's docstrings |
 | [Development](development.md) | Tests, tooling, releases |

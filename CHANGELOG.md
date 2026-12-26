@@ -11,7 +11,7 @@ signatures added, changed or removed; "None" when there are none) and the full
 
 ## [0.3.0] - 2026-12-26
 
-> Safe `wrap` defaults (your retriever's ranking, filter pushed down when it can), property-tested guarantees, Qdrant, LanceDB, pgvector, LangChain and LlamaIndex integrations, faster cached searches with published performance numbers, a quickstart and honest guidance on when you need Recensio
+> Safe `wrap` defaults (your retriever's ranking, filter pushed down when it can), property-tested guarantees, Qdrant, LanceDB, pgvector, LangChain and LlamaIndex integrations, faster cached searches with published performance numbers, agent tools for any tool-calling loop, a quickstart and honest guidance on when you need Recensio
 
 ### Why
 
@@ -45,6 +45,12 @@ No performance figures existed. A benchmark of search overhead, ingestion and
 scaling found that `Ledger.search`, `wrap` and `post_filter` rebuilt the
 corpus and its indexes on every call. A fused `wrap` search took 276 ms at 10k
 records and `Ledger.search` took 937 ms.
+
+The MCP tools were only reachable through an MCP client. An application
+that runs its own agent loop (an OpenAI-compatible or Anthropic tool-calling
+loop, or a benchmark harness) had to rebuild the tool schemas and call the
+handlers by hand. `recensio.agent_tools` gives the same tools as plain tool
+definitions and one dispatcher.
 
 ### API changes
 
@@ -83,6 +89,17 @@ records and `Ledger.search` took 937 ms.
   configurable fields), and `ledger` is optional when `wrapped` is given.
   `to_document(hit, as_of=None, known_at=None)` gains the two optional
   arguments.
+- Removed: none.
+
+- Added: `recensio.agent_tools` with `openai_tools(names=None, *, read_only=True)`,
+  `anthropic_tools(names=None, *, read_only=True)`,
+  `await call(ledger, name, arguments, *, read_only=True, raise_errors=False, **options)`,
+  `AgentTools(ledger, *, names=None, read_only=True, **options)` (`.openai()`,
+  `.anthropic()`, `await .call(name, arguments, *, raise_errors=False)`),
+  `parameters(name)`, `description(name)`, `tool_names(read_only=True)`,
+  `SYSTEM_PROMPT`, `DATE_NOTE` and the `UnknownTool` error.
+- Changed: `INSTRUCTIONS` and `DESCRIPTIONS` now live in `recensio.mcp.tools`
+  (no MCP dependency); `recensio.mcp.server` still exports both.
 - Removed: none.
 
 ### Changes
@@ -164,6 +181,24 @@ records and `Ledger.search` took 937 ms.
 - A Performance page in the docs: the method, the machine, the results and
   the costs found but not yet fixed (the point-in-time mask for the ledger's
   own channels, the in-memory dense index, rebuilding after a write).
+
+- `recensio.agent_tools` exposes the MCP server's read tools (and, with
+  `read_only=False`, its write tools) as JSON-schema tool specs in the
+  OpenAI function format and the Anthropic tool format. The schemas come
+  from the `RecensioTools` handler signatures; optional arguments are plain
+  typed properties (no nullable unions), which every function-calling API
+  accepts. Descriptions are the server's, plus a note on every tool that
+  takes `as_of` or `known_at` to pass the date the question is about.
+- `call` / `AgentTools.call` validate the arguments (a dict or the model's
+  JSON string; numbers given for version references are accepted) and run
+  the same `RecensioTools` handlers the MCP server registers. An unknown
+  tool, invalid arguments or a ledger error come back as
+  `{"error": "Type: message"}` for the model to correct, or raise with
+  `raise_errors=True`.
+- The MCP server's behaviour, tools, schemas and descriptions are
+  unchanged.
+- Docs: "Use from any agent loop" on the agents page, with a minimal
+  tool-calling loop.
 
 ## [0.2.4] - 2026-12-26
 

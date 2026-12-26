@@ -11,7 +11,7 @@ signatures added, changed or removed; "None" when there are none) and the full
 
 ## [0.3.0] - 2026-12-26
 
-> Safe `wrap` defaults (your retriever's ranking, filter pushed down when it can), property-tested guarantees, Qdrant, LanceDB, pgvector, LangChain and LlamaIndex integrations, faster cached searches with published performance numbers, agent tools for any tool-calling loop, a quickstart and honest guidance on when you need Recensio
+> Safe `wrap` defaults (your retriever's ranking, filter pushed down when it can), property-tested guarantees, Qdrant, LanceDB, pgvector, LangChain and LlamaIndex integrations, faster cached searches with published performance numbers, agent tools for any tool-calling loop, a query parser that reads vague and history-relative dates, a quickstart and honest guidance on when you need Recensio
 
 ### Why
 
@@ -51,6 +51,16 @@ that runs its own agent loop (an OpenAI-compatible or Anthropic tool-calling
 loop, or a benchmark harness) had to rebuild the tool schemas and call the
 handlers by hand. `recensio.agent_tools` gives the same tools as plain tool
 definitions and one dispatcher.
+
+A benchmark of questions that state today's date and ask at a vague or
+relative time ("thirteen years ago", "in early 2011", "just before it was
+last amended", "two amendments ago") found the query parser resolving the
+right date for 30% of them, below a general-purpose date parser (37%).
+Document titles with a year were refused, pronouns ("before it was last
+amended") were not understood, `resolve_relative` used changes made after
+the stated today, "the version before the current one" read as now, "in
+the spring of 2015" became the whole year, "amended in 2018" became the time
+asked about, and "N years ago" counted 365-day years.
 
 ### API changes
 
@@ -100,6 +110,20 @@ definitions and one dispatcher.
   `SYSTEM_PROMPT`, `DATE_NOTE` and the `UnknownTool` error.
 - Changed: `INSTRUCTIONS` and `DESCRIPTIONS` now live in `recensio.mcp.tools`
   (no MCP dependency); `recensio.mcp.server` still exports both.
+- Removed: none.
+
+- Added: `resolve_relative(parsed, ledger, scope=None, *, today=None)`:
+  only changes on or before `today` count (default: the new
+  `ParsedQuery.today`, the parser's `today`; with neither, every change, as
+  before).
+- Added: `resolve_change(t, dates, *, today=None, first=None)`; `first` is
+  the document's first version date, for "the original version".
+- Added: `TimeExpr.change`, `TimeExpr.year` and `TimeExpr.shift` (which
+  change a history phrase names, and the span from it) and the
+  `TimeExpr.middle` property (the middle day of a range).
+- Changed: `TimeExpr.document` is `None` for a history phrase with a pronoun
+  or no name ("before it changed"), which used to give no expression;
+  `resolve_relative` then uses the one document the question names.
 - Removed: none.
 
 ### Changes
@@ -199,6 +223,29 @@ definitions and one dispatcher.
   unchanged.
 - Docs: "Use from any agent loop" on the agents page, with a minimal
   tool-calling loop.
+
+- Query parser: "N years ago" (and months, decades) counts calendar years,
+  so three years before 29 February 2016 is 28 February 2013, not 1 March;
+  counts may be words ("thirteen", "twenty-one", "a couple of"); "N years
+  back" reads as "ago"; "at present" as now.
+- Query parser: "early / mid / late 2011", "mid-2011", seasons ("the spring
+  of 2015", northern-hemisphere meteorological), "the start / beginning /
+  middle / end of 2011" and decades ("the 2010s", "the late 2000s") are
+  ranges of their own instead of the whole year or nothing.
+- Query parser: history phrases ("before the last change to Finance Act
+  2003 - Part 9", "just before it was last amended", "before its latest
+  revision", "the version before the current one", "the previous version",
+  "two amendments ago", "shortly before its 2018 amendment", "right after
+  X was amended in 2018", "six months after its first amendment", "the
+  original version", "when it first came into force") parse, with titles
+  that hold a year, pronouns and no name; "latest", "current" and an
+  amendment's year inside them are not read as the time asked about.
+- `resolve_relative` finds a document by the title or key a reference
+  holds, or, for a pronoun or no name, by the single title or key the
+  question names elsewhere; it ignores changes after today.
+- Docs: the query guide lists the new phrases, which date of a range to
+  use (`as_of` is the last day; `middle` for one date that stands for a
+  vague period), the history fields and `today` in `resolve_relative`.
 
 ## [0.2.4] - 2026-12-26
 

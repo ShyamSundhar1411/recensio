@@ -157,26 +157,3 @@ async def test_an_external_store_gets_the_filter_when_few_records_are_in_force()
         "refunds", 4, corpus=corpus, as_of=D(2025, 3, 1), optimizer=roomy
     )
     assert by(plan, "store").filter == "post" and by(plan, "store").depth_factor == 2.0
-
-
-async def test_cost_pushes_an_auto_store_only_in_a_language_it_understands():
-    from recensio.retrieval import External, Pipeline
-
-    led = await ledger()
-    corpus = await led.corpus()
-    opt = CostOptimizer(pushdown_below=0.6)
-    unknown = Pipeline([External(Store(corpus), name="store", pushdown="auto")])
-    plan = await unknown.explain(
-        "refunds", 4, corpus=corpus, as_of=D(2025, 3, 1), optimizer=opt
-    )
-    assert by(plan, "store").filter == "post"  # no translator: never pushed
-    store = Store(corpus)
-    known = Pipeline(
-        [External(store, name="store", pushdown="auto", translate="recensio")]
-    )
-    plan = await known.explain(
-        "refunds", 4, corpus=corpus, as_of=D(2025, 3, 1), optimizer=opt
-    )
-    assert by(plan, "store").filter == "pushdown"
-    await known.search("refunds", 4, corpus=corpus, as_of=D(2025, 3, 1), optimizer=opt)
-    assert store.wheres[-1] is not None

@@ -60,14 +60,6 @@ class PlanStats:
         return None if rate is None else rate * depth
 
 
-def _takes_filter(external) -> bool:
-    """The store can be given the filter: with `pushdown="auto"`, only in a
-    language it is known to understand (see `External`)."""
-    if getattr(external, "pushdown", False) == "auto":
-        return bool(getattr(external, "pushable", False))
-    return bool(getattr(external, "can_push", False))
-
-
 def _depth(scan, limit: int) -> int:
     if scan is None:
         return limit
@@ -99,7 +91,7 @@ class CostOptimizer(RuleOptimizer):
         s = (d.in_force / n) if (n and d.in_force is not None) else 1.0
         for e in d.live():
             inner = unwrap(e.channel)
-            if type(inner).__name__ == "External" and _takes_filter(inner):
+            if type(inner).__name__ == "External" and getattr(inner, "can_push", False):
                 push = s < self.pushdown_below
                 if push != bool(getattr(inner, "pushdown", False)):
                     e.channel = _with(inner, pushdown=push)

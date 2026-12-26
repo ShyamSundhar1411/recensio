@@ -6,12 +6,11 @@ with `seeded = True` run after the others and see their fused hits in
 """
 
 import inspect
-import warnings
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Mapping, Protocol, Sequence
 
-from recensio.filters import AsOf, Filter, matches, translator
+from recensio.filters import AsOf, Filter, matches
 from recensio.graph import Edge
 from recensio.records import Record
 from recensio.retrieval.corpus import Corpus
@@ -277,33 +276,17 @@ class External:
     """Wrap any existing retriever: `async search(query, k)`.
 
     If its search also takes `where` (`async search(query, k, where=...)`),
-    the point-in-time filter can be passed to it (a `recensio.filters` tree,
-    or what a translator turns it into, for a store with its own filter
+    `pushdown=True` passes the point-in-time filter (a `recensio.filters`
+    tree, or what `translate` turns it into, for a store with its own filter
     language) so the store returns only records in force; the pipeline still
-    checks every hit. `pushdown`:
-
-    - `False` (the channel's default): never pass a filter, post-filter only;
-    - `True`: always pass it (translated if a translator is known, else as
-      a tree);
-    - `"auto"`: pass it when the search takes `where` *and* a translator is
-      known: `translate=` (a callable or a dialect name such as "chroma"), or
-      one the retriever declares as `recensio_translate`. Otherwise, or if
-      the store refuses the filter, post-filter.
-
-    A search with `known_at` is always post-filtered. The cost optimizer
-    turns pushdown on when few records are in force."""
+    checks every hit. The cost optimizer turns pushdown on when few records
+    are in force."""
 
     retriever: Searchable
     name: str = "external"
     seeded: bool = False
-    pushdown: bool | str = False  # False | True | "auto"
-    translate: Any = None  # Callable[[Filter], Any] or a dialect name
-
-    def __post_init__(self) -> None:
-        if self.pushdown not in (False, True, "auto"):
-            raise ValueError('pushdown is True, False or "auto"')
-        self.translator  # noqa: B018 - an unknown dialect fails here, not mid-search
-        self._refused = False  # "auto": the store raised on a pushed filter
+    pushdown: bool = False
+    translate: Any = None  # Callable[[Filter], Any]
 
     @property
     def can_push(self) -> bool:
@@ -319,38 +302,8 @@ class External:
         )
 
     @property
-    def translator(self) -> Any:
-        """The translator in use: `translate`, else the retriever's own
-        `recensio_translate`, else None (the tree as is)."""
-        if self.translate is not None:
-            return translator(self.translate)
-        return translator(getattr(self.retriever, "recensio_translate", None))
-
-    @property
-    def pushable(self) -> bool:
-        """The store can take the filter in a language it understands."""
-        return self.can_push and (self.pushdown is True or self.translator is not None)
-
-    @property
     def prefilter(self) -> bool:
-        if self.pushdown == "auto":
-            return self.pushable and not self._refused
-        return bool(self.pushdown) and self.can_push
-
-    def mode(self) -> str:
-        """How the filter runs: "pushdown" (store `where`, then checked) or
-        "post" (oversample, then filter), with the reason."""
-        if self.prefilter:
-            fn = self.translator
-            via = getattr(fn, "__name__", type(fn).__name__) if fn else "tree"
-            return f"pushdown ({via}; known_at searches post-filter)"
-        if self.pushdown is False:
-            return "post (pushdown=False)"
-        if not self.can_push:
-            return "post (the retriever's search takes no `where`)"
-        if self._refused:
-            return "post (the store refused the filter)"
-        return "post (no translator: pass translate= or set recensio_translate)"
+        return self.pushdown and self.can_push
 
     async def retrieve(self, query: str, ctx: Context) -> list[Hit]:
         # An external store holds each record's validity as known now. With
@@ -360,25 +313,10 @@ class External:
         # every hit against the snapshot known at `known_at`).
         push = self.prefilter and ctx.known_at is None
         f = ctx.filter() if push else None
-        items = None
         if f is not None:
-            fn = self.translator
-            where = fn(f) if fn else f
-            try:
-                items = await self.retriever.search(query, ctx.limit, where=where)
-            except Exception as exc:
-                if self.pushdown != "auto":
-                    raise
-                # "auto" never does worse than post-filtering: a store that
-                # refuses the filter is searched without it from now on.
-                self._refused = True
-                warnings.warn(
-                    f"{self.name}: the store refused the pushed-down filter "
-                    f"({type(exc).__name__}: {exc}); post-filtering instead",
-                    RuntimeWarning,
-                    stacklevel=2,
-                )
-        if items is None:
+            where = self.translate(f) if self.translate else f
+            items = await self.retriever.search(query, ctx.limit, where=where)
+        else:
             items = await self.retriever.search(query, ctx.limit)
         hits = []
         for rank, item in enumerate(items):

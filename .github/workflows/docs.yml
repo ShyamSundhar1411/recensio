@@ -29,10 +29,6 @@ jobs:
         run: uv run --no-project --python 3.12 --with griffe python website/scripts/gen_api.py
       - name: Build the site
         working-directory: website
-        env:
-          # Search Console / Bing Webmaster Tools ownership tokens (repository variables; optional)
-          GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
-          BING_SITE_VERIFICATION: ${{ vars.BING_SITE_VERIFICATION }}
         run: |
           bun install --frozen-lockfile
           bun run build

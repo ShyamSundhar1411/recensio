@@ -1,6 +1,0 @@
-# Known advisories accepted with a reason and an end date; review on expiry.
-
-[[IgnoredVulns]]
-id = "GHSA-rr9w-vmjp-9cg9"
-ignoreUntil = 2027-03-31
-reason = "pillow is not used by recensio; it is pulled in only by the optional llamaindex extra (llama-index-core). No fixed pillow release exists yet; upgrade when one does."

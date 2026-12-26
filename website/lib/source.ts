@@ -20,19 +20,7 @@ const guides = defineDocs({
     // no Markdown copy of each page; it imports from a package that ../docs cannot resolve
     postprocess: { includeProcessedMarkdown: false },
     mdxOptions: applyMdxPreset({
-      remarkPlugins: [
-        [
-          remarkGuide,
-          {
-            titles: { 'index.md': 'Overview' },
-            descriptions: {
-              'index.md':
-                'Recensio is an MIT-licensed Python library that keeps every version of your documents and answers RAG queries as of any date, and as known at any past moment, on top of the vector store you already have.',
-            },
-          },
-        ],
-        remarkMdxMermaid,
-      ],
+      remarkPlugins: [[remarkGuide, { titles: { 'index.md': 'Overview' } }], remarkMdxMermaid],
     }),
   },
   meta: {
@@ -64,12 +52,8 @@ const rootMeta: VirtualFile = {
     pages: [
       '---Guides---',
       'index',
-      'quickstart',
-      'when-to-use',
       'concepts',
       'integration',
-      'recipes',
-      'integrations',
       'retrieval',
       'optimizers',
       'storage',
@@ -79,7 +63,6 @@ const rootMeta: VirtualFile = {
       'query',
       'studio',
       'tracing',
-      'performance',
       '...',
       'development',
       'changelog',

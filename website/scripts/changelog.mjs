@@ -42,8 +42,6 @@ const table = [
 
 const [head, ...rest] = text.split(/^## \[Unreleased\]\n/m);
 const body = rest.join('').replace(/^\s+/, '');
-const frontmatter =
-  '---\ndescription: Every Recensio release, newest first, with what changed, why, and any API changes, above a release timeline.\n---\n\n';
-const out = `${frontmatter}${head.trimEnd()}\n\n## Release timeline\n\n${timeline}\n\n${table}\n\n${body}`;
+const out = `${head.trimEnd()}\n\n## Release timeline\n\n${timeline}\n\n${table}\n\n${body}`;
 writeFileSync(join(root, 'docs', 'changelog.md'), out);
 console.log(`changelog.md: ${releases.length} releases`);

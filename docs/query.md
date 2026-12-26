@@ -1,9 +1,5 @@
 # Query understanding
 
-> Turn a question into dates, entities, intent and expansions: rule-based and deterministic, with hooks where a model can help.
->
-> [← Home](index.md)
-
 `recensio.query` turns a query into a typed `ParsedQuery`: what it names,
 when it asks about, what it wants, how to widen it, and its parts. It is
 rule-based and deterministic, with hooks where a model can help.

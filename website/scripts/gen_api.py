@@ -114,15 +114,7 @@ PAGES: list[tuple[str, str, list[str]]] = [
     (
         "adapters",
         "Adapters",
-        [
-            "recensio.adapters.chroma",
-            "recensio.adapters.qdrant",
-            "recensio.adapters.lancedb",
-            "recensio.adapters.pgvector",
-            "recensio.adapters.langchain",
-            "recensio.adapters.llamaindex",
-            "recensio.fastapi",
-        ],
+        ["recensio.adapters.chroma", "recensio.adapters.langchain", "recensio.fastapi"],
     ),
 ]
 

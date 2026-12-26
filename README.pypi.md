@@ -31,10 +31,6 @@ Python 3.11 or later. The core depends only on `pydantic`. Optional extras:
 | `studio` | A web console for version history and retrieval debugging |
 | `fastapi` | An HTTP router |
 | `langchain` | A LangChain retriever |
-| `llamaindex` | A LlamaIndex retriever |
-| `qdrant` | Qdrant sink, retriever and filter |
-| `lancedb` | LanceDB sink, retriever and filter |
-| `pgvector` | PostgreSQL + pgvector sink, retriever and filter (psycopg 3) |
 | `otel` | OpenTelemetry tracing |
 
 ```bash
@@ -89,9 +85,8 @@ asyncio.run(main())
   requested date.
 - **Query planner.** Rule-based, cost-based and tuned optimizers, with
   `EXPLAIN` output for every search.
-- **Integrations.** Sinks, retrievers and date filters for Chroma, Qdrant,
-  LanceDB and pgvector, filters for SQL and Elasticsearch, or any retriever
-  wrapped; LangChain, LlamaIndex and FastAPI adapters.
+- **Integrations.** Date filters pushed down to Chroma, SQL, Elasticsearch and
+  Qdrant, or any retriever wrapped; LangChain and FastAPI adapters.
 - **MCP server.** Search as of a date, document resolution, history, diffs,
   change listings, impact analysis and evidence bundles as tools for AI
   assistants, read-only by default.

@@ -186,10 +186,6 @@ The server is a plain stdio MCP server: command `python`, arguments
 `-m recensio.mcp --store URL [options]`. Logs go to stderr; stdout carries
 only the protocol.
 
-No MCP client? Your own agent loop can call the same tools directly with
-`recensio.agent_tools` (OpenAI and Anthropic tool specs and a dispatcher):
-see [Use from any agent loop](agents.md#use-from-any-agent-loop-no-mcp).
-
 ## Tools
 
 The server tells the assistant, in its instructions and in every tool

@@ -9,13 +9,9 @@ import { repoUrl, gitConfig } from './shared';
  * The guides in docs/ are plain Markdown that also reads well on GitHub: a `# Title`, then a
  * blockquote with a one-line summary and a link home. On the site the title and summary come
  * from that heading and blockquote, so they are lifted into the frontmatter and removed from the
- * body; the sidebar replaces the link home. Frontmatter written in a file always wins. The
- * summary is also each page's meta description, so every guide should have one.
+ * body; the sidebar replaces the link home. Frontmatter written in a file always wins.
  */
-export function remarkGuide({
-  titles = {},
-  descriptions = {},
-}: { titles?: Record<string, string>; descriptions?: Record<string, string> } = {}) {
+export function remarkGuide({ titles = {} }: { titles?: Record<string, string> } = {}) {
   return (tree: Root, file: VFile) => {
     const frontmatter = ((file.data.frontmatter ??= {}) as Record<string, unknown>);
     const name = file.path.split('/').pop() ?? '';
@@ -38,8 +34,6 @@ export function remarkGuide({
       }
     }
     if (titles[name]) frontmatter.title = titles[name];
-    // a page whose Markdown has no summary line (the overview opens with the banner) gets one here
-    if (descriptions[name]) frontmatter.description ??= descriptions[name];
 
     visit(tree, 'link', (node) => {
       node.url = rewriteLink(node.url);

@@ -3,9 +3,9 @@
   "version": "0.0.0",
   "private": true,
   "scripts": {
-    "predev": "mkdir -p public && cp ../docs/assets/logo.svg ../docs/assets/banner.svg ../docs/assets/og.png public/ && bun scripts/changelog.mjs",
+    "predev": "mkdir -p public && cp ../docs/assets/logo.svg ../docs/assets/banner.svg public/ && bun scripts/changelog.mjs",
     "dev": "next dev --port 3210",
-    "prebuild": "mkdir -p public && cp ../docs/assets/logo.svg ../docs/assets/banner.svg ../docs/assets/og.png public/ && bun scripts/changelog.mjs",
+    "prebuild": "mkdir -p public && cp ../docs/assets/logo.svg ../docs/assets/banner.svg public/ && bun scripts/changelog.mjs",
     "build": "next build",
     "postbuild": "bun scripts/redirects.mjs",
     "gen:api": "cd .. && uv run --no-project --with griffe python website/scripts/gen_api.py",

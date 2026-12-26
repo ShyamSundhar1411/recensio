@@ -631,21 +631,16 @@ def hybrid_graph(
 def external(
     retriever: Searchable,
     *,
-    with_ledger: bool = False,
-    pushdown: bool | str = "auto",
+    with_ledger: bool = True,
+    pushdown: bool = False,
     translate: Any = None,
     **kwargs,
 ) -> Pipeline:
-    """An existing retriever, point-in-time; with `with_ledger`, fused by RRF
-    with the ledger's exact and BM25 channels.
-
-    `pushdown="auto"` passes the point-in-time filter to the retriever as
-    `where=` when its search accepts `where` and a translator is known
-    (`translate`, or the retriever's `recensio_translate`); otherwise it
-    post-filters. `True` always pushes (raising if the search takes no
-    `where`); `False` always post-filters. See `External`."""
+    """An existing retriever, optionally fused with the exact and BM25 channels.
+    With `pushdown`, the point-in-time filter is passed to the retriever as
+    `where=` (through `translate`, if given) instead of only post-filtering."""
     channel = External(retriever, pushdown=pushdown, translate=translate)
-    if pushdown is True and not channel.can_push:
+    if pushdown and not channel.can_push:
         raise ValueError(
             "pushdown=True needs a retriever whose search() accepts `where`"
         )

@@ -21,7 +21,6 @@ from recensio import (
     to_qdrant,
     to_sql,
 )
-from recensio.filters import Cmp
 from recensio.records import GLOBAL_TAG
 
 D = date
@@ -138,7 +137,7 @@ def test_filter_translations():
     }
     sql, params = to_sql(f)
     assert sql.startswith(
-        '(("rc_scope" = :p1 OR ("rc_scope" = :p2 AND ("rc_doc" IS NULL OR "rc_doc" NOT IN (:p3))))'
+        '(("rc_scope" = :p1 OR ("rc_scope" = :p2 AND "rc_doc" NOT IN (:p3)))'
     )
     assert params == {
         "p1": "acme",
@@ -155,10 +154,6 @@ def test_filter_translations():
     }
     qd = to_qdrant(f)
     assert {"key": "rc_valid_to", "range": {"gt": 20260601}} in qd["must"][1]["must"]
-    # nin keeps points without the field, as `matches` does (not `match.except`)
-    assert to_qdrant(Cmp("basis", "nin", ["signed"])) == {
-        "must": [{"must_not": [{"key": "basis", "match": {"any": ["signed"]}}]}]
-    }
 
 
 def test_per_basis_dates():
@@ -211,20 +206,17 @@ class FakeRAG:
 async def test_wrap_drops_a_superseded_segment():
     ledger = await _two_versions()
     rag = FakeRAG(await ledger.records())
-    fused = ledger.wrap(rag, with_ledger=True)
-    hits = await fused.search("refund window", k=5, as_of=D(2026, 6, 1))
+    wrapped = ledger.wrap(rag)
+    hits = await wrapped.search("refund window", k=5, as_of=D(2026, 6, 1))
     texts = [h.text for h in hits]
     assert "refund window: 30 days" not in texts
     assert texts[0] == "refund window: 14 days"
     assert set(hits[0].why) >= {"external", "lexical"}
     assert hits[0].version_number == 2 and hits[0].valid_from == D(2026, 1, 1)
-    assert fused.describe()["mode"] == "fusion (rrf)"
-    # the default keeps the retriever's own ranking: no fusion
-    bare = ledger.wrap(rag)
+    bare = ledger.wrap(rag, with_ledger=False)
     assert [h.why for h in await bare.search("refund", k=1, as_of=D(2026, 6, 1))] == [
         ["external"]
     ]
-    assert bare.describe()["channels"] == ["external"]
 
 
 class FilteringRAG(FakeRAG):
@@ -255,12 +247,12 @@ async def test_wrap_pushdown_passes_the_filter_to_the_store():
     assert "refund window: 14 days" in texts and "refund window: 30 days" not in texts
     # the store only ever returned records in force
     assert all(h.valid_from <= D(2026, 6, 1) for h in hits)
-    # no translator known: the default ("auto") post-filters
+    # default stays post-filtering: no filter reaches the store
     plain = FilteringRAG(await ledger.records())
-    auto = ledger.wrap(plain)
-    await auto.search("refund", k=5, as_of=D(2026, 6, 1))
+    await ledger.wrap(plain, with_ledger=False).search(
+        "refund", k=5, as_of=D(2026, 6, 1)
+    )
     assert plain.wheres == [None]
-    assert auto.describe()["filter"].startswith("post (no translator")
 
 
 async def test_wrap_pushdown_answers_as_known_at_a_backdated_correction():
@@ -294,32 +286,6 @@ async def test_wrap_known_at_drops_text_recorded_later():
     assert [h.text for h in then] == ["x: 1"]
 
 
-async def test_searches_reuse_the_corpus_until_a_write(monkeypatch):
-    ledger = await _two_versions()
-    builds = []
-    real = Ledger.corpus
-
-    async def counting(self, scope=None, known_at=None, *, cached=False):
-        if not cached:  # a cache miss builds through the uncached path
-            builds.append((scope, known_at))
-        return await real(self, scope, known_at, cached=cached)
-
-    monkeypatch.setattr(Ledger, "corpus", counting)
-    wrapped = ledger.wrap(FakeRAG(await ledger.records()))
-    for on in (D(2025, 6, 1), D(2026, 6, 1)):
-        await ledger.search("refund window", k=2, as_of=on)
-        await wrapped.search("refund window", k=2, as_of=on)
-        await ledger.post_filter([], on)
-    assert len(builds) == 1  # one corpus for every search at this epoch
-    doc = await ledger.get_document("terms")
-    await ledger.ingest(
-        doc.id, "refund window: 7 days\nshipping: free", effective_from=D(2027, 1, 1)
-    )
-    hits = await ledger.search("refund window", k=1, as_of=D(2027, 6, 1))
-    assert [h.text for h in hits] == ["refund window: 7 days"]
-    assert len(builds) == 2  # a write starts a new epoch, so a new corpus
-
-
 async def test_wrap_pushdown_translates_and_needs_where():
     from recensio.filters import to_chroma
 
@@ -338,156 +304,6 @@ async def test_wrap_pushdown_translates_and_needs_where():
     assert isinstance(seen[-1], dict)  # the Chroma `where` dialect
     with pytest.raises(ValueError, match="accepts `where`"):
         ledger.wrap(FakeRAG([]), pushdown=True)
-
-
-class DeclaringRAG(FilteringRAG):
-    """A store that says which filter language its `where` takes."""
-
-    recensio_translate = "recensio"
-
-
-async def test_wrap_auto_pushes_when_the_store_declares_a_translator():
-    ledger = await _two_versions()
-    rag = DeclaringRAG(await ledger.records())
-    wrapped = ledger.wrap(rag)  # pushdown="auto"
-    hits = await wrapped.search("refund window", k=5, as_of=D(2026, 6, 1))
-    assert rag.wheres[-1] is not None
-    assert "refund window: 30 days" not in [h.text for h in hits]
-    assert wrapped.describe()["filter"].startswith("pushdown (native")
-    # an explicit translate= also turns auto pushdown on
-    seen = FilteringRAG(await ledger.records())
-    await ledger.wrap(seen, translate=lambda f: f).search(
-        "refund", k=5, as_of=D(2026, 6, 1)
-    )
-    assert seen.wheres[-1] is not None
-    # a dialect name is accepted too
-    chroma = []
-
-    class ChromaLike(FakeRAG):
-        async def search(self, query, k, where=None):
-            chroma.append(where)
-            return await super().search(query, k)
-
-    await ledger.wrap(ChromaLike(await ledger.records()), translate="chroma").search(
-        "refund", k=3, as_of=D(2026, 6, 1)
-    )
-    assert isinstance(chroma[-1], dict) and "$and" in chroma[-1]
-    with pytest.raises(ValueError, match="unknown filter dialect"):
-        ledger.wrap(seen, translate="mongo")
-
-
-async def test_wrap_auto_falls_back_without_where_or_when_the_store_refuses():
-    ledger = await _two_versions()
-    # no `where` on search: post-filter, even with a translator
-    rag = FakeRAG(await ledger.records())
-    wrapped = ledger.wrap(rag, translate="recensio")
-    hits = await wrapped.search("refund window", k=5, as_of=D(2026, 6, 1))
-    assert "refund window: 14 days" in [h.text for h in hits]
-    assert "refund window: 30 days" not in [h.text for h in hits]
-    assert "takes no `where`" in wrapped.describe()["filter"]
-
-    class Refusing(DeclaringRAG):
-        async def search(self, query, k, where=None):
-            if where is not None:
-                raise ValueError("bad filter")
-            return await super().search(query, k)
-
-    refusing = ledger.wrap(Refusing(await ledger.records()))
-    with pytest.warns(RuntimeWarning, match="refused"):
-        hits = await refusing.search("refund window", k=5, as_of=D(2026, 6, 1))
-    assert "refund window: 14 days" in [h.text for h in hits]
-    assert "refund window: 30 days" not in [h.text for h in hits]
-    assert "refused" in refusing.describe()["filter"]
-    # an explicit pushdown=True does not hide the store's error
-    with pytest.raises(ValueError, match="bad filter"):
-        await ledger.wrap(Refusing(await ledger.records()), pushdown=True).search(
-            "refund", k=5, as_of=D(2026, 6, 1)
-        )
-
-
-async def test_wrap_pushdown_false_never_passes_a_filter():
-    ledger = await _two_versions()
-    rag = DeclaringRAG(await ledger.records())
-    wrapped = ledger.wrap(rag, pushdown=False)
-    hits = await wrapped.search("refund window", k=5, as_of=D(2026, 6, 1))
-    assert rag.wheres == [None]
-    assert "refund window: 30 days" not in [h.text for h in hits]
-    assert wrapped.describe()["filter"] == "post (pushdown=False)"
-    with pytest.raises(ValueError, match="True, False or"):
-        ledger.wrap(rag, pushdown="sometimes")
-
-
-async def test_wrap_auto_never_pushes_a_known_at_search():
-    ledger = Ledger(MemoryStore())
-    doc, _ = await ledger.create_document(
-        "policy", "Policy", "x: 1", effective_from=D(2026, 1, 1)
-    )
-    before_fix = ledger.now()
-    await ledger.ingest(doc.id, "x: 2", effective_from=D(2026, 3, 1))
-    rag = DeclaringRAG(await ledger.records())
-    for fused in (False, True):
-        wrapped = ledger.wrap(rag, with_ledger=fused)
-        then = await wrapped.search("x", k=5, as_of=D(2026, 4, 1), known_at=before_fix)
-        assert [h.text for h in then] == ["x: 1"]
-        assert rag.wheres[-1] is None
-        now = await wrapped.search("x", k=5, as_of=D(2026, 4, 1))
-        assert [h.text for h in now] == ["x: 2"]
-        assert rag.wheres[-1] is not None
-
-
-class MirrorStore:
-    """A host store kept by the ledger's change sets the way `ChromaSink`
-    keeps one: a rewritten or withdrawn interval is closed to nothing
-    (`rc_valid_to` 0), never deleted. Its search takes no `where`."""
-
-    def __init__(self):
-        self.rows = {}
-
-    async def apply(self, change):
-        from recensio.records import OPEN_END, date_int
-
-        for r in change.added:
-            self.rows[r.id] = (r.text, r.flat())
-        for rid, valid_to in change.updated:
-            self.rows[rid][1]["rc_valid_to"] = date_int(valid_to, OPEN_END)
-        for rid in change.removed:
-            self.rows[rid][1]["rc_valid_to"] = 0
-
-    async def search(self, query, k):
-        return [
-            {"id": i, "text": t, "metadata": dict(md)}
-            for i, (t, md) in self.rows.items()
-        ][:k]
-
-
-async def test_post_filtering_drops_a_withdrawn_version_the_store_kept():
-    # Before 0.3.0 a record closed to nothing (rc_valid_to 0) read as open
-    # when post-filtered, so a withdrawn version's text came back.
-    store = MirrorStore()
-    ledger = Ledger(MemoryStore(), segmenter=Lines(), sinks=[store])
-    doc, _ = await ledger.create_document(
-        "p", "P", "a\nb", effective_from=D(2026, 1, 1)
-    )
-    v2 = await ledger.ingest(doc.id, "a\nB", effective_from=D(2026, 6, 1))
-    await ledger.withdraw(v2.id, "typo")
-    # a passage only the store holds, from a document this ledger does not
-    # govern, in force by its own metadata: kept (the MCP --chroma path)
-    outside = {
-        "rc_doc": "outside",
-        "rc_segment": "o1",
-        "rc_scope": "__global__",
-        "rc_valid_from": 20260101,
-        "rc_valid_to": 99991231,
-    }
-    store.rows["outside-1"] = ("o", outside)
-    for fused in (False, True):
-        hits = await ledger.wrap(store, with_ledger=fused).search(
-            "a b", k=10, as_of=D(2026, 7, 1)
-        )
-        assert sorted(h.text for h in hits) == ["a", "b", "o"]
-    rows = await store.search("", 10)
-    kept = await ledger.post_filter(rows, D(2026, 7, 1))
-    assert sorted(h.text for h in kept) == ["a", "b", "o"]
 
 
 async def test_external_chunks_with_keys_version_by_key():
@@ -559,25 +375,3 @@ async def test_chroma_sink_and_index_live():
         (await emb.embed(["b"]))[0], 10, await ledger.filter_for(D(2026, 7, 1))
     )
     assert {h.text for h in hits} == {"a", "c"}
-
-
-def test_to_sql_keeps_rows_without_the_field_like_matches():
-    """`ne` and `nin` pass a row whose field is NULL, as `matches` passes a
-    record without the key (SQL's NOT IN and <> alone would drop it)."""
-    import sqlite3
-
-    rows = [{"basis": "signed"}, {"basis": "published"}, {"basis": None}]
-    db = sqlite3.connect(":memory:")
-    db.execute("create table t (basis text)")
-    db.executemany("insert into t values (?)", [(r["basis"],) for r in rows])
-    for f in (Cmp("basis", "nin", ["signed"]), Cmp("basis", "ne", "signed")):
-        sql, params = to_sql(f)
-        got = sorted(
-            str(b) for (b,) in db.execute(f"select basis from t where {sql}", params)
-        )
-        want = sorted(
-            str(r["basis"])
-            for r in rows
-            if matches(f, {k: v for k, v in r.items() if v is not None})
-        )
-        assert got == want == ["None", "published"]

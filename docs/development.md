@@ -37,9 +37,8 @@ The live Chroma test is skipped unless `chromadb` is installed.
   `snapshot_every=25`. It asserts that materialising any of them walks at
   most 26 versions back, to the nearest snapshot.
 
-Search overhead, ingestion throughput and scaling to 100k records are
-measured by `benchmarks/perf/run.py`; see [Performance](performance.md) for
-the method, the machine and the results.
+No other performance figures are claimed yet. The roadmap's evaluation
+harness is where they will come from.
 
 Versioning is semantic, starting at 0.1.0. To release a version:
 

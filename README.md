@@ -199,9 +199,24 @@ asyncio.run(main())
 2026-03-02  v2  Refunds are accepted within 14 days. Receipts are required.
 ```
 
-Already have a vector store? See [Integrating with your RAG](docs/integration.md)
-and [Integrations](docs/integrations.md) (Qdrant, LanceDB, pgvector, LangChain,
-LlamaIndex).
+Already have a vector store? Keep your retriever and wrap it. Any object with
+`async search(query, k, where=None)` works:
+
+```python
+pit = ledger.wrap(my_retriever)  # filter mode, the default since 0.3.0
+hits = await pit.search("how many days do I have to return an item", k=5, as_of=date(2026, 2, 28))
+pit.describe()["filter"]         # how the date filter runs: pushed into the store, or after it
+```
+
+By default your ranking is kept and only versions in force on the date come
+back: the filter is pushed into your store when it has a translator (Chroma,
+Qdrant, LanceDB, pgvector, SQL), otherwise applied after the search; searches
+with `known_at` are always filtered after. `with_ledger=True` turns on fusion
+with Recensio's own channels, which is opt-in because it can hurt ranking when
+many versions share near-identical text. See
+[Integrating with your RAG](docs/integration.md),
+[Integrations](docs/integrations.md) (Qdrant, LanceDB, pgvector, LangChain,
+LlamaIndex) and [Performance](docs/performance.md).
 
 ## How it works
 
@@ -354,6 +369,7 @@ Using `impact()` and `attest()` from Python is covered in
 | [Concepts](docs/concepts.md) | Documents, segments, versions, the DAG, resolution, the metadata schema |
 | [Integrating with your RAG](docs/integration.md) | Filter, post-filter or wrap; change sets and sinks; stores; HTTP; LangChain; customising |
 | [Integrations](docs/integrations.md) | Qdrant, LanceDB, pgvector, LangChain and LlamaIndex: sinks, retrievers, filters |
+| [Performance](docs/performance.md) | Measured latency and ingest speed from 1k to 100k records; pushdown against post-filtering |
 | [Retrieval](docs/retrieval.md) | Channels, fusion, presets, entities and the graph |
 | [Storage growth](docs/storage.md) | Snapshots, pins, compaction, archive, tiers, stats |
 | [For agents](docs/agents.md) | Impact analysis, evidence bundles, the MCP server |

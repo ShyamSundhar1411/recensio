@@ -71,6 +71,19 @@ not as known then. `pit.describe()` says which mode runs:
  'filter': 'pushdown (to_chroma; known_at searches post-filter)', 'oversample': 4}
 ```
 
+### Speed: pushdown or post-filter
+
+With pushdown, a search costs what your store's own filtered query costs:
+in the [performance benchmark](performance.md), Chroma's `where` filter
+took 1.9 ms at 1k records, 19 ms at 10k and 233 ms at 100k, and `wrap` adds
+2 to 4 ms on top. Post-filtering (`pushdown=False`) asks the store for
+`k * oversample` unfiltered hits and drops those not in force: about 3 ms
+at every size, but when many superseded copies share near-identical text
+they can crowd the version in force out of those candidates (on UK
+legislation, pushdown ranked the right document first more often). Keep
+the default when ranking matters; choose `pushdown=False` when latency at
+large scale matters more, and check the difference on your data.
+
 ### When to turn fusion on
 
 `ledger.wrap(retriever, with_ledger=True)` also fuses the ledger's exact and

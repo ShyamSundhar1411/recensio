@@ -294,6 +294,32 @@ async def test_wrap_known_at_drops_text_recorded_later():
     assert [h.text for h in then] == ["x: 1"]
 
 
+async def test_searches_reuse_the_corpus_until_a_write(monkeypatch):
+    ledger = await _two_versions()
+    builds = []
+    real = Ledger.corpus
+
+    async def counting(self, scope=None, known_at=None, *, cached=False):
+        if not cached:  # a cache miss builds through the uncached path
+            builds.append((scope, known_at))
+        return await real(self, scope, known_at, cached=cached)
+
+    monkeypatch.setattr(Ledger, "corpus", counting)
+    wrapped = ledger.wrap(FakeRAG(await ledger.records()))
+    for on in (D(2025, 6, 1), D(2026, 6, 1)):
+        await ledger.search("refund window", k=2, as_of=on)
+        await wrapped.search("refund window", k=2, as_of=on)
+        await ledger.post_filter([], on)
+    assert len(builds) == 1  # one corpus for every search at this epoch
+    doc = await ledger.get_document("terms")
+    await ledger.ingest(
+        doc.id, "refund window: 7 days\nshipping: free", effective_from=D(2027, 1, 1)
+    )
+    hits = await ledger.search("refund window", k=1, as_of=D(2027, 6, 1))
+    assert [h.text for h in hits] == ["refund window: 7 days"]
+    assert len(builds) == 2  # a write starts a new epoch, so a new corpus
+
+
 async def test_wrap_pushdown_translates_and_needs_where():
     from recensio.filters import to_chroma
 

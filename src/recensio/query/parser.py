@@ -34,7 +34,7 @@ from typing import Any, Callable, Iterable, Literal, Sequence
 from recensio import tracing
 from recensio.extract import QUERY, EntityExtractor
 from recensio.query.lexicon import Expansion, HierarchyExpander, Lexicon
-from recensio.query.timeparse import TimeExpr, TimeParser
+from recensio.query.timeparse import TimeExpr, TimeParser, add_months
 from recensio.retrieval.bm25 import STOP, Tokenizer
 
 Intent = Literal["lookup", "compare_versions", "explain", "search"]
@@ -565,26 +565,46 @@ class QueryParser:
 
 
 def resolve_change(
-    t: TimeExpr, dates: Sequence[date], *, today: date | None = None
+    t: TimeExpr,
+    dates: Sequence[date],
+    *,
+    today: date | None = None,
+    first: date | None = None,
 ) -> TimeExpr:
     """Resolve a before_change / after_change expression from a document's
     change dates (the effective dates of its versions after the first).
 
-    The change is the one `t` names (`t.year`; by default the latest).
-    "before" it: the day before; "after" it: that day. With `today`, only
-    changes on or before it count (a change dated later had not happened
-    yet). If the change cannot be found, `t` comes back unresolved."""
+    The change is the one `t` names (`t.change`, `t.year`; by default the
+    latest). "before" it: the day before; "after" it: that day; with
+    `t.shift`, that change moved by the shift instead ("a year after its
+    first amendment"). `t.change == 0` is the document's first version and
+    needs `first`, its effective date. With `today`, only changes on or
+    before it count (a change dated later had not happened yet). If the
+    change cannot be found, `t` comes back unresolved."""
     seen = sorted(d for d in dates if today is None or d <= today)
-    if t.year is not None:
+    event: date | None = None
+    if t.change == 0:
+        if first is not None and (today is None or first <= today):
+            event = first
+    elif t.year is not None:
         event = next((d for d in seen if d.year == t.year), None)
+    elif t.change is not None and t.change > 0:
+        event = seen[t.change - 1] if t.change <= len(seen) else None
     else:
-        event = seen[-1] if seen else None
+        back = -(t.change or -1)
+        event = seen[-back] if 0 < back <= len(seen) else None
     if event is None:
         return t
-    if t.kind == "before_change":
+    if t.shift:
+        months, days = t.shift
+        d = add_months(event, months) + timedelta(days=days)
+    elif t.kind == "before_change" and t.change != 0:
         d = event - timedelta(days=1)
+    else:
+        d = event
+    if t.kind == "before_change":
         return t.shifted(end=d, as_of=d, resolved=True)
-    return t.shifted(start=event, as_of=event, resolved=True)
+    return t.shifted(start=d, as_of=d, resolved=True)
 
 
 async def resolve_relative(
@@ -595,8 +615,8 @@ async def resolve_relative(
     today: date | None = None,
 ) -> ParsedQuery:
     """Resolve the times a document's history names ("before X changed",
-    "just before it was last amended", "shortly before its 2018
-    amendment") against a ledger: the
+    "just before it was last amended", "two amendments ago", "a year after
+    its first amendment", "the original version") against a ledger: the
     change dates are the effective dates of its published versions after
     the first.
 
@@ -625,7 +645,8 @@ async def resolve_relative(
             v for v in await ledger.versions(doc.id, scope) if v.status == "published"
         ]
         changes = [v.effective_from for v in published if v.parents]
-        got = resolve_change(t, changes, today=today)
+        first = min((v.effective_from for v in published), default=None)
+        got = resolve_change(t, changes, today=today, first=first)
         if not got.resolved:
             continue
         got.document = doc.key

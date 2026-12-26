@@ -53,9 +53,13 @@ class TimeExpr:
     resolved: bool = True
     modifier: str | None = None  # the preposition that shaped it
     # before_change / after_change: which change of the document's history.
-    # None or -1: the last change on or before today.
+    # None or -1: the last change on or before today; -n: n changes back
+    # from it ("two amendments ago" = -2); k > 0: the k-th change ("its
+    # first amendment" = 1); 0: the document's first version ("when it first
+    # came into force").
     change: int | None = None
     year: int | None = None  # the change made in this year ("its 2018 amendment")
+    shift: tuple[int, int] | None = None  # (months, days) from that change
 
     def shifted(self, **kw) -> "TimeExpr":
         return replace(self, **kw)
@@ -334,8 +338,8 @@ class TimeParser:
 
     def _history(self, text: str) -> list[TimeExpr]:
         """Times named by the document's history ("before it was last
-        amended", "before its latest revision", "shortly before the 2018
-        amendment", "the version before the current one"), left
+        amended", "two amendments ago", "a year after its first amendment",
+        "shortly before the 2018 amendment", "the original version"), left
         unresolved for `resolve_relative` (or the `change_dates` hook). The
         document is the one named in the phrase, or None for a pronoun or
         no name at all ("before the last change"): then the single document
@@ -351,10 +355,10 @@ class TimeParser:
                     if g.get("doc_last") is not None:  # the name ends the phrase
                         e = m.start("doc") + len(trimmed)
                     doc = trimmed
-                    if not self._doc_ok(doc):
+                    if not self._doc_ok(doc) or _COUNTED_END.search(doc):
                         continue
                     doc = _doc_name(doc)
-                kind, change, year, _ = fixed(g)
+                kind, change, year, shift_ = fixed(g)
                 if kind is None:
                     continue
                 found.append(
@@ -370,6 +374,7 @@ class TimeParser:
                             modifier=_relation(g),
                             change=change,
                             year=year,
+                            shift=shift_,
                         ),
                     )
                 )
@@ -510,31 +515,82 @@ def _doc_name(doc: str) -> str | None:
 _EV_NOUN = r"(?:amendment|change|revision|update)s?"
 _EV_VERB = r"(?:amended|changed|revised|updated)"
 _RECENT = r"(?:last|latest|most\s+recent)"
+_ORDINALS = {
+    w: i + 1
+    for i, w in enumerate(
+        [
+            "first",
+            "second",
+            "third",
+            "fourth",
+            "fifth",
+            "sixth",
+            "seventh",
+            "eighth",
+            "ninth",
+            "tenth",
+        ]
+    )
+}
+_ORD = rf"(?:{'|'.join(_ORDINALS)}|\d{{1,2}}(?:st|nd|rd|th))"
 _DET = r"(?:the|its|their|this|that)"
 _BEFORE = r"(?:(?:just|shortly|immediately|right)\s+)?(?:before|prior\s+to)"
 _AFTER = r"(?:(?:just|shortly|immediately|right)\s+)?after|since|once"
-_REL = rf"(?P<rel>{_BEFORE}|{_AFTER})"
+_REL = rf"(?:(?P<span_n>{NUMBER})\s+(?P<span_unit>day|week|month|year)s?\s+(?P<span_rel>before|after)|(?P<rel>{_BEFORE}|{_AFTER}))"
 _IN_FORCE = r"(?:\s+(?:had\s+|has\s+|have\s+)?(?:came|come)\s+into\s+(?:force|effect))?"
 # A name up to punctuation or a quote, trimmed by _trim_doc.
 _DOC_TAIL = r"(?P<doc>[^\"“”?!;,.]{1,160})(?P<doc_last>)"
 # A name bounded by what follows it.
 _DOC_MID = r"(?P<doc>[^\"“”?!;,]{1,160}?)"
+_COUNT_NOUN = r"(?:versions?|amendments?|changes?|revisions?|updates?)"
+# A name that ends "two versions" belongs to "two versions before the current one".
+_COUNTED_END = re.compile(rf"(?:^|\s)(?:{NUMBER})\s+{_COUNT_NOUN}$", re.I)
+
+
+def _ordinal(word: str) -> int:
+    w = word.lower()
+    return _ORDINALS[w] if w in _ORDINALS else int(re.sub(r"\D", "", w))
 
 
 def _relation(g: dict) -> str | None:
-    rel = g.get("rel")
+    rel = g.get("rel") or g.get("span_rel") or g.get("lead")
     return " ".join(rel.lower().split()) if rel else None
 
 
 def _event(change: int | None = None, year_key: str | None = None):
-    """For "<relation> <event>": the kind from the relation word, the change
-    or year as given."""
+    """For "<relation> <event>": the kind from the relation word, the shift
+    from a leading span ("a year after ..."), the change or year as given."""
 
     def fixed(g: dict):
+        ch = change
+        if g.get("ord"):
+            ch = _ordinal(g["ord"])
+        elif (g.get("q") or "").lower() == "first":
+            ch = 1
         year = int(g[year_key]) if year_key and g.get(year_key) else None
+        if g.get("span_rel"):
+            n = number(g["span_n"])
+            if n is None:
+                return None, None, None, None
+            unit = g["span_unit"].lower()
+            sign = -1 if g["span_rel"].lower() == "before" else 1
+            months = {"month": 1, "year": 12}.get(unit, 0) * n * sign
+            days = {"day": 1, "week": 7}.get(unit, 0) * n * sign
+            kind = "before_change" if sign < 0 else "after_change"
+            return kind, ch, year, (months, days)
         rel = " ".join(g["rel"].lower().split())
         kind = "before_change" if re.search(r"before|prior", rel) else "after_change"
-        return kind, change, year, None
+        return kind, ch, year, None
+
+    return fixed
+
+
+def _fixed(kind: str, change: int | None):
+    def fixed(g: dict):
+        n = number(g["n"]) if g.get("n") else 1
+        if n is None or n < 1:
+            return None, None, None, None
+        return kind, (change * n if change is not None else None), None, None
 
     return fixed
 
@@ -549,6 +605,15 @@ _HISTORY: list = [
         ),
         _event(-1),
     ),
+    # <relation> its first / second amendment (to <doc>)
+    (
+        re.compile(
+            rf"\b{_REL}\s+{_DET}\s+(?P<ord>{_ORD})\s+{_EV_NOUN}"
+            rf"(?:(?:\s+(?:to|of)\s+{_DOC_TAIL})|{_IN_FORCE})",
+            re.I,
+        ),
+        _event(None),
+    ),
     # <relation> the 2018 amendment (to <doc>)
     (
         re.compile(
@@ -558,14 +623,16 @@ _HISTORY: list = [
         ),
         _event(None, "y"),
     ),
-    # <relation> <doc | it> was (last | most recently) amended (in 2018 | last)
+    # <relation> <doc | it> was (last | first | most recently) amended
+    #   (in 2018 | for the first time | last)
     (
         re.compile(
             rf"\b{_REL}\s+{_DOC_MID}\s+"
             r"(?:(?:was|were|got|had\s+been|has\s+been|have\s+been)\s+)?"
-            r"(?:(?:last|most\s+recently)\s+)?"
+            r"(?:(?P<q>last|first|most\s+recently)\s+)?"
             rf"{_EV_VERB}"
-            rf"(?:\s+in\s+(?P<y>{_YEAR})\b|\s+(?:last|most\s+recently)\b)?",
+            rf"(?:\s+in\s+(?P<y>{_YEAR})\b|\s+for\s+the\s+(?P<ord>{_ORD})\s+time"
+            r"|\s+(?:last|most\s+recently)\b)?",
             re.I,
         ),
         _event(None, "y"),
@@ -577,7 +644,53 @@ _HISTORY: list = [
             r"(?:current|latest)\s+(?:one|version)\b",
             re.I,
         ),
-        lambda g: ("before_change", -1, None, None),
+        _fixed("before_change", -1),
+    ),
+    # the version (of <doc>) before the previous one
+    (
+        re.compile(
+            rf"\bversion(?:\s+of\s+{_DOC_MID})?\s+before\s+(?:the|its)\s+"
+            r"previous\s+(?:one|version)\b",
+            re.I,
+        ),
+        lambda g: ("before_change", -2, None, None),
+    ),
+    # the previous version
+    (
+        re.compile(r"\b(?:the|its|a)\s+previous\s+version\b", re.I),
+        _fixed("before_change", -1),
+    ),
+    # two versions before the current one
+    (
+        re.compile(
+            rf"\b(?P<n>{NUMBER})\s+{_COUNT_NOUN}\s+before\s+(?:the|its)\s+"
+            r"(?:current|latest)\s+(?:one|version)\b",
+            re.I,
+        ),
+        _fixed("before_change", -1),
+    ),
+    # one / two amendments ago
+    (
+        re.compile(rf"\b(?P<n>{NUMBER})\s+{_COUNT_NOUN}\s+ago\b", re.I),
+        _fixed("before_change", -1),
+    ),
+    # going back two versions
+    (
+        re.compile(rf"\bgoing\s+back\s+(?P<n>{NUMBER})\s+{_COUNT_NOUN}\b", re.I),
+        _fixed("before_change", -1),
+    ),
+    # the original / earliest / first version
+    (
+        re.compile(r"\b(?:the|its)\s+(?:original|earliest|first)\s+version\b", re.I),
+        lambda g: ("after_change", 0, None, None),
+    ),
+    # (when <doc | it>) first came into force
+    (
+        re.compile(
+            rf"\b(?:(?P<lead>when)\s+{_DOC_MID}\s+)?first\s+came\s+into\s+(?:force|effect)\b",
+            re.I,
+        ),
+        lambda g: ("after_change", 0, None, None),
     ),
 ]
 

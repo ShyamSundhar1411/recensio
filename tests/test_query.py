@@ -379,6 +379,119 @@ async def test_history_phrase_needs_one_document():
     assert not (await resolve_relative(q, led)).time[0].resolved
 
 
+@pytest.mark.parametrize(
+    "text,kind,change,shift,document",
+    [
+        ("in the previous version, what did it say?", "before_change", -1, None, None),
+        ("what did it say one amendment ago?", "before_change", -1, None, None),
+        ("what did it say two amendments ago?", "before_change", -2, None, None),
+        (
+            "going back two versions, how was it worded?",
+            "before_change",
+            -2,
+            None,
+            None,
+        ),
+        (
+            "what did the version two versions before the current one say?",
+            "before_change",
+            -2,
+            None,
+            None,
+        ),
+        (
+            f"in the version of {FA} before the previous one, what was the rule?",
+            "before_change",
+            -2,
+            None,
+            FA,
+        ),
+        ("what did the original version say?", "after_change", 0, None, None),
+        ("in the earliest version, how was it worded?", "after_change", 0, None, None),
+        (
+            "what did it say when it first came into force?",
+            "after_change",
+            0,
+            None,
+            None,
+        ),
+        (
+            f"When {FA} first came into force, what did it say?",
+            "after_change",
+            0,
+            None,
+            FA,
+        ),
+        (
+            "what did it say six months after its first amendment?",
+            "after_change",
+            1,
+            (6, 0),
+            None,
+        ),
+        (
+            f"A year after {FA} was amended for the second time, what did it say?",
+            "after_change",
+            2,
+            (12, 0),
+            FA,
+        ),
+        (
+            "what did it say two years before its second amendment?",
+            "before_change",
+            2,
+            (-24, 0),
+            None,
+        ),
+    ],
+)
+def test_counted_ordinal_and_original_version_phrases(
+    text, kind, change, shift, document
+):
+    (t,) = TimeParser(today=TODAY).parse(text)
+    got = (t.kind, t.change, t.shift, t.document, t.resolved)
+    assert got == (kind, change, shift, document, False)
+
+
+@pytest.mark.parametrize(
+    "today,question,as_of",
+    [
+        (D(2016, 1, 1), f"What did {FA} say two amendments ago?", D(2008, 7, 20)),
+        (D(2010, 1, 1), f"What did {FA} say two amendments ago?", D(2006, 4, 5)),
+        (D(2016, 1, 1), f"What did the previous version of {FA} say?", D(2013, 1, 29)),
+        (D(2016, 1, 1), f"What did the original version of {FA} say?", D(2003, 7, 10)),
+        (
+            D(2016, 1, 1),
+            f"What did {FA} say when it first came into force?",
+            D(2003, 7, 10),
+        ),
+        (
+            D(2016, 1, 1),
+            f"What did {FA} say six months after its first amendment?",
+            D(2006, 10, 6),
+        ),
+        (
+            D(2016, 1, 1),
+            f"What did {FA} say a year before its third amendment?",
+            D(2012, 1, 30),
+        ),
+    ],
+)
+async def test_counted_and_ordinal_phrases_resolve_against_the_ledger(
+    today, question, as_of
+):
+    t = await _resolved(today, question)
+    assert (t.resolved, t.as_of, t.document) == (True, as_of, "fa2003/part_9")
+
+
+async def test_counted_change_that_had_not_happened_stays_unresolved():
+    led = await _history_ledger()
+    q = QueryParser(today=D(2007, 1, 1)).parse(f"What did {FA} say two amendments ago?")
+    assert not (await resolve_relative(q, led)).time[0].resolved
+    q = QueryParser(today=D(2007, 1, 1)).parse(f"{FA} after its second amendment?")
+    assert not (await resolve_relative(q, led)).time[0].resolved
+
+
 # -- lexicon ---------------------------------------------------------------------
 
 

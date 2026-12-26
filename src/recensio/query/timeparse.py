@@ -52,6 +52,10 @@ class TimeExpr:
     document: str | None = None  # for before_change / after_change
     resolved: bool = True
     modifier: str | None = None  # the preposition that shaped it
+    # before_change / after_change: which change of the document's history.
+    # None or -1: the last change on or before today.
+    change: int | None = None
+    year: int | None = None  # the change made in this year ("its 2018 amendment")
 
     def shifted(self, **kw) -> "TimeExpr":
         return replace(self, **kw)
@@ -298,13 +302,6 @@ class TimeParser:
         rf"({NUMBER})\s+(day|week|month|year|decade)s?\s+(?:ago|back))\b",
         re.I,
     )
-    _CHANGE = re.compile(
-        r"\b(before|after|since)\s+"
-        r"(?:the\s+(?:last|latest|most recent)\s+(?:change|revision|amendment|update)\s+(?:to|of|in)\s+(?P<a>.+?)"
-        r"|(?P<b>.+?)\s+(?:was\s+|were\s+|got\s+)?(?:changed|revised|amended|updated))"
-        r"(?=$|[?.,;!]|\s+(?:and|or|but|vs|versus|compared)\b)",
-        re.I,
-    )
 
     def _relative(self, text: str, today: date) -> list[tuple[int, int, TimeExpr]]:
         out = []
@@ -333,6 +330,64 @@ class TimeParser:
                 )
         return out
 
+    # -- the document's own history ------------------------------------------------
+
+    def _history(self, text: str) -> list[TimeExpr]:
+        """Times named by the document's history ("before it was last
+        amended", "before its latest revision", "shortly before the 2018
+        amendment", "the version before the current one"), left
+        unresolved for `resolve_relative` (or the `change_dates` hook). The
+        document is the one named in the phrase, or None for a pronoun or
+        no name at all ("before the last change"): then the single document
+        named elsewhere in the question."""
+        found: list[tuple[int, int, TimeExpr]] = []
+        for regex, fixed in _HISTORY:
+            for m in regex.finditer(text):
+                g = m.groupdict()
+                s, e = m.span()
+                doc = g.get("doc")
+                if doc is not None:
+                    trimmed = _trim_doc(doc)
+                    if g.get("doc_last") is not None:  # the name ends the phrase
+                        e = m.start("doc") + len(trimmed)
+                    doc = trimmed
+                    if not self._doc_ok(doc):
+                        continue
+                    doc = _doc_name(doc)
+                kind, change, year, _ = fixed(g)
+                if kind is None:
+                    continue
+                found.append(
+                    (
+                        s,
+                        e,
+                        TimeExpr(
+                            text[s:e],
+                            kind,
+                            (s, e),
+                            document=doc,
+                            resolved=False,
+                            modifier=_relation(g),
+                            change=change,
+                            year=year,
+                        ),
+                    )
+                )
+        found.sort(key=lambda x: (x[0], -(x[1] - x[0])))
+        out: list[TimeExpr] = []
+        for s, e, t in found:
+            if all(e <= o.span[0] or s >= o.span[1] for o in out):
+                out.append(t)
+        return out
+
+    def _doc_ok(self, doc: str) -> bool:
+        """Whether a captured name can be a document: not empty, not a date,
+        not a question."""
+        d = doc.strip()
+        if not d or len(d.split()) > 16 or re.match(r"(?:\d|" + _MON + r"\b)", d, re.I):
+            return False
+        return not self._absolute(d) and not _NOT_A_DOC.search(d)
+
     # -- all ----------------------------------------------------------------------
 
     def parse(self, text: str) -> list[TimeExpr]:
@@ -343,25 +398,9 @@ class TimeParser:
         def free(s: int, e: int) -> bool:
             return not any(s < ue and us < e for us, ue in used)
 
-        for m in self._CHANGE.finditer(text):
-            doc = (m.group("a") or m.group("b") or "").strip()
-            doc = re.sub(r"^(?:the|a|an)\s+", "", doc, flags=re.I)
-            if not doc or self._absolute(doc) or _NOT_A_DOC.search(doc):
-                continue
-            prep = m.group(1).lower()
-            kind: Kind = "before_change" if prep == "before" else "after_change"
-            s, e = m.span()
-            exprs.append(
-                TimeExpr(
-                    m.group(0),
-                    kind,
-                    (s, e),
-                    document=doc,
-                    resolved=False,
-                    modifier=prep,
-                )
-            )
-            used.append((s, e))
+        for t in self._history(text):
+            exprs.append(t)
+            used.append(t.span)
         raws = [r for r in self._absolute(text) if free(r.start, r.end)]
         between = re.compile(r"\b(between|from)\s+$", re.I)
         joiner = re.compile(r"^\s+(and|to|until|till|-|–)\s+$", re.I)
@@ -433,10 +472,114 @@ class TimeParser:
         return TimeExpr(words, "range", span, r.first, r.last, r.last, modifier=prep)
 
 
-_NOT_A_DOC = re.compile(
-    r"\b(?:19|20)\d{2}\b|\b(?:what|which|how|when|where|who|why|it|they|this|that)\b",
+# A captured document name that holds one of these is a question, not a name.
+# (Years are allowed: "Finance Act 2003 - Part 9".)
+_NOT_A_DOC = re.compile(r"\b(?:what|which|how|when|where|who|why)\b", re.I)
+_PRONOUN = re.compile(r"^(?:it|its|they|them|their|this|that|these|those)$", re.I)
+# Words that end a document name captured up to punctuation ("before the
+# last change to R7 and now"), unless inside brackets ("(Earnings and
+# Pensions)").
+_DOC_STOP = re.compile(
+    r"\s+(?:and|or|but|vs\.?|versus|compared|what|which|how|when|who|did|does|do|"
+    r"is|are|was|were|say|says|said|provide[sd]?|read|reads|came|come|had|has|"
+    r"have|took|in force)\b",
     re.I,
 )
+
+
+def _trim_doc(doc: str) -> str:
+    depth = 0
+    for i, ch in enumerate(doc):
+        if ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth = max(0, depth - 1)
+        elif depth == 0 and ch.isspace():
+            m = _DOC_STOP.match(doc, i)
+            if m:
+                return doc[:i].rstrip()
+    return doc.rstrip()
+
+
+def _doc_name(doc: str) -> str | None:
+    """The name with a leading article removed; None for a pronoun."""
+    doc = re.sub(r"^(?:the|a|an)\s+", "", doc.strip(), flags=re.I)
+    return None if _PRONOUN.match(doc) else doc
+
+
+_EV_NOUN = r"(?:amendment|change|revision|update)s?"
+_EV_VERB = r"(?:amended|changed|revised|updated)"
+_RECENT = r"(?:last|latest|most\s+recent)"
+_DET = r"(?:the|its|their|this|that)"
+_BEFORE = r"(?:(?:just|shortly|immediately|right)\s+)?(?:before|prior\s+to)"
+_AFTER = r"(?:(?:just|shortly|immediately|right)\s+)?after|since|once"
+_REL = rf"(?P<rel>{_BEFORE}|{_AFTER})"
+_IN_FORCE = r"(?:\s+(?:had\s+|has\s+|have\s+)?(?:came|come)\s+into\s+(?:force|effect))?"
+# A name up to punctuation or a quote, trimmed by _trim_doc.
+_DOC_TAIL = r"(?P<doc>[^\"“”?!;,.]{1,160})(?P<doc_last>)"
+# A name bounded by what follows it.
+_DOC_MID = r"(?P<doc>[^\"“”?!;,]{1,160}?)"
+
+
+def _relation(g: dict) -> str | None:
+    rel = g.get("rel")
+    return " ".join(rel.lower().split()) if rel else None
+
+
+def _event(change: int | None = None, year_key: str | None = None):
+    """For "<relation> <event>": the kind from the relation word, the change
+    or year as given."""
+
+    def fixed(g: dict):
+        year = int(g[year_key]) if year_key and g.get(year_key) else None
+        rel = " ".join(g["rel"].lower().split())
+        kind = "before_change" if re.search(r"before|prior", rel) else "after_change"
+        return kind, change, year, None
+
+    return fixed
+
+
+_HISTORY: list = [
+    # <relation> the last / latest / most recent amendment (to <doc>)
+    (
+        re.compile(
+            rf"\b{_REL}\s+{_DET}\s+{_RECENT}\s+{_EV_NOUN}"
+            rf"(?:(?:\s+(?:to|of|in)\s+{_DOC_TAIL})|{_IN_FORCE})",
+            re.I,
+        ),
+        _event(-1),
+    ),
+    # <relation> the 2018 amendment (to <doc>)
+    (
+        re.compile(
+            rf"\b{_REL}\s+{_DET}\s+(?P<y>{_YEAR})\s+{_EV_NOUN}"
+            rf"(?:(?:\s+(?:to|of)\s+{_DOC_TAIL})|{_IN_FORCE})",
+            re.I,
+        ),
+        _event(None, "y"),
+    ),
+    # <relation> <doc | it> was (last | most recently) amended (in 2018 | last)
+    (
+        re.compile(
+            rf"\b{_REL}\s+{_DOC_MID}\s+"
+            r"(?:(?:was|were|got|had\s+been|has\s+been|have\s+been)\s+)?"
+            r"(?:(?:last|most\s+recently)\s+)?"
+            rf"{_EV_VERB}"
+            rf"(?:\s+in\s+(?P<y>{_YEAR})\b|\s+(?:last|most\s+recently)\b)?",
+            re.I,
+        ),
+        _event(None, "y"),
+    ),
+    # the version (of <doc>) before the current / latest one
+    (
+        re.compile(
+            rf"\bversion(?:\s+of\s+{_DOC_MID})?\s+before\s+(?:the|its)\s+"
+            r"(?:current|latest)\s+(?:one|version)\b",
+            re.I,
+        ),
+        lambda g: ("before_change", -1, None, None),
+    ),
+]
 
 
 def _mon(token: str) -> int:

@@ -24,6 +24,8 @@ def load(spec: str) -> Any:
     module, _, attr = spec.partition(":")
     if not attr:
         raise SystemExit(f"expected module:attribute, got {spec!r}")
+    # The operator names this module on the command line (like uvicorn's module:app).
+    # nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import
     obj: Any = importlib.import_module(module)
     for part in attr.split("."):
         obj = getattr(obj, part)

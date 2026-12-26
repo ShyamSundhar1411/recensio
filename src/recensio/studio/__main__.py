@@ -150,6 +150,8 @@ async def serve(args: argparse.Namespace) -> None:
     auth = scope_resolver = roles = None
     if args.auth:
         auth = load(args.auth)
+        # The operator names this module on the command line (like uvicorn's module:app).
+        # nosemgrep: python.lang.security.audit.non-literal-import.non-literal-import
         module = importlib.import_module(args.auth.partition(":")[0])
         scope_resolver = getattr(module, "scope_resolver", None)
         roles = getattr(module, "roles", None)

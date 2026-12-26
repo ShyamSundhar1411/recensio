@@ -1,0 +1,2 @@
+# Build output of studio-ui, bundled into the wheel. Hidden in diffs and skipped by CI checks.
+src/recensio/studio/static/** linguist-generated

@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import { highlight } from 'fumadocs-core/highlight';
 import { Logo } from '@/components/logo';
 import { AgentArt, FlowArt, LedgerArt } from '@/components/home/iso-art';
+import { AnswerChart, pct, pooledCell, retrievalCell } from '@/components/bench/charts';
+import bench from '@/lib/benchmarks.json';
 import { AssistantDemo } from '@/components/home/assistant-demo';
 import { CopyButton } from '@/components/home/copy-button';
 import { CountUp } from '@/components/home/count-up';
@@ -302,6 +304,32 @@ function Check() {
       <path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
+}
+
+/** the benchmark glimpse: three numbers read from lib/benchmarks.json */
+function benchTiles() {
+  const stale = bench.datasets.map((d) => retrievalCell(d.id, 'plain_rag')?.rank1Stale ?? 0);
+  const recStale = Math.max(...bench.datasets.map((d) => retrievalCell(d.id, 'plain_rag_recensio_filter')?.rank1Stale ?? 0));
+  const agent = pooledCell('versionqa-legal', 'plain_rag_recensio_agent').acc;
+  const plain = pooledCell('versionqa-legal', 'plain_rag').acc;
+  const { judges } = bench.meta;
+  return [
+    {
+      n: `${Math.round(recStale * 100)}%`,
+      label: 'stale passages at rank 1 with the Recensio filter',
+      note: `on all ${bench.datasets.length} datasets; Plain RAG ranks an out-of-force version first on ${pct(Math.min(...stale))} to ${pct(Math.max(...stale))} of questions`,
+    },
+    {
+      n: `${(agent / plain).toFixed(1)}×`,
+      label: 'answer accuracy on VersionQA-Legal, Agent + Recensio tools vs Plain RAG',
+      note: `${pct(agent)} against ${pct(plain)}, pooled over ${bench.meta.answerers.length} answering models`,
+    },
+    {
+      n: pct(judges.agreement),
+      label: 'agreement between the two answer judges',
+      note: `Cohen's kappa ${judges.kappa.toFixed(3)} over ${judges.pairs.toLocaleString('en-US')} pairs; neither judge grades its own family`,
+    },
+  ];
 }
 
 const WRAP = 'mx-auto w-full max-w-[1188px] px-5 sm:px-6';
@@ -671,10 +699,45 @@ export default function HomePage() {
         </Reveal>
       </section>
 
+      {/* benchmarks: a glimpse, the full page is in the docs */}
+      <section id="benchmarks" className={`${WRAP} pt-28 sm:pt-40`}>
+        <SectionHead
+          n="07"
+          eyebrow="Benchmarks"
+          title={
+            <>
+              Measured on seven datasets,
+              <br className="max-sm:hidden" /> <em>not claimed.</em>
+            </>
+          }
+          body={`Recensio ${bench.meta.recensio} against plain RAG, hand-written date filters and a date-filter agent, answered by ${bench.meta.answerers.length} models and graded by cross-family judges. Every number has its interval and test on the benchmarks page.`}
+          action={
+            <Link href="/docs/benchmarks" className="rc-pill rc-pill-dark">
+              See the full benchmarks <Arrow />
+            </Link>
+          }
+        />
+        <Reveal className="bx mt-12 sm:mt-16">
+          <div className="bx-tiles">
+            {benchTiles().map((t) => (
+              <div key={t.label} className="bx-tile">
+                <p className="rc-serif text-[52px] leading-none tabular-nums sm:text-[64px]">{t.n}</p>
+                <p className="mt-3 text-[14.5px]">{t.label}</p>
+                <p className="mt-1 text-[13px] leading-snug text-fd-muted-foreground">{t.note}</p>
+              </div>
+            ))}
+          </div>
+        </Reveal>
+        <Reveal className="mt-12 sm:mt-14" delay={80}>
+          <h3 className="mb-5 text-[17px] tracking-tight">Answer accuracy by system</h3>
+          <AnswerChart />
+        </Reveal>
+      </section>
+
       {/* the interactive scene, kept to one side */}
       {TOPPLE_SCENE_URL ? (
         <section className={`${WRAP} pt-28 sm:pt-40`}>
-          <Mark n="07" label="Walk-through" />
+          <Mark n="08" label="Walk-through" />
           <div className="mt-8 grid gap-8 sm:mt-10 lg:grid-cols-12 lg:items-center lg:gap-10">
             <Reveal className="lg:col-span-4">
               <h2 className="rc-serif rc-h2 text-[clamp(2.1rem,1.5rem+2vw,3.1rem)] leading-[1.04]">

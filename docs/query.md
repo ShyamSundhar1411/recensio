@@ -31,7 +31,7 @@ q.sub_queries    # R7 as of 2025-01-01, R7 as of 2026-03-31, then a compare step
 | `tokens` | the BM25 tokenizer's tokens (codes such as `4100.20` stay whole) |
 | `entities` | from the extractor, in order |
 | `time` | `TimeExpr`s; `as_of` is the first one that names a date; `latest` is true for "latest", "current", "now" |
-| `today` | the parser's `today`, if it was given one (`resolve_relative` uses it) |
+| `today` | the parser's `today`, if it was given one (`resolve_relative` uses it; new in 0.3.1) |
 | `residual` | the text with time expressions taken out |
 | `intent`, `intent_confidence`, `intent_source` | `lookup`, `compare_versions`, `explain` or `search`; `"rules"` or `"classifier"` |
 | `expansions` | `Expansion(term, weight, source, of, entity)`, all weighing less than 1 |
@@ -70,6 +70,12 @@ Numeric dates are day-first unless `day_first=False`. A bare year counts
 only after a preposition or before "version", so codes such as 2009 are
 not years. Pass `today=` for reproducible relative dates.
 
+New in 0.3.1: vague periods (early / mid / late, seasons, the start or end
+of a year, decades), "at present", "N years ago" in calendar terms with
+counts in words, and the history phrases beyond "before / after X
+changed" and "the last change to X" (pronouns, no name, counted, previous
+and original versions, an amendment's year, spans from a change).
+
 "N years ago" counts calendar years, months and decades, not days: three
 years before 29 February 2016 is 28 February 2013 (a day the target month
 lacks becomes its last day). Counts may be digits or words ("thirteen",
@@ -89,13 +95,13 @@ one date has to stand for a vague period ("in early 2011", "the late
 2000s"), use `t.middle`, the middle day of the range: it is the date
 farthest from both ends, so a version that came into force near either end
 of the period is least likely to be picked by mistake. For a point,
-`t.middle` is its `as_of`.
+`t.middle` is its `as_of`. (`middle` is new in 0.3.1.)
 
 ### Times named by the document's history
 
 "Before X changed" and the other history phrases above are parsed as
 `before_change` or `after_change` with `resolved=False`. The fields say
-which change:
+which change (`change`, `year` and `shift` are new in 0.3.1):
 
 | Field | Meaning |
 |---|---|
@@ -126,7 +132,7 @@ versions after the first, and only those on or before `today` count: asked
 on 1 January 2009, "before it was last amended" is the day before the last
 change made by then, not one made in 2013. `today` defaults to the
 parser's (`parsed.today`); with neither, every change counts, as before
-0.3.0. "Before" a change is the day before it, "after" it that day; with a
+0.3.1. "Before" a change is the day before it, "after" it that day; with a
 `shift`, the change moved by the shift (in calendar months). A change that
 cannot be found (none by today, no change in that year, fewer changes than
 counted) leaves the expression unresolved.

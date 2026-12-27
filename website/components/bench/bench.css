@@ -619,3 +619,328 @@
   line-height: 1.1;
   letter-spacing: -0.01em;
 }
+
+/* ---- the explorer (explorer.tsx). Seven series: hues from the validated set above plus a
+   neutral grey, teal and violet; identity is never colour alone (marker shape, dashes for the
+   agents, bold names for Recensio, and the table view). */
+.bx {
+  --c-plain: #6b7280;
+  --c-hybrid: #2f78c4;
+  --c-latest: #a5780a;
+  --c-store: #0f8a7e;
+  --c-agent: #6a4ce2;
+  --c-rec: #c8106f;
+  --c-rec2: #8f1d5a;
+  --c-seq: #2f78c4;
+  --c-pos: #c8106f;
+  --c-neg: #2f78c4;
+}
+.dark .bx {
+  --c-plain: #9ca3af;
+  --c-hybrid: #4b93e0;
+  --c-latest: #c48f1f;
+  --c-store: #2bb3a3;
+  --c-agent: #9887ef;
+  --c-rec: #f0569f;
+  --c-rec2: #ff9cc9;
+  --c-seq: #4b93e0;
+  --c-pos: #f0569f;
+  --c-neg: #4b93e0;
+}
+.bxe {
+  border: 1px solid var(--bx-grid);
+  border-radius: 16px;
+  padding: 16px 18px 14px;
+  background: color-mix(in oklab, var(--bx-surface) 94%, var(--bx-text) 6%);
+  margin: 1.25rem 0 1.5rem;
+}
+.bxe-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 16px;
+}
+.bxe-ctl {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.bxe-ctl-label {
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--bx-muted);
+}
+.bxe-seg {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--bx-grid);
+  border-radius: 9px;
+  background: var(--bx-surface);
+}
+.bxe-seg button,
+.bxe-tbl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 13px;
+  color: var(--bx-muted);
+  white-space: nowrap;
+  transition: background 0.15s, color 0.15s;
+}
+.bxe-seg button:hover:not(:disabled),
+.bxe-tbl:hover {
+  color: var(--bx-text);
+}
+.bxe-seg button[aria-pressed='true'] {
+  background: var(--bx-text);
+  color: var(--bx-surface);
+}
+.bxe-seg button:disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+.bxe-tbl {
+  border: 1px solid var(--bx-grid);
+  background: var(--bx-surface);
+  border-radius: 9px;
+  min-height: 36px;
+}
+.bxe-tbl[aria-pressed='true'] {
+  background: var(--bx-text);
+  color: var(--bx-surface);
+}
+.bxe-select {
+  min-height: 36px;
+  padding: 0 30px 0 10px;
+  border: 1px solid var(--bx-grid);
+  border-radius: 9px;
+  background: var(--bx-surface)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23888' stroke-width='1.5'/%3E%3C/svg%3E")
+    no-repeat right 10px center;
+  appearance: none;
+  font-size: 13.5px;
+  color: var(--bx-text);
+  max-width: 100%;
+}
+.bxe :is(button, select, [tabindex]):focus-visible {
+  outline: 2px solid var(--bx-rec);
+  outline-offset: 2px;
+}
+.bxe-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 14px 0 6px;
+}
+.bxe-legend button {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 9px 4px 7px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 12.5px;
+  color: var(--bx-text);
+  transition: opacity 0.15s, border-color 0.15s;
+}
+.bxe-legend button:hover:not(:disabled) {
+  border-color: var(--bx-grid);
+}
+.bxe-legend button[aria-pressed='false'] {
+  opacity: 0.4;
+}
+.bxe-legend button[aria-pressed='false']:not(:disabled) span {
+  text-decoration: line-through;
+}
+.bxe-legend button:disabled {
+  opacity: 0.25;
+  cursor: not-allowed;
+}
+.bxe-legend button.is-rec span {
+  font-weight: 600;
+}
+.bxe-plot {
+  position: relative;
+  min-height: 120px;
+}
+.bxe-svg {
+  display: block;
+  overflow: visible;
+  max-width: none;
+}
+.bxe-cat {
+  font-size: 11.5px;
+  fill: var(--bx-muted);
+}
+.bxe-cross {
+  stroke: var(--bx-text);
+  stroke-opacity: 0.35;
+  stroke-dasharray: 3 3;
+}
+.bxe-col {
+  fill: transparent;
+  outline: none;
+}
+.bxe-col:focus-visible {
+  fill: color-mix(in oklab, var(--bx-text) 6%, transparent);
+}
+.bxe-line {
+  fill: none;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  transition: d 0.45s ease;
+}
+.bxe-band {
+  opacity: 0.09;
+  transition: d 0.45s ease;
+}
+.bxe-series.is-rec .bxe-band {
+  opacity: 0.14;
+}
+.bxe-move {
+  transition: transform 0.45s ease;
+}
+.bxe-rect {
+  transition: x 0.45s ease, y 0.45s ease, width 0.45s ease, height 0.45s ease;
+}
+.bxe-hit {
+  fill: transparent;
+}
+.bxe-bar:hover .bxe-hit,
+.bxe-bar:focus-visible .bxe-hit {
+  fill: color-mix(in oklab, var(--bx-text) 6%, transparent);
+}
+.bxe-bar,
+.bxe-dot {
+  outline: none;
+}
+.bxe-whisker {
+  stroke: var(--bx-text);
+  stroke-opacity: 0.55;
+  stroke-width: 1.2;
+}
+.bxe-ci {
+  stroke-width: 1.6;
+  stroke-opacity: 0.55;
+  stroke-linecap: round;
+}
+.bxe-stripe {
+  fill: color-mix(in oklab, var(--bx-text) 3.5%, transparent);
+}
+.bxe-dot:focus-visible .bxe-ci,
+.bxe-dot:hover .bxe-ci {
+  stroke-opacity: 1;
+  stroke-width: 2.4;
+}
+.bxe-heat {
+  overflow-x: auto;
+  font-size: 12.5px;
+}
+.bxe-heat-row {
+  display: grid;
+  gap: 3px;
+  margin-bottom: 3px;
+  min-width: max-content;
+}
+.bxe-heat-row.is-head span {
+  font-size: 11px;
+  color: var(--bx-muted);
+  text-align: center;
+  padding: 2px 0;
+}
+.bxe-heat-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 8px;
+  white-space: nowrap;
+}
+.bxe-heat-name.is-rec {
+  font-weight: 600;
+}
+.bxe-heat-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  border-radius: 5px;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.4s ease;
+}
+.bxe-heat-cell.is-dark {
+  color: #fff;
+}
+.dark .bxe-heat-cell.is-dark {
+  color: #111;
+}
+.bxe-heat-cell.is-ns {
+  font-style: italic;
+}
+.bxe-heat-cell.is-empty {
+  color: var(--bx-muted);
+}
+.bxe-table td small {
+  margin-left: 4px;
+  color: var(--bx-muted);
+}
+.bxe-axis {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--bx-muted);
+}
+.bxe-summary {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.bxe-summary li::before {
+  content: '— ';
+  color: var(--bx-muted);
+}
+.bxe-enter {
+  animation: bxe-in 0.35s ease both;
+}
+@keyframes bxe-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.bxe-tip {
+  max-width: 300px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bxe-enter,
+  .bxe-line,
+  .bxe-band,
+  .bxe-move,
+  .bxe-rect,
+  .bxe-heat-cell {
+    animation: none;
+    transition: none;
+  }
+}
+@media (max-width: 560px) {
+  .bxe {
+    padding: 12px 12px 10px;
+    border-radius: 12px;
+  }
+  .bxe-seg button {
+    padding: 0 8px;
+    font-size: 12.5px;
+  }
+}
+.bx .bxe-legend svg,
+.bx .bxe-heat svg,
+.bx .bxe-seg svg {
+  display: inline-block;
+  width: auto;
+  height: auto;
+  flex: none;
+}

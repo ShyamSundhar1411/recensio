@@ -39,8 +39,14 @@ class MemoryStore:
         return list(self.documents.values())
 
     async def add_version(
-        self, version: Version, ops: list[Op], segments: list[SegmentRecord]
+        self,
+        version: Version,
+        ops: list[Op],
+        segments: list[SegmentRecord],
+        document: Document | None = None,
     ) -> None:
+        if document is not None:
+            await self.add_document(document)
         await self.add_segments(segments)
         self.versions[version.id] = version
         self.by_document.setdefault(version.document_id, []).append(version.id)

@@ -4,9 +4,13 @@
   --rc-ink: #16161a;
   --rc-paper: #f5f3ee;
   --rc-line: #e1ddd3;
-  --rc-muted: #6d6b66;
-  --rc-faint: #a29f98;
+  /* Text greys on the paper's warm hue, each at least 4.5:1 on paper and
+   * card: muted for body, faint for inactive and secondary text. */
+  --rc-muted: #67645e;
+  --rc-faint: #716e68;
   --rc-accent: #ee5c27;
+  /* The accent when it is text: the bright orange is only 3:1 on paper. */
+  --rc-accent-ink: #b83b07;
   --rc-grad: linear-gradient(100deg, #b8005c, #ee5c27 60%, #f6731f);
 
   --iso-line: #c4708a;
@@ -23,8 +27,9 @@
   --rc-paper: #0e0e11;
   --rc-line: #2a2a31;
   --rc-muted: #9a9890;
-  --rc-faint: #66645f;
+  --rc-faint: #8a877f;
   --rc-accent: #f0603a;
+  --rc-accent-ink: #f0603a;
 
   --iso-line: #b85a7c;
   --iso-top: #261821;
@@ -917,7 +922,7 @@
 /* ---------------------------------------------------------------- section marks */
 
 .rc-mark-n {
-  color: var(--rc-accent);
+  color: var(--rc-accent-ink);
 }
 .rc-mark-label {
   color: var(--rc-muted);
@@ -1362,7 +1367,7 @@
   transition: color 0.2s;
 }
 .rc-cite:hover {
-  color: var(--rc-accent);
+  color: var(--rc-accent-ink);
 }
 
 .rc-facts {

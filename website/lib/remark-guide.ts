@@ -47,6 +47,22 @@ export function remarkGuide({
 
     // Raw HTML is not rendered in .md pages; an embedded scene becomes the ToppleEmbed component
     // and a benchmark marker becomes a chart.
+    // `<!-- bench:name -->` ... `<!-- /bench:name -->` holds generated Markdown for GitHub readers
+    // (summary bullets, full tables); on the site the charts and their table views replace it.
+    let skipping: string | null = null;
+    tree.children = tree.children.filter((node) => {
+      const marker = node.type === 'html' ? /^<!--\s*(\/?)bench:([\w-]+)\s*-->$/.exec(node.value.trim()) : null;
+      if (skipping) {
+        if (marker && marker[1] === '/' && marker[2] === skipping) skipping = null;
+        return false;
+      }
+      if (marker && marker[1] === '') {
+        skipping = marker[2];
+        return false;
+      }
+      return true;
+    });
+
     tree.children = tree.children.map((node) => {
       // `<!-- benchmark:answers -->`, invisible on GitHub, is a chart on the site
       const chart = node.type === 'html' ? /^<!--\s*benchmark:([\w-]+)\s*-->$/.exec(node.value.trim())?.[1] : undefined;

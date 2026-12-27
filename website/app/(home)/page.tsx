@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import { highlight } from 'fumadocs-core/highlight';
 import { Logo } from '@/components/logo';
 import { AgentArt, FlowArt, LedgerArt } from '@/components/home/iso-art';
-import { HeadToHeadChart, StaleChart, headline, pct } from '@/components/bench/figures';
+import { headline, pct } from '@/components/bench/figures';
+import { BenchmarkExplorer } from '@/components/bench/explorer';
 import bench from '@/lib/benchmarks.json';
 import { AssistantDemo } from '@/components/home/assistant-demo';
 import { CopyButton } from '@/components/home/copy-button';
@@ -716,22 +717,17 @@ export default function HomePage() {
             ))}
           </div>
         </Reveal>
-        <div className="mt-14 grid gap-14 sm:mt-16 lg:grid-cols-12 lg:gap-12">
-          <Reveal className="lg:col-span-7" delay={80}>
-            <h3 className="text-[17px] tracking-tight">Stale passages disappear</h3>
-            <p className="mb-5 mt-1 text-[14px] text-fd-muted-foreground">
-              How often retrieval hands the model a version not in force at the question&apos;s date.
-            </p>
-            <StaleChart compact />
-          </Reveal>
-          <Reveal className="lg:col-span-5" delay={120}>
-            <h3 className="text-[17px] tracking-tight">Head-to-head with a date-filter agent</h3>
-            <p className="mb-5 mt-1 text-[14px] text-fd-muted-foreground">
-              Agent + Recensio tools minus an agent with a date-filter tool, same questions, in accuracy points.
-            </p>
-            <HeadToHeadChart compact />
-          </Reveal>
-        </div>
+        <Reveal className="mt-14 sm:mt-16" delay={80}>
+          <h3 className="text-[17px] tracking-tight">Explore the results</h3>
+          <p className="mb-1 mt-1 text-[14px] text-fd-muted-foreground">
+            How often retrieval hands the model a version not in force at the question&apos;s date. Switch to answer accuracy or the head-to-head;
+            hover any mark for its 95% interval and n.
+          </p>
+          <BenchmarkExplorer compact metric="ctxStale" view="dataset" chart="bars" metrics={['ctxStale', 'rank1Stale', 'acc']} views={['dataset', 'h2h']} />
+          <Link href="/docs/benchmarks" className="text-[14px] underline underline-offset-4">
+            Every metric, model and chart on the benchmarks page
+          </Link>
+        </Reveal>
       </section>
 
       {/* the interactive scene, kept to one side */}

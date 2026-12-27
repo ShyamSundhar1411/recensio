@@ -45,8 +45,18 @@ export function remarkGuide({
       node.url = rewriteLink(node.url);
     });
 
-    // Raw HTML is not rendered in .md pages; an embedded scene becomes the ToppleEmbed component.
+    // Raw HTML is not rendered in .md pages; an embedded scene becomes the ToppleEmbed component
+    // and a benchmark marker becomes a chart.
     tree.children = tree.children.map((node) => {
+      // `<!-- benchmark:answers -->`, invisible on GitHub, is a chart on the site
+      const chart = node.type === 'html' ? /^<!--\s*benchmark:([\w-]+)\s*-->$/.exec(node.value.trim())?.[1] : undefined;
+      if (chart)
+        return {
+          type: 'mdxJsxFlowElement',
+          name: 'BenchmarkFigure',
+          attributes: [{ type: 'mdxJsxAttribute', name: 'chart', value: chart }],
+          children: [],
+        } as unknown as RootContent;
       if (node.type !== 'html' || !/^<iframe\b/i.test(node.value.trim())) return node;
       const src = /\bsrc="([^"]+)"/.exec(node.value)?.[1];
       const title = /\btitle="([^"]+)"/.exec(node.value)?.[1];

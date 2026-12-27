@@ -76,6 +76,7 @@ const rootMeta: VirtualFile = {
       'agents',
       'mcp',
       'evaluation',
+      'benchmarks',
       'query',
       'studio',
       'tracing',

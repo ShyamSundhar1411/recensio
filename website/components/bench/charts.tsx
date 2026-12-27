@@ -3,7 +3,8 @@
 // beyond formatting.
 import data from '@/lib/benchmarks.json';
 import { Tips } from './tips';
-import { HeadToHeadChart, HeadlineFigure, LiftChart, StaleChart, pText, pct, pooledCell } from './figures';
+import { HeadToHeadChart, HeadlineFigure, LiftChart, StaleChart, TableView, pText, pct, pooledCell } from './figures';
+import { DatasetsTable, FilterParityChart, JudgeChart, JudgesTable, ParserChart, PerModelChart } from './more';
 import './bench.css';
 
 export { pct, pooledCell, retrievalCell } from './figures';
@@ -96,36 +97,16 @@ function Panel({ dataset }: { dataset: string }) {
 
 function PooledTable() {
   return (
-    <details className="bx-table">
-      <summary>Show as a table</summary>
-      <div className="bx-scroll">
-        <table>
-          <thead>
-            <tr>
-              <th>System</th>
-              {answerSets.map((d) => (
-                <th key={d.id}>{d.name}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {data.answerSystems.map((s) => (
-              <tr key={s.id}>
-                <td>{s.name}</td>
-                {answerSets.map((d) => {
-                  const c = pooledCell(d.id, s.id);
-                  return (
-                    <td key={d.id}>
-                      {pct(c.acc)} <span className="text-fd-muted-foreground">[{(c.lo * 100).toFixed(1)}, {(c.hi * 100).toFixed(1)}]</span>
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-    </details>
+    <TableView
+      head={['System', ...answerSets.map((d) => d.name)]}
+      rows={data.answerSystems.map((s) => [
+        s.name,
+        ...answerSets.map((d) => {
+          const c = pooledCell(d.id, s.id);
+          return `${pct(c.acc)} [${(c.lo * 100).toFixed(1)}, ${(c.hi * 100).toFixed(1)}]`;
+        }),
+      ])}
+    />
   );
 }
 
@@ -145,7 +126,7 @@ export function AnswerChart({ table = true }: { table?: boolean }) {
         Share of correct answers, pooled over {data.meta.answerers.join(', ')}; {data.meta.questionsPerDataset} seeded
         questions per dataset and model. Hover a row for the interval and tests.
       </p>
-      {table ? <div className="mt-3">{<PooledTable />}</div> : null}
+      {table ? <PooledTable /> : null}
     </div>
   );
 }
@@ -156,6 +137,12 @@ export function BenchmarkFigure({ chart }: { chart: string }) {
   if (chart === 'stale') return <StaleChart />;
   if (chart === 'lift') return <LiftChart />;
   if (chart === 'head-to-head') return <HeadToHeadChart />;
+  if (chart === 'filter') return <FilterParityChart />;
+  if (chart === 'models') return <PerModelChart />;
+  if (chart === 'parser') return <ParserChart />;
+  if (chart === 'judges') return <JudgeChart />;
+  if (chart === 'datasets') return <DatasetsTable />;
+  if (chart === 'judge-table') return <JudgesTable />;
   if (chart === 'answers') return <AnswerChart />;
   throw new Error(`unknown benchmark figure: ${chart}`);
 }

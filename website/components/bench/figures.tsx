@@ -7,7 +7,7 @@ import { Tips } from './tips';
 import './bench.css';
 
 type Dataset = (typeof data.datasets)[number];
-const answerSets = data.datasets.filter((d) => d.answers);
+export const answerSets = data.datasets.filter((d) => d.answers);
 const nameOf = (id: string) => data.datasets.find((d) => d.id === id)?.name ?? id;
 const sysName = (id: string) =>
   [...data.answerSystems, ...data.retrievalSystems].find((s) => s.id === id)?.name ?? id;
@@ -34,9 +34,9 @@ export function pairedCell(comparison: string, dataset: string) {
 // ---- primitives
 
 /** a value on [min, max] as an SVG percent coordinate */
-const scale = (min: number, max: number) => (v: number) => `${(((v - min) / (max - min)) * 100).toFixed(3)}%`;
+export const scale = (min: number, max: number) => (v: number) => `${(((v - min) / (max - min)) * 100).toFixed(3)}%`;
 
-function Grid({ ticks, x, zero }: { ticks: number[]; x: (v: number) => string; zero?: number }) {
+export function Grid({ ticks, x, zero }: { ticks: number[]; x: (v: number) => string; zero?: number }) {
   return (
     <>
       {ticks.map((t) => (
@@ -46,7 +46,7 @@ function Grid({ ticks, x, zero }: { ticks: number[]; x: (v: number) => string; z
   );
 }
 
-function Axis({ ticks, x, format, caption }: { ticks: number[]; x: (v: number) => string; format: (v: number) => string; caption?: ReactNode }) {
+export function Axis({ ticks, x, format, caption }: { ticks: number[]; x: (v: number) => string; format: (v: number) => string; caption?: ReactNode }) {
   return (
     <div className="bx-r bx-axis" aria-hidden>
       <div className="bx-r-label" />
@@ -63,7 +63,7 @@ function Axis({ ticks, x, format, caption }: { ticks: number[]; x: (v: number) =
   );
 }
 
-function Row({ label, tip, children, value, strong }: { label: ReactNode; tip: string[]; children: ReactNode; value?: ReactNode; strong?: boolean }) {
+export function Row({ label, tip, children, value, strong }: { label: ReactNode; tip: string[]; children: ReactNode; value?: ReactNode; strong?: boolean }) {
   const text = tip.join('\n');
   return (
     <div className="bx-r" data-tip={text} tabIndex={0} aria-label={tip.join('; ')}>
@@ -84,15 +84,24 @@ export function Key({ kind, children }: { kind: 'rec' | 'base' | 'third' | 'ci' 
   );
 }
 
-function Note({ children }: { children: ReactNode }) {
+export function Note({ children }: { children: ReactNode }) {
   return <p className="bx-note">{children}</p>;
 }
 
-/** a table view of a chart; it stacks into labelled lines inside narrow containers */
-function TableView({ head, rows, caption }: { head: string[]; rows: ReactNode[][]; caption?: string }) {
+/** a table view of a chart, folded; it stacks into labelled lines inside narrow containers */
+export function TableView({ head, rows, caption }: { head: string[]; rows: ReactNode[][]; caption?: string }) {
   return (
     <details className="bx-table">
       <summary>Show as a table</summary>
+      <DataTable head={head} rows={rows} caption={caption} />
+    </details>
+  );
+}
+
+/** a plain table that stacks into labelled lines inside narrow containers */
+export function DataTable({ head, rows, caption }: { head: string[]; rows: ReactNode[][]; caption?: string }) {
+  return (
+    <div className="bx-table">
       <table className="bx-tt">
         {caption ? <caption>{caption}</caption> : null}
         <thead>
@@ -122,7 +131,7 @@ function TableView({ head, rows, caption }: { head: string[]; rows: ReactNode[][
           ))}
         </tbody>
       </table>
-    </details>
+    </div>
   );
 }
 

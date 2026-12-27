@@ -1,0 +1,1787 @@
+{
+ "meta": {
+  "recensio": "v0.2.4",
+  "embedding": "BAAI/bge-small-en-v1.5",
+  "k": 10,
+  "questionsPerDataset": 100,
+  "answerers": [
+   "Llama 3.1 8B",
+   "Qwen 3.5 9B",
+   "Gemini 3.5 Flash-Lite"
+  ],
+  "answersTotal": 10800,
+  "unscored": 16,
+  "judges": {
+   "pairs": 10545,
+   "agreement": 0.897,
+   "kappa": 0.771
+  }
+ },
+ "datasets": [
+  {
+   "id": "versionqa-legal",
+   "name": "VersionQA-Legal",
+   "about": "UK legislation versions",
+   "answers": true
+  },
+  {
+   "id": "versionqa-software",
+   "name": "VersionQA-Software",
+   "about": "versioned software docs",
+   "answers": true
+  },
+  {
+   "id": "streamingqa",
+   "name": "StreamingQA",
+   "about": "news over time",
+   "answers": true
+  },
+  {
+   "id": "known-at-probe",
+   "name": "Known-at-probe",
+   "about": "what was known at an earlier moment",
+   "answers": false
+  },
+  {
+   "id": "temporal-complex",
+   "name": "Temporal-complex",
+   "about": "temporal reasoning over versions",
+   "answers": true
+  },
+  {
+   "id": "vague-time",
+   "name": "Vague time",
+   "about": "vague and relative time phrases",
+   "answers": true
+  },
+  {
+   "id": "multi-doc",
+   "name": "Multi-doc",
+   "about": "questions across several documents",
+   "answers": true
+  }
+ ],
+ "answerSystems": [
+  {
+   "id": "plain_rag",
+   "name": "Plain RAG",
+   "recensio": false
+  },
+  {
+   "id": "filtered_dense[published-latest]",
+   "name": "Latest-version filter",
+   "recensio": false
+  },
+  {
+   "id": "plain_rag_where",
+   "name": "Hand-written date filter",
+   "recensio": false
+  },
+  {
+   "id": "plain_rag_recensio_filter",
+   "name": "Recensio filter",
+   "recensio": true
+  },
+  {
+   "id": "plain_rag_where_agent",
+   "name": "Agent + date-filter tool",
+   "recensio": false
+  },
+  {
+   "id": "plain_rag_recensio_agent",
+   "name": "Agent + Recensio tools",
+   "recensio": true
+  }
+ ],
+ "retrievalSystems": [
+  {
+   "id": "plain_rag",
+   "name": "Plain RAG",
+   "recensio": false
+  },
+  {
+   "id": "filtered_dense[published-latest]",
+   "name": "Latest-version filter",
+   "recensio": false
+  },
+  {
+   "id": "plain_rag_where",
+   "name": "Hand-written date filter",
+   "recensio": false
+  },
+  {
+   "id": "plain_rag_recensio_filter",
+   "name": "Recensio filter",
+   "recensio": true
+  },
+  {
+   "id": "hybrid_rag",
+   "name": "Hybrid RAG",
+   "recensio": false
+  },
+  {
+   "id": "filtered_hybrid[published-latest]",
+   "name": "Hybrid + latest-version filter",
+   "recensio": false
+  },
+  {
+   "id": "filtered_hybrid",
+   "name": "Hybrid + hand-written date filter",
+   "recensio": false
+  },
+  {
+   "id": "hybrid_rag_recensio[filter]",
+   "name": "Hybrid + Recensio filter",
+   "recensio": true
+  },
+  {
+   "id": "hybrid_rag_recensio",
+   "name": "Hybrid + Recensio fusion",
+   "recensio": true
+  }
+ ],
+ "pooled": [
+  {
+   "dataset": "versionqa-legal",
+   "system": "plain_rag",
+   "acc": 0.1733,
+   "lo": 0.13,
+   "hi": 0.2167,
+   "scored": 300,
+   "pOracle": 0.0005,
+   "pAgent": null
+  },
+  {
+   "dataset": "versionqa-legal",
+   "system": "filtered_dense[published-latest]",
+   "acc": 0.266,
+   "lo": 0.2155,
+   "hi": 0.3165,
+   "scored": 297,
+   "pOracle": 0.089891,
+   "pAgent": null
+  },
+  {
+   "dataset": "versionqa-legal",
+   "system": "plain_rag_where",
+   "acc": 0.2424,
+   "lo": 0.1953,
+   "hi": 0.2896,
+   "scored": 297,
+   "pOracle": null,
+   "pAgent": null
+  },
+  {
+   "dataset": "versionqa-legal",
+   "system": "plain_rag_recensio_filter",
+   "acc": 0.2467,
+   "lo": 0.2,
+   "hi": 0.2967,
+   "scored": 300,
+   "pOracle": 1,
+   "pAgent": null
+  },
+  {
+   "dataset": "versionqa-legal",
+   "system": "plain_rag_where_agent",
+   "acc": 0.4262,
+   "lo": 0.3691,
+   "hi": 0.4832,
+   "scored": 298,
+   "pOracle": 0.0001,
+   "pAgent": null
+  },
+  {
+   "dataset": "versionqa-legal",
+   "system": "plain_rag_recensio_agent",
+   "acc": 0.3946,
+   "lo": 0.3411,
+   "hi": 0.4515,
+   "scored": 299,
+   "pOracle": 0.0001,
+   "pAgent": 0.224378
+  },
+  {
+   "dataset": "versionqa-software",
+   "system": "plain_rag",
+   "acc": 0.4,
+   "lo": 0.3467,
+   "hi": 0.4533,
+   "scored": 300,
+   "pOracle": 0.0001,
+   "pAgent": null
+  },
+  {
+   "dataset": "versionqa-software",
+   "system": "filtered_dense[published-latest]",
+   "acc": 0.5333,
+   "lo": 0.4767,
+   "hi": 0.59,
+   "scored": 300,
+   "pOracle": 0.0011,
+   "pAgent": null
+  },
+  {
+   "dataset": "versionqa-software",
+   "system": "plain_rag_where",
+   "acc": 0.4733,
+   "lo": 0.4167,
+   "hi": 0.5267,
+   "scored": 300,
+   "pOracle": null,
+   "pAgent": null
+  },
+  {
+   "dataset": "versionqa-software",
+   "system": "plain_rag_recensio_filter",
+   "acc": 0.4716,
+   "lo": 0.4147,
+   "hi": 0.5251,
+   "scored": 299,
+   "pOracle": 1,
+   "pAgent": null
+  },
+  {
+   "dataset": "versionqa-software",
+   "system": "plain_rag_where_agent",
+   "acc": 0.5235,
+   "lo": 0.4664,
+   "hi": 0.5805,
+   "scored": 298,
+   "pOracle": 0.016198,
+   "pAgent": null
+  },
+  {
+   "dataset": "versionqa-software",
+   "system": "plain_rag_recensio_agent",
+   "acc": 0.5987,
+   "lo": 0.5418,
+   "hi": 0.6522,
+   "scored": 299,
+   "pOracle": 0.0001,
+   "pAgent": 0.012599
+  },
+  {
+   "dataset": "streamingqa",
+   "system": "plain_rag",
+   "acc": 0.73,
+   "lo": 0.68,
+   "hi": 0.78,
+   "scored": 300,
+   "pOracle": 0.123288,
+   "pAgent": null
+  },
+  {
+   "dataset": "streamingqa",
+   "system": "filtered_dense[published-latest]",
+   "acc": 0.7633,
+   "lo": 0.7133,
+   "hi": 0.81,
+   "scored": 300,
+   "pOracle": 1,
+   "pAgent": null
+  },
+  {
+   "dataset": "streamingqa",
+   "system": "plain_rag_where",
+   "acc": 0.76,
+   "lo": 0.71,
+   "hi": 0.8067,
+   "scored": 300,
+   "pOracle": null,
+   "pAgent": null
+  },
+  {
+   "dataset": "streamingqa",
+   "system": "plain_rag_recensio_filter",
+   "acc": 0.7492,
+   "lo": 0.699,
+   "hi": 0.796,
+   "scored": 299,
+   "pOracle": 0.578642,
+   "pAgent": null
+  },
+  {
+   "dataset": "streamingqa",
+   "system": "plain_rag_where_agent",
+   "acc": 0.8557,
+   "lo": 0.8154,
+   "hi": 0.8926,
+   "scored": 298,
+   "pOracle": 0.0001,
+   "pAgent": null
+  },
+  {
+   "dataset": "streamingqa",
+   "system": "plain_rag_recensio_agent",
+   "acc": 0.8833,
+   "lo": 0.8433,
+   "hi": 0.9167,
+   "scored": 300,
+   "pOracle": 0.0001,
+   "pAgent": 0.271173
+  },
+  {
+   "dataset": "temporal-complex",
+   "system": "plain_rag",
+   "acc": 0.1167,
+   "lo": 0.08,
+   "hi": 0.1533,
+   "scored": 300,
+   "pOracle": 1,
+   "pAgent": null
+  },
+  {
+   "dataset": "temporal-complex",
+   "system": "filtered_dense[published-latest]",
+   "acc": 0.1267,
+   "lo": 0.09,
+   "hi": 0.1633,
+   "scored": 300,
+   "pOracle": 0.221378,
+   "pAgent": null
+  },
+  {
+   "dataset": "temporal-complex",
+   "system": "plain_rag_where",
+   "acc": 0.1133,
+   "lo": 0.08,
+   "hi": 0.15,
+   "scored": 300,
+   "pOracle": null,
+   "pAgent": null
+  },
+  {
+   "dataset": "temporal-complex",
+   "system": "plain_rag_recensio_filter",
+   "acc": 0.1033,
+   "lo": 0.07,
+   "hi": 0.1367,
+   "scored": 300,
+   "pOracle": 0.453655,
+   "pAgent": null
+  },
+  {
+   "dataset": "temporal-complex",
+   "system": "plain_rag_where_agent",
+   "acc": 0.2567,
+   "lo": 0.2033,
+   "hi": 0.3067,
+   "scored": 300,
+   "pOracle": 0.0001,
+   "pAgent": null
+  },
+  {
+   "dataset": "temporal-complex",
+   "system": "plain_rag_recensio_agent",
+   "acc": 0.34,
+   "lo": 0.2867,
+   "hi": 0.3933,
+   "scored": 300,
+   "pOracle": 0.0001,
+   "pAgent": 0.0049
+  },
+  {
+   "dataset": "vague-time",
+   "system": "plain_rag",
+   "acc": 0.1367,
+   "lo": 0.1,
+   "hi": 0.1767,
+   "scored": 300,
+   "pOracle": 0.872213,
+   "pAgent": null
+  },
+  {
+   "dataset": "vague-time",
+   "system": "filtered_dense[published-latest]",
+   "acc": 0.1233,
+   "lo": 0.0867,
+   "hi": 0.16,
+   "scored": 300,
+   "pOracle": 0.770323,
+   "pAgent": null
+  },
+  {
+   "dataset": "vague-time",
+   "system": "plain_rag_where",
+   "acc": 0.13,
+   "lo": 0.0933,
+   "hi": 0.17,
+   "scored": 300,
+   "pOracle": null,
+   "pAgent": null
+  },
+  {
+   "dataset": "vague-time",
+   "system": "plain_rag_recensio_filter",
+   "acc": 0.1133,
+   "lo": 0.08,
+   "hi": 0.15,
+   "scored": 300,
+   "pOracle": 0.30377,
+   "pAgent": null
+  },
+  {
+   "dataset": "vague-time",
+   "system": "plain_rag_where_agent",
+   "acc": 0.35,
+   "lo": 0.2967,
+   "hi": 0.4033,
+   "scored": 300,
+   "pOracle": 0.0001,
+   "pAgent": null
+  },
+  {
+   "dataset": "vague-time",
+   "system": "plain_rag_recensio_agent",
+   "acc": 0.3233,
+   "lo": 0.2733,
+   "hi": 0.38,
+   "scored": 300,
+   "pOracle": 0.0001,
+   "pAgent": 0.415858
+  },
+  {
+   "dataset": "multi-doc",
+   "system": "plain_rag",
+   "acc": 0.1534,
+   "lo": 0.1205,
+   "hi": 0.1896,
+   "scored": 300,
+   "pOracle": 0.923508,
+   "pAgent": null
+  },
+  {
+   "dataset": "multi-doc",
+   "system": "filtered_dense[published-latest]",
+   "acc": 0.1632,
+   "lo": 0.1304,
+   "hi": 0.1982,
+   "scored": 300,
+   "pOracle": 0.180282,
+   "pAgent": null
+  },
+  {
+   "dataset": "multi-doc",
+   "system": "plain_rag_where",
+   "acc": 0.152,
+   "lo": 0.1206,
+   "hi": 0.1866,
+   "scored": 300,
+   "pOracle": null,
+   "pAgent": null
+  },
+  {
+   "dataset": "multi-doc",
+   "system": "plain_rag_recensio_filter",
+   "acc": 0.1664,
+   "lo": 0.1332,
+   "hi": 0.2027,
+   "scored": 300,
+   "pOracle": 0.131687,
+   "pAgent": null
+  },
+  {
+   "dataset": "multi-doc",
+   "system": "plain_rag_where_agent",
+   "acc": 0.2773,
+   "lo": 0.2411,
+   "hi": 0.3159,
+   "scored": 300,
+   "pOracle": 0.0001,
+   "pAgent": null
+  },
+  {
+   "dataset": "multi-doc",
+   "system": "plain_rag_recensio_agent",
+   "acc": 0.3345,
+   "lo": 0.293,
+   "hi": 0.3745,
+   "scored": 300,
+   "pOracle": 0.0001,
+   "pAgent": 0.0042
+  }
+ ],
+ "byModel": [
+  {
+   "model": "Llama 3.1 8B",
+   "cells": [
+    {
+     "dataset": "versionqa-legal",
+     "system": "plain_rag",
+     "acc": 0.11,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-legal",
+     "system": "filtered_dense[published-latest]",
+     "acc": 0.202,
+     "scored": 99,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-legal",
+     "system": "plain_rag_where",
+     "acc": 0.19,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-legal",
+     "system": "plain_rag_recensio_filter",
+     "acc": 0.2,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-legal",
+     "system": "plain_rag_where_agent",
+     "acc": 0.3333,
+     "scored": 99,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-legal",
+     "system": "plain_rag_recensio_agent",
+     "acc": 0.29,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-software",
+     "system": "plain_rag",
+     "acc": 0.37,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-software",
+     "system": "filtered_dense[published-latest]",
+     "acc": 0.52,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-software",
+     "system": "plain_rag_where",
+     "acc": 0.45,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-software",
+     "system": "plain_rag_recensio_filter",
+     "acc": 0.42,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-software",
+     "system": "plain_rag_where_agent",
+     "acc": 0.47,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-software",
+     "system": "plain_rag_recensio_agent",
+     "acc": 0.5051,
+     "scored": 99,
+     "rows": 100
+    },
+    {
+     "dataset": "streamingqa",
+     "system": "plain_rag",
+     "acc": 0.52,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "streamingqa",
+     "system": "filtered_dense[published-latest]",
+     "acc": 0.53,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "streamingqa",
+     "system": "plain_rag_where",
+     "acc": 0.54,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "streamingqa",
+     "system": "plain_rag_recensio_filter",
+     "acc": 0.55,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "streamingqa",
+     "system": "plain_rag_where_agent",
+     "acc": 0.7959,
+     "scored": 98,
+     "rows": 100
+    },
+    {
+     "dataset": "streamingqa",
+     "system": "plain_rag_recensio_agent",
+     "acc": 0.77,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "temporal-complex",
+     "system": "plain_rag",
+     "acc": 0.09,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "temporal-complex",
+     "system": "filtered_dense[published-latest]",
+     "acc": 0.11,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "temporal-complex",
+     "system": "plain_rag_where",
+     "acc": 0.1,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "temporal-complex",
+     "system": "plain_rag_recensio_filter",
+     "acc": 0.08,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "temporal-complex",
+     "system": "plain_rag_where_agent",
+     "acc": 0.19,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "temporal-complex",
+     "system": "plain_rag_recensio_agent",
+     "acc": 0.21,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "vague-time",
+     "system": "plain_rag",
+     "acc": 0.03,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "vague-time",
+     "system": "filtered_dense[published-latest]",
+     "acc": 0.08,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "vague-time",
+     "system": "plain_rag_where",
+     "acc": 0.09,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "vague-time",
+     "system": "plain_rag_recensio_filter",
+     "acc": 0.08,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "vague-time",
+     "system": "plain_rag_where_agent",
+     "acc": 0.36,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "vague-time",
+     "system": "plain_rag_recensio_agent",
+     "acc": 0.32,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "multi-doc",
+     "system": "plain_rag",
+     "acc": 0.2868,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "multi-doc",
+     "system": "filtered_dense[published-latest]",
+     "acc": 0.2706,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "multi-doc",
+     "system": "plain_rag_where",
+     "acc": 0.2664,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "multi-doc",
+     "system": "plain_rag_recensio_filter",
+     "acc": 0.302,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "multi-doc",
+     "system": "plain_rag_where_agent",
+     "acc": 0.3929,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "multi-doc",
+     "system": "plain_rag_recensio_agent",
+     "acc": 0.4261,
+     "scored": 100,
+     "rows": 100
+    }
+   ]
+  },
+  {
+   "model": "Qwen 3.5 9B",
+   "cells": [
+    {
+     "dataset": "versionqa-legal",
+     "system": "plain_rag",
+     "acc": 0.22,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-legal",
+     "system": "filtered_dense[published-latest]",
+     "acc": 0.3163,
+     "scored": 98,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-legal",
+     "system": "plain_rag_where",
+     "acc": 0.2784,
+     "scored": 97,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-legal",
+     "system": "plain_rag_recensio_filter",
+     "acc": 0.29,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-legal",
+     "system": "plain_rag_where_agent",
+     "acc": 0.5051,
+     "scored": 99,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-legal",
+     "system": "plain_rag_recensio_agent",
+     "acc": 0.4141,
+     "scored": 99,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-software",
+     "system": "plain_rag",
+     "acc": 0.48,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-software",
+     "system": "filtered_dense[published-latest]",
+     "acc": 0.61,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-software",
+     "system": "plain_rag_where",
+     "acc": 0.54,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-software",
+     "system": "plain_rag_recensio_filter",
+     "acc": 0.5556,
+     "scored": 99,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-software",
+     "system": "plain_rag_where_agent",
+     "acc": 0.5612,
+     "scored": 98,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-software",
+     "system": "plain_rag_recensio_agent",
+     "acc": 0.61,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "streamingqa",
+     "system": "plain_rag",
+     "acc": 0.86,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "streamingqa",
+     "system": "filtered_dense[published-latest]",
+     "acc": 0.9,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "streamingqa",
+     "system": "plain_rag_where",
+     "acc": 0.89,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "streamingqa",
+     "system": "plain_rag_recensio_filter",
+     "acc": 0.8687,
+     "scored": 99,
+     "rows": 100
+    },
+    {
+     "dataset": "streamingqa",
+     "system": "plain_rag_where_agent",
+     "acc": 0.9,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "streamingqa",
+     "system": "plain_rag_recensio_agent",
+     "acc": 0.94,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "temporal-complex",
+     "system": "plain_rag",
+     "acc": 0.15,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "temporal-complex",
+     "system": "filtered_dense[published-latest]",
+     "acc": 0.18,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "temporal-complex",
+     "system": "plain_rag_where",
+     "acc": 0.16,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "temporal-complex",
+     "system": "plain_rag_recensio_filter",
+     "acc": 0.15,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "temporal-complex",
+     "system": "plain_rag_where_agent",
+     "acc": 0.28,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "temporal-complex",
+     "system": "plain_rag_recensio_agent",
+     "acc": 0.37,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "vague-time",
+     "system": "plain_rag",
+     "acc": 0.24,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "vague-time",
+     "system": "filtered_dense[published-latest]",
+     "acc": 0.23,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "vague-time",
+     "system": "plain_rag_where",
+     "acc": 0.22,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "vague-time",
+     "system": "plain_rag_recensio_filter",
+     "acc": 0.2,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "vague-time",
+     "system": "plain_rag_where_agent",
+     "acc": 0.35,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "vague-time",
+     "system": "plain_rag_recensio_agent",
+     "acc": 0.35,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "multi-doc",
+     "system": "plain_rag",
+     "acc": 0.1585,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "multi-doc",
+     "system": "filtered_dense[published-latest]",
+     "acc": 0.1971,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "multi-doc",
+     "system": "plain_rag_where",
+     "acc": 0.1728,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "multi-doc",
+     "system": "plain_rag_recensio_filter",
+     "acc": 0.1755,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "multi-doc",
+     "system": "plain_rag_where_agent",
+     "acc": 0.2503,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "multi-doc",
+     "system": "plain_rag_recensio_agent",
+     "acc": 0.3046,
+     "scored": 100,
+     "rows": 100
+    }
+   ]
+  },
+  {
+   "model": "Gemini 3.5 Flash-Lite",
+   "cells": [
+    {
+     "dataset": "versionqa-legal",
+     "system": "plain_rag",
+     "acc": 0.19,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-legal",
+     "system": "filtered_dense[published-latest]",
+     "acc": 0.28,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-legal",
+     "system": "plain_rag_where",
+     "acc": 0.26,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-legal",
+     "system": "plain_rag_recensio_filter",
+     "acc": 0.25,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-legal",
+     "system": "plain_rag_where_agent",
+     "acc": 0.44,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-legal",
+     "system": "plain_rag_recensio_agent",
+     "acc": 0.48,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-software",
+     "system": "plain_rag",
+     "acc": 0.35,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-software",
+     "system": "filtered_dense[published-latest]",
+     "acc": 0.47,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-software",
+     "system": "plain_rag_where",
+     "acc": 0.43,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-software",
+     "system": "plain_rag_recensio_filter",
+     "acc": 0.44,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-software",
+     "system": "plain_rag_where_agent",
+     "acc": 0.54,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "versionqa-software",
+     "system": "plain_rag_recensio_agent",
+     "acc": 0.68,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "streamingqa",
+     "system": "plain_rag",
+     "acc": 0.81,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "streamingqa",
+     "system": "filtered_dense[published-latest]",
+     "acc": 0.86,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "streamingqa",
+     "system": "plain_rag_where",
+     "acc": 0.85,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "streamingqa",
+     "system": "plain_rag_recensio_filter",
+     "acc": 0.83,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "streamingqa",
+     "system": "plain_rag_where_agent",
+     "acc": 0.87,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "streamingqa",
+     "system": "plain_rag_recensio_agent",
+     "acc": 0.94,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "temporal-complex",
+     "system": "plain_rag",
+     "acc": 0.11,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "temporal-complex",
+     "system": "filtered_dense[published-latest]",
+     "acc": 0.09,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "temporal-complex",
+     "system": "plain_rag_where",
+     "acc": 0.08,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "temporal-complex",
+     "system": "plain_rag_recensio_filter",
+     "acc": 0.08,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "temporal-complex",
+     "system": "plain_rag_where_agent",
+     "acc": 0.3,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "temporal-complex",
+     "system": "plain_rag_recensio_agent",
+     "acc": 0.44,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "vague-time",
+     "system": "plain_rag",
+     "acc": 0.14,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "vague-time",
+     "system": "filtered_dense[published-latest]",
+     "acc": 0.06,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "vague-time",
+     "system": "plain_rag_where",
+     "acc": 0.08,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "vague-time",
+     "system": "plain_rag_recensio_filter",
+     "acc": 0.06,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "vague-time",
+     "system": "plain_rag_where_agent",
+     "acc": 0.34,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "vague-time",
+     "system": "plain_rag_recensio_agent",
+     "acc": 0.3,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "multi-doc",
+     "system": "plain_rag",
+     "acc": 0.015,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "multi-doc",
+     "system": "filtered_dense[published-latest]",
+     "acc": 0.0217,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "multi-doc",
+     "system": "plain_rag_where",
+     "acc": 0.0167,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "multi-doc",
+     "system": "plain_rag_recensio_filter",
+     "acc": 0.0217,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "multi-doc",
+     "system": "plain_rag_where_agent",
+     "acc": 0.1889,
+     "scored": 100,
+     "rows": 100
+    },
+    {
+     "dataset": "multi-doc",
+     "system": "plain_rag_recensio_agent",
+     "acc": 0.2728,
+     "scored": 100,
+     "rows": 100
+    }
+   ]
+  }
+ ],
+ "retrieval": [
+  {
+   "dataset": "versionqa-legal",
+   "system": "plain_rag",
+   "rank1Correct": 0.7625,
+   "rank1Stale": 0.1057,
+   "ctxStale": 0.5057,
+   "n": 435
+  },
+  {
+   "dataset": "versionqa-legal",
+   "system": "filtered_dense[published-latest]",
+   "rank1Correct": 0.6925,
+   "rank1Stale": 0.0069,
+   "ctxStale": 0.1429,
+   "n": 435
+  },
+  {
+   "dataset": "versionqa-legal",
+   "system": "plain_rag_where",
+   "rank1Correct": 0.7925,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 435
+  },
+  {
+   "dataset": "versionqa-legal",
+   "system": "plain_rag_recensio_filter",
+   "rank1Correct": 0.8075,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 435
+  },
+  {
+   "dataset": "versionqa-legal",
+   "system": "hybrid_rag",
+   "rank1Correct": 0.7375,
+   "rank1Stale": 0.0989,
+   "ctxStale": 0.5402,
+   "n": 435
+  },
+  {
+   "dataset": "versionqa-legal",
+   "system": "filtered_hybrid[published-latest]",
+   "rank1Correct": 0.705,
+   "rank1Stale": 0,
+   "ctxStale": 0.1935,
+   "n": 435
+  },
+  {
+   "dataset": "versionqa-legal",
+   "system": "filtered_hybrid",
+   "rank1Correct": 0.7025,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 435
+  },
+  {
+   "dataset": "versionqa-legal",
+   "system": "hybrid_rag_recensio[filter]",
+   "rank1Correct": 0.8,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 435
+  },
+  {
+   "dataset": "versionqa-legal",
+   "system": "hybrid_rag_recensio",
+   "rank1Correct": 0.7925,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 435
+  },
+  {
+   "dataset": "versionqa-software",
+   "system": "plain_rag",
+   "rank1Correct": 0.5167,
+   "rank1Stale": 0.2781,
+   "ctxStale": 0.7334,
+   "n": 694
+  },
+  {
+   "dataset": "versionqa-software",
+   "system": "filtered_dense[published-latest]",
+   "rank1Correct": 0.5953,
+   "rank1Stale": 0,
+   "ctxStale": 0.1239,
+   "n": 694
+  },
+  {
+   "dataset": "versionqa-software",
+   "system": "plain_rag_where",
+   "rank1Correct": 0.6773,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 694
+  },
+  {
+   "dataset": "versionqa-software",
+   "system": "plain_rag_recensio_filter",
+   "rank1Correct": 0.6271,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 694
+  },
+  {
+   "dataset": "versionqa-software",
+   "system": "hybrid_rag",
+   "rank1Correct": 0.5936,
+   "rank1Stale": 0.3559,
+   "ctxStale": 0.9308,
+   "n": 694
+  },
+  {
+   "dataset": "versionqa-software",
+   "system": "filtered_hybrid[published-latest]",
+   "rank1Correct": 0.6304,
+   "rank1Stale": 0.0115,
+   "ctxStale": 0.1801,
+   "n": 694
+  },
+  {
+   "dataset": "versionqa-software",
+   "system": "filtered_hybrid",
+   "rank1Correct": 0.6338,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 694
+  },
+  {
+   "dataset": "versionqa-software",
+   "system": "hybrid_rag_recensio[filter]",
+   "rank1Correct": 0.6973,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 694
+  },
+  {
+   "dataset": "versionqa-software",
+   "system": "hybrid_rag_recensio",
+   "rank1Correct": 0.6756,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 694
+  },
+  {
+   "dataset": "streamingqa",
+   "system": "plain_rag",
+   "rank1Correct": 0.7517,
+   "rank1Stale": 0.115,
+   "ctxStale": 0.84,
+   "n": 600
+  },
+  {
+   "dataset": "streamingqa",
+   "system": "filtered_dense[published-latest]",
+   "rank1Correct": 0.8033,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 600
+  },
+  {
+   "dataset": "streamingqa",
+   "system": "plain_rag_where",
+   "rank1Correct": 0.79,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 600
+  },
+  {
+   "dataset": "streamingqa",
+   "system": "plain_rag_recensio_filter",
+   "rank1Correct": 0.7867,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 600
+  },
+  {
+   "dataset": "streamingqa",
+   "system": "hybrid_rag",
+   "rank1Correct": 0.8183,
+   "rank1Stale": 0.0817,
+   "ctxStale": 0.84,
+   "n": 600
+  },
+  {
+   "dataset": "streamingqa",
+   "system": "filtered_hybrid[published-latest]",
+   "rank1Correct": 0.87,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 600
+  },
+  {
+   "dataset": "streamingqa",
+   "system": "filtered_hybrid",
+   "rank1Correct": 0.87,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 600
+  },
+  {
+   "dataset": "streamingqa",
+   "system": "hybrid_rag_recensio[filter]",
+   "rank1Correct": 0.86,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 600
+  },
+  {
+   "dataset": "streamingqa",
+   "system": "hybrid_rag_recensio",
+   "rank1Correct": 0.74,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 600
+  },
+  {
+   "dataset": "known-at-probe",
+   "system": "plain_rag",
+   "rank1Correct": 0.6796,
+   "rank1Stale": 0.1602,
+   "ctxStale": 0.6068,
+   "n": 206
+  },
+  {
+   "dataset": "known-at-probe",
+   "system": "filtered_dense[published-latest]",
+   "rank1Correct": 0.8495,
+   "rank1Stale": 0,
+   "ctxStale": 0.0388,
+   "n": 206
+  },
+  {
+   "dataset": "known-at-probe",
+   "system": "plain_rag_recensio_filter",
+   "rank1Correct": 0.7961,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 206
+  },
+  {
+   "dataset": "known-at-probe",
+   "system": "hybrid_rag",
+   "rank1Correct": 0.6214,
+   "rank1Stale": 0.1699,
+   "ctxStale": 0.6845,
+   "n": 206
+  },
+  {
+   "dataset": "known-at-probe",
+   "system": "filtered_hybrid[published-latest]",
+   "rank1Correct": 0.8495,
+   "rank1Stale": 0,
+   "ctxStale": 0.0534,
+   "n": 206
+  },
+  {
+   "dataset": "known-at-probe",
+   "system": "filtered_hybrid",
+   "rank1Correct": 0.8835,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 206
+  },
+  {
+   "dataset": "known-at-probe",
+   "system": "hybrid_rag_recensio[filter]",
+   "rank1Correct": 0.7767,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 206
+  },
+  {
+   "dataset": "known-at-probe",
+   "system": "hybrid_rag_recensio",
+   "rank1Correct": 0.7379,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 206
+  },
+  {
+   "dataset": "temporal-complex",
+   "system": "plain_rag",
+   "rank1Correct": 0.675,
+   "rank1Stale": 0.1531,
+   "ctxStale": 0.5875,
+   "n": 320
+  },
+  {
+   "dataset": "temporal-complex",
+   "system": "filtered_dense[published-latest]",
+   "rank1Correct": 0.7063,
+   "rank1Stale": 0.0125,
+   "ctxStale": 0.1219,
+   "n": 320
+  },
+  {
+   "dataset": "temporal-complex",
+   "system": "plain_rag_where",
+   "rank1Correct": 0.7188,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 320
+  },
+  {
+   "dataset": "temporal-complex",
+   "system": "plain_rag_recensio_filter",
+   "rank1Correct": 0.7219,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 320
+  },
+  {
+   "dataset": "temporal-complex",
+   "system": "hybrid_rag",
+   "rank1Correct": 0.7469,
+   "rank1Stale": 0.1781,
+   "ctxStale": 0.6625,
+   "n": 320
+  },
+  {
+   "dataset": "temporal-complex",
+   "system": "filtered_hybrid[published-latest]",
+   "rank1Correct": 0.7656,
+   "rank1Stale": 0.0094,
+   "ctxStale": 0.1781,
+   "n": 320
+  },
+  {
+   "dataset": "temporal-complex",
+   "system": "filtered_hybrid",
+   "rank1Correct": 0.8,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 320
+  },
+  {
+   "dataset": "temporal-complex",
+   "system": "hybrid_rag_recensio[filter]",
+   "rank1Correct": 0.7969,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 320
+  },
+  {
+   "dataset": "temporal-complex",
+   "system": "hybrid_rag_recensio",
+   "rank1Correct": 0.7656,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 320
+  },
+  {
+   "dataset": "vague-time",
+   "system": "plain_rag",
+   "rank1Correct": 0.5186,
+   "rank1Stale": 0.1708,
+   "ctxStale": 0.5994,
+   "n": 322
+  },
+  {
+   "dataset": "vague-time",
+   "system": "filtered_dense[published-latest]",
+   "rank1Correct": 0.1056,
+   "rank1Stale": 0.0062,
+   "ctxStale": 0.1553,
+   "n": 322
+  },
+  {
+   "dataset": "vague-time",
+   "system": "plain_rag_where",
+   "rank1Correct": 0.5155,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 322
+  },
+  {
+   "dataset": "vague-time",
+   "system": "plain_rag_recensio_filter",
+   "rank1Correct": 0.5155,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 322
+  },
+  {
+   "dataset": "vague-time",
+   "system": "hybrid_rag",
+   "rank1Correct": 0.6273,
+   "rank1Stale": 0.264,
+   "ctxStale": 0.7826,
+   "n": 322
+  },
+  {
+   "dataset": "vague-time",
+   "system": "filtered_hybrid[published-latest]",
+   "rank1Correct": 0.1025,
+   "rank1Stale": 0,
+   "ctxStale": 0.118,
+   "n": 322
+  },
+  {
+   "dataset": "vague-time",
+   "system": "filtered_hybrid",
+   "rank1Correct": 0.1025,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 322
+  },
+  {
+   "dataset": "vague-time",
+   "system": "hybrid_rag_recensio[filter]",
+   "rank1Correct": 0.5621,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 322
+  },
+  {
+   "dataset": "vague-time",
+   "system": "hybrid_rag_recensio",
+   "rank1Correct": 0.5807,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 322
+  },
+  {
+   "dataset": "multi-doc",
+   "system": "plain_rag",
+   "rank1Correct": 0.25,
+   "rank1Stale": 0.3,
+   "ctxStale": 0.665,
+   "n": 200
+  },
+  {
+   "dataset": "multi-doc",
+   "system": "filtered_dense[published-latest]",
+   "rank1Correct": 0.235,
+   "rank1Stale": 0.03,
+   "ctxStale": 0.205,
+   "n": 200
+  },
+  {
+   "dataset": "multi-doc",
+   "system": "plain_rag_where",
+   "rank1Correct": 0.225,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 200
+  },
+  {
+   "dataset": "multi-doc",
+   "system": "plain_rag_recensio_filter",
+   "rank1Correct": 0.225,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 200
+  },
+  {
+   "dataset": "multi-doc",
+   "system": "hybrid_rag",
+   "rank1Correct": 0.375,
+   "rank1Stale": 0.295,
+   "ctxStale": 0.8,
+   "n": 200
+  },
+  {
+   "dataset": "multi-doc",
+   "system": "filtered_hybrid[published-latest]",
+   "rank1Correct": 0.475,
+   "rank1Stale": 0.07,
+   "ctxStale": 0.295,
+   "n": 200
+  },
+  {
+   "dataset": "multi-doc",
+   "system": "filtered_hybrid",
+   "rank1Correct": 0.38,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 200
+  },
+  {
+   "dataset": "multi-doc",
+   "system": "hybrid_rag_recensio[filter]",
+   "rank1Correct": 0.315,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 200
+  },
+  {
+   "dataset": "multi-doc",
+   "system": "hybrid_rag_recensio",
+   "rank1Correct": 0.525,
+   "rank1Stale": 0,
+   "ctxStale": 0,
+   "n": 200
+  }
+ ],
+ "vagueDates": {
+  "recensio": {
+   "share": 0.2981,
+   "n": 322
+  },
+  "dateparser": {
+   "share": 0.3727,
+   "n": 322
+  },
+  "p": 0.001195
+ }
+}

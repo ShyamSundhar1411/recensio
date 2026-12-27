@@ -9,7 +9,7 @@ signatures added, changed or removed; "None" when there are none) and the full
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-12-26
+## [0.3.0] - 2026-12-27
 
 > Safe `wrap` defaults (your retriever's ranking, filter pushed down when it can), property-tested guarantees, Qdrant, LanceDB, pgvector, LangChain and LlamaIndex integrations, faster cached searches with published performance numbers, agent tools for any tool-calling loop, a quickstart and honest guidance on when you need Recensio
 

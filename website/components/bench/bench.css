@@ -1,9 +1,14 @@
 /* The benchmark charts, on the home page and in the docs. Colours validated with the dataviz
-   palette checks against both surfaces: blue for baselines, magenta for Recensio. */
+   palette checks (all pairs) against both page surfaces (#f5f3ee, #0e0e11): blue for baselines,
+   magenta for Recensio, ochre for a third series; "not in force" is one orange hue in two steps
+   (an ordinal ramp, validated with --ordinal). */
 
 .bx {
   --bx-base: #2f78c4;
   --bx-rec: #c8106f;
+  --bx-third: #a5780a;
+  --bx-stale-top: #e39a6c;
+  --bx-stale-r1: #c2410c;
   --bx-seq: #c2410c;
   --bx-surface: var(--color-fd-background);
   --bx-text: var(--color-fd-foreground);
@@ -15,6 +20,9 @@
 .dark .bx {
   --bx-base: #4b93e0;
   --bx-rec: #f0569f;
+  --bx-third: #c48f1f;
+  --bx-stale-top: #7a3a17;
+  --bx-stale-r1: #f97316;
   --bx-seq: #f97316;
   --bx-hi-ink: #16161a;
 }
@@ -48,6 +56,23 @@
   height: 2px;
   border-radius: 1px;
   background: var(--bx-muted);
+}
+.bx-key.is-ns {
+  border: 2px solid var(--bx-muted);
+}
+.bx-key.is-third {
+  background: var(--bx-third);
+}
+.bx-key.is-stale-top,
+.bx-key.is-stale-r1 {
+  width: 16px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--bx-stale-top);
+}
+.bx-key.is-stale-r1 {
+  height: 5px;
+  background: var(--bx-stale-r1);
 }
 .bx-key.is-scale {
   width: 72px;
@@ -249,5 +274,286 @@
 @media (max-width: 767px) {
   .bx-tile + .bx-tile {
     border-top: 1px solid var(--bx-grid);
+  }
+}
+
+/* ---- row charts: label | plot strip | value, stacked inside narrow containers */
+.bx-rows {
+  container-type: inline-size;
+}
+.bx-r {
+  display: grid;
+  grid-template-columns: minmax(7.5rem, 9.5rem) minmax(0, 1fr) 4.25rem;
+  grid-template-areas: 'label plot val';
+  align-items: center;
+  column-gap: 12px;
+  border-radius: 6px;
+  outline: none;
+}
+.bx-r:not(.bx-axis):hover,
+.bx-r:not(.bx-axis):focus-visible {
+  background: color-mix(in oklab, var(--bx-grid) 45%, transparent);
+}
+.bx-r:not(.bx-axis):focus-visible {
+  box-shadow: inset 0 0 0 1.5px var(--bx-text);
+}
+.bx-r-label {
+  grid-area: label;
+  font-size: 12.5px;
+  line-height: 1.25;
+  padding: 0 0 0 6px;
+}
+.bx-r-label.is-strong {
+  font-weight: 600;
+}
+.bx .bx-r-plot {
+  grid-area: plot;
+  display: block;
+  width: 100%;
+  height: 22px;
+  overflow: visible;
+}
+.bx-r-val {
+  grid-area: val;
+  text-align: right;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  padding-right: 6px;
+  color: var(--bx-muted);
+  white-space: nowrap;
+}
+.bx-r-val b {
+  color: var(--bx-text);
+  font-weight: 600;
+}
+.bx-rows .bx-r + .bx-r:not(.bx-axis) {
+  margin-top: 2px;
+}
+.bx .bx-axis .bx-r-plot {
+  position: relative;
+  height: 18px;
+  font-size: 10.5px;
+  color: var(--bx-muted);
+  font-variant-numeric: tabular-nums;
+}
+.bx-axis .bx-r-plot span {
+  position: absolute;
+  top: 3px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.bx-axis .bx-r-plot span.is-start {
+  transform: none;
+}
+.bx-axis .bx-r-plot span.is-end {
+  transform: translateX(-100%);
+}
+.bx-axis-caption {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--bx-muted);
+}
+.bx-axis-caption:has(> :only-child) {
+  justify-content: center;
+}
+@container (max-width: 480px) {
+  .bx-r {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'label val' 'plot plot';
+    row-gap: 2px;
+    padding: 3px 0;
+  }
+  .bx-r-plot {
+    padding: 0 6px;
+    box-sizing: border-box;
+  }
+  .bx-axis .bx-r-label,
+  .bx-axis .bx-r-val {
+    display: none;
+  }
+  .bx-axis .bx-r-plot {
+    margin: 0 6px;
+    width: auto;
+  }
+  .bx-axis-caption {
+    grid-column: 1 / -1;
+    padding: 0 6px;
+  }
+}
+
+/* marks */
+.bx-track {
+  fill: color-mix(in oklab, var(--bx-grid) 60%, transparent);
+}
+.bx-stale-top {
+  fill: var(--bx-stale-top);
+}
+.bx-stale-r1 {
+  fill: var(--bx-stale-r1);
+}
+.bx-zero-dot {
+  fill: var(--bx-rec);
+  stroke: var(--bx-surface);
+  stroke-width: 2;
+}
+.bx-zero {
+  stroke: var(--bx-muted);
+  stroke-width: 1.5;
+}
+.bx-link {
+  stroke: var(--bx-muted);
+  stroke-opacity: 0.6;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.bx-ci {
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.bx-ci.is-rec {
+  stroke: var(--bx-rec);
+  stroke-opacity: 0.6;
+}
+.bx-ci.is-ns {
+  stroke: var(--bx-muted);
+  stroke-opacity: 0.7;
+}
+.bx-m {
+  stroke-width: 2;
+}
+.bx-m.is-rec {
+  fill: var(--bx-rec);
+  stroke: var(--bx-surface);
+}
+.bx-m.is-base {
+  fill: var(--bx-surface);
+  stroke: var(--bx-base);
+}
+.bx-m.is-third {
+  fill: var(--bx-third);
+  stroke: var(--bx-surface);
+}
+.bx-m.is-ns {
+  fill: var(--bx-surface);
+  stroke: var(--bx-muted);
+}
+
+/* panels of row charts */
+.bx-panels.is-compact {
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+}
+.bx-panel .bx-panel-sub {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--bx-muted);
+  font-variant-numeric: tabular-nums;
+}
+.bx-panel .bx-panel-sub b {
+  color: var(--bx-text);
+}
+.bx-panel h4 .bx-dot {
+  vertical-align: 1px;
+}
+
+.bx-note {
+  margin: 16px 0 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--bx-muted);
+  max-width: 68ch;
+}
+.bx-table {
+  margin-top: 10px;
+}
+
+/* the table view: a plain table, stacked into labelled lines in narrow containers */
+details.bx-table {
+  container-type: inline-size;
+}
+.bx-tt caption {
+  caption-side: top;
+  text-align: left;
+  font-size: 12px;
+  color: var(--bx-muted);
+  padding-bottom: 6px;
+}
+@container (max-width: 560px) {
+  .bx-table table.bx-tt {
+    min-width: 0;
+  }
+  .bx-tt thead {
+    display: none;
+  }
+  .bx-tt tr {
+    display: block;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--bx-grid);
+  }
+  .bx-tt th[scope='row'],
+  .bx-tt td {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    border: 0;
+    padding: 2px 0;
+    text-align: right;
+  }
+  .bx-tt th[scope='row'] {
+    font-weight: 600;
+    color: var(--bx-text);
+    text-align: left;
+  }
+  .bx-tt td::before {
+    content: attr(data-label);
+    color: var(--bx-muted);
+    text-align: left;
+  }
+}
+
+/* the headline tiles of the docs page */
+.bx-tiles.is-four .bx-tile-n {
+  font-size: 40px;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+.bx-tile-label {
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.bx-tile-note {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--bx-muted);
+}
+@media (min-width: 768px) {
+  .bx-tiles.is-four {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .bx-tiles.is-four .bx-tile {
+    padding: 22px 20px;
+  }
+  .bx-tiles.is-four .bx-tile:nth-child(odd) {
+    border-left: 0;
+  }
+  .bx-tiles.is-four .bx-tile:nth-child(n + 3) {
+    border-top: 1px solid var(--bx-grid);
+  }
+}
+@media (min-width: 1280px) {
+  .bx-tiles.is-four {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .bx-tiles.is-four .bx-tile:nth-child(n + 3) {
+    border-top: 0;
+  }
+  .bx-tiles.is-four .bx-tile + .bx-tile {
+    border-left: 1px solid var(--bx-grid);
   }
 }

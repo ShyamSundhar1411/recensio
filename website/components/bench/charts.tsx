@@ -3,23 +3,15 @@
 // beyond formatting.
 import data from '@/lib/benchmarks.json';
 import { Tips } from './tips';
+import { HeadToHeadChart, HeadlineFigure, LiftChart, StaleChart, pText, pct, pooledCell } from './figures';
 import './bench.css';
+
+export { pct, pooledCell, retrievalCell } from './figures';
 
 type System = { id: string; name: string; recensio: boolean };
 const answerSets = data.datasets.filter((d) => d.answers);
 const nameOf = (id: string) => data.datasets.find((d) => d.id === id)?.name ?? id;
 
-export const pct = (x: number | null | undefined, digits = 1) => (x == null ? '–' : `${(x * 100).toFixed(digits)}%`);
-const pText = (p: number | null) => (p == null ? null : p < 0.001 ? 'p < 0.001' : `p = ${p.toFixed(p < 0.01 ? 3 : 2)}`);
-
-export function pooledCell(dataset: string, system: string) {
-  const cell = data.pooled.find((c) => c.dataset === dataset && c.system === system);
-  if (!cell) throw new Error(`no pooled cell ${dataset} ${system}`);
-  return cell;
-}
-export function retrievalCell(dataset: string, system: string) {
-  return data.retrieval.find((c) => c.dataset === dataset && c.system === system);
-}
 
 function Legend({ ci = true }: { ci?: boolean }) {
   return (
@@ -70,7 +62,7 @@ function Panel({ dataset }: { dataset: string }) {
           const cy = TOP + i * ROW + ROW / 2;
           const color = s.recensio ? 'var(--bx-rec)' : 'var(--bx-base)';
           const tests = [
-            s.id !== 'plain_rag_where' && c.pOracle != null ? `vs hand-written date filter: ${pText(c.pOracle)}` : null,
+            s.id !== 'plain_rag_where' && c.pOracle != null ? `vs store date filter: ${pText(c.pOracle)}` : null,
             c.pAgent != null ? `vs agent + date-filter tool: ${pText(c.pAgent)}` : null,
           ].filter(Boolean);
           const tip = [
@@ -158,79 +150,12 @@ export function AnswerChart({ table = true }: { table?: boolean }) {
   );
 }
 
-/** Share of top-10 lists with an out-of-force hit, by system and dataset, as a heatmap. */
-export function RetrievalChart() {
-  return (
-    <div className="bx not-prose">
-      <div className="bx-legend">
-        <span>
-          <i className="bx-key is-scale" aria-hidden /> share of top-10 lists with a stale hit, 0 to 100%
-        </span>
-        <span>
-          <i className="bx-dot" aria-hidden /> Recensio
-        </span>
-        <span>
-          <i className="bx-dot is-base" aria-hidden /> Baseline
-        </span>
-      </div>
-      <Tips className="bx-scroll mt-4">
-        <table className="bx-heat">
-          <thead>
-            <tr>
-              <th />
-              {data.datasets.map((d) => (
-                <th key={d.id} scope="col">
-                  {d.name}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {(data.retrievalSystems as System[]).map((s) => (
-              <tr key={s.id}>
-                <th scope="row" className={s.recensio ? 'is-rec' : ''}>
-                  <i className={`bx-dot ${s.recensio ? '' : 'is-base'}`} aria-hidden />
-                  {s.name}
-                </th>
-                {data.datasets.map((d) => {
-                  const r = retrievalCell(d.id, s.id);
-                  if (!r) return <td key={d.id} className="is-empty">–</td>;
-                  const tip = [
-                    `${s.name} · ${d.name}`,
-                    `top-10 lists with a stale hit: ${pct(r.ctxStale)}`,
-                    `stale passage at rank 1: ${pct(r.rank1Stale)}`,
-                    `right version at rank 1: ${pct(r.rank1Correct)}`,
-                    `${r.n} questions`,
-                  ].join('\n');
-                  return (
-                    <td
-                      key={d.id}
-                      data-tip={tip}
-                      tabIndex={0}
-                      aria-label={tip.replace(/\n/g, '; ')}
-                      className={r.ctxStale >= 0.65 ? 'is-hi' : ''}
-                      style={{ background: `color-mix(in oklab, var(--bx-seq) ${Math.round(r.ctxStale * 100)}%, transparent)` }}
-                    >
-                      {Math.round(r.ctxStale * 100)}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </Tips>
-      <p className="mt-3 text-[12.5px] leading-relaxed text-fd-muted-foreground">
-        Percent of questions whose top {data.meta.k} contains a version not in force at the question&apos;s date. Recensio{' '}
-        {data.meta.recensio}, {data.meta.embedding}. Hover a cell for rank-1 numbers.
-      </p>
-    </div>
-  );
-}
-
 /** The docs' entry point: `<!-- benchmark:answers -->` in docs/benchmarks.md becomes this. */
 export function BenchmarkFigure({ chart }: { chart: string }) {
-  if (chart === 'answers') return <AnswerChart table={false} />;
-  if (chart === 'retrieval') return <RetrievalChart />;
-  return null;
+  if (chart === 'summary') return <HeadlineFigure />;
+  if (chart === 'stale') return <StaleChart />;
+  if (chart === 'lift') return <LiftChart />;
+  if (chart === 'head-to-head') return <HeadToHeadChart />;
+  if (chart === 'answers') return <AnswerChart />;
+  throw new Error(`unknown benchmark figure: ${chart}`);
 }

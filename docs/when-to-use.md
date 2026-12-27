@@ -1,6 +1,6 @@
 # When do you need Recensio?
 
-> What two benchmarks show (VersionQA and StreamingQA): when your vector store's own date filter is enough, and when you need a bitemporal ledger such as Recensio.
+> What the benchmarks show: when your vector store's own date filter is enough, and when you need a bitemporal ledger such as Recensio.
 >
 > [← Home](index.md)
 
@@ -11,94 +11,82 @@ measured numbers rather than claims.
 
 ## The benchmarks
 
-- **VersionQA** (public): questions over legal and software documents that
-  changed over time. Retrieval used bge-small embeddings and the top 10
-  passages (k=10). Answers were written by three small models (Gemini 3.5
-  Flash-Lite, Qwen 3.5 9B and Llama 3.1 8B) and judged by models of other
-  families. "Answer accuracy" is pooled over the three answering models.
-- **StreamingQA** (an outside public news benchmark by DeepMind): 600
-  questions asked at dates in 2020 over 3,000 news articles. Retrieval only,
-  with bge-small embeddings, k=10, Recensio 0.2.4.
+The numbers on this page come from the [benchmarks](benchmarks.md): Recensio v0.2.4 against
+plain RAG, a store date filter and an agent with a date-filter tool, on seven temporal datasets,
+with retrieval by `BAAI/bge-small-en-v1.5` at k = 10 and answers by Llama 3.1 8B, Qwen 3.5 9B and
+Gemini 3.5 Flash-Lite. The benchmark was built and run by Recensio's authors; its page has the
+method, intervals, tests and limitations.
 
-The setups compared:
+The setups compared here:
 
 - **Plain RAG**: vector search with no date handling.
-- **Date filter**: the vector store's own metadata filter on a validity
-  interval, the do-it-yourself approach.
-- **Recensio, filter mode**: Recensio's point-in-time filter on the same
-  retriever.
-- **Recensio, keyword fusion**: the filter plus Recensio's exact and BM25
-  channels, fused with the dense results.
-- **Recensio with tools**: an agent that can also call Recensio's history,
-  diff and what-changed tools.
-- **Filtered hybrid** (StreamingQA only): a standard BM25 plus vector hybrid
-  with the same date filter.
+- **Latest-version filter**: keep chunks published by the question's date, newest version per
+  document.
+- **Store date filter**: the vector store's own metadata filter on each chunk's validity
+  interval, given every version's true end date. The do-it-yourself approach, at its best.
+- **Recensio filter**: Recensio's point-in-time filter on the same retriever.
+- **Agent + date-filter tool** and **Agent + Recensio tools**: a model that chooses its own tool
+  calls, with date-filtered search or with Recensio's history, diff and what-changed tools.
 
 ## Some date handling is not optional
 
-On VersionQA, plain RAG with no date handling returned a version that was not
-in force in **23%** of software questions when documents had one version, and
-in **about 50%** when they had three or more. On StreamingQA, plain RAG put an
-article published *after* the question date in the top 10 for **84%** of
-questions; **39%** of all results came from the future. Every date-aware
-setup, a store date filter or Recensio, returned **0%** on both.
+Plain RAG put a version that was not in force at the question's date at rank 1 for 10.6% to
+30.0% of questions, depending on the dataset, and somewhere in the top 10 for 50.6% to 84.0%.
+Keeping only the latest published version still left one in the top 10 on six of the seven
+datasets (up to 20.5%). The store date filter and the Recensio filter returned 0% on every dataset
+they ran on.
 
-If your documents are revised and your questions are about a date, you need
-date handling of some kind. That part does not require Recensio.
+If your documents are revised and your questions are about a date, you need date handling of
+some kind. That part does not require Recensio.
 
 ## A date filter is enough when...
 
-...your questions are simple "as of a date" lookups: what did this say on a
-given day. Here a store's own date filter does about as well as Recensio's
-filter mode.
+...your questions are simple "as of a date" lookups: what did this say on a given day. Here a
+store's own date filter does as well as Recensio's filter.
 
-| Rank-1 right document (and version) | Date filter | Recensio, filter mode | Recensio, keyword fusion | Filtered hybrid |
-|---|---:|---:|---:|---:|
-| VersionQA, legal | 0.78 | 0.80 | 0.71 | not reported |
-| VersionQA, software | 0.52 | 0.53 | 0.57 | not reported |
-| StreamingQA, news | 0.79 | 0.79 | 0.73 | 0.87 |
+| Rank-1 right version | Store date filter | Recensio filter |
+|---|---:|---:|
+| VersionQA-Legal | 79.3% | 80.8% |
+| VersionQA-Software | 67.7% | 62.7% |
+| StreamingQA | 79.0% | 78.7% |
 
-Recensio's keyword fusion helped on one of the three datasets (software
-documentation) and hurt on two: legal text, where many versions are nearly
-identical, and news. On news, a standard filtered BM25 plus vector hybrid did
-best of all. For simple date lookups, Recensio's filter mode ranks about the
-same as a date filter; both make the results date-correct.
+Answer accuracy tells the same story: on every answer dataset the two are within 1.7 points of each
+other, and no difference is significant. Both make the results date-correct.
 
-So if every question is "as of date X", your corrections never need to be
-told apart from what you knew at the time, and you already keep validity
-dates on your chunks, a date filter in your store is a reasonable choice.
+So if every question is "as of date X", your corrections never need to be told apart from what
+you knew at the time, and you already keep correct validity dates on your chunks, a date filter
+in your store is a reasonable choice. Keeping those end dates correct as versions arrive is the
+part Recensio does for you.
 
-If you use Recensio for these lookups, **use filter mode by default**
-(`ledger.wrap(retriever, with_ledger=False)`, or a push-down filter with
-`filter_for`). Turn on keyword fusion only after measuring it on your own
+If you use Recensio for these lookups, **use filter mode** (the default since 0.3.0, or a
+push-down filter with `filter_for`). Turn on keyword fusion only after measuring it on your own
 questions, for example with [Evaluating retrieval](evaluation.md).
 
 ## You need Recensio when...
 
-**...you ask what was known at a past time.** A correction recorded later
-changes the answer for a date in the past. "What did we know on 1 March about
-the rule in force on 1 February?" needs two time axes: when a version is in
-force (valid time, `as_of`) and when it was recorded (knowledge time,
-`known_at`). A date filter on validity cannot express the second one. On these
-questions the date filter returned the not-yet-known correction at rank 1 in
-**11 to 18%** of cases; Recensio returned it in **0%**. This matters for
-audits, incident reviews and any "was the agent's answer right given what it
+**...you ask what was known at a past time.** A correction recorded later changes the answer for
+a date in the past. "What did we know on 1 March about the rule in force on 1 February?" needs
+two time axes: when a version is in force (valid time, `as_of`) and when it was recorded
+(knowledge time, `known_at`). A filter on validity alone cannot express the second one. This is
+a capability, not a ranking win: on the benchmark's known-at probe, a store date filter over
+hybrid search ranked the right version first more often (88.3%) than Recensio's filter (79.6%).
+This matters for audits, incident reviews and any "was the agent's answer right given what it
 had?" question.
 
-**...questions span several versions.** What changed between two dates, how
-long a provision was in force, how many times it was amended, when a passage
-first or last appeared. A date filter returns one snapshot per query, so the
-model has to reconstruct history from separate snapshots. Answer accuracy
-(pooled over the three models):
+**...questions span several versions.** What changed between two dates, how long a provision was
+in force, how many times it was amended, when a passage first or last appeared. A date filter
+returns one snapshot per query, so the model has to reconstruct history from separate snapshots.
+On the temporal-complex questions (answer accuracy, pooled over the three models):
 
 | Multi-version questions | Answer accuracy |
 |---|---:|
-| Date filter, run once per date | 0.11 |
-| Plain RAG | 0.12 |
-| Recensio with its tools | 0.38 |
+| Plain RAG | 11.7% |
+| Store date filter | 11.3% |
+| Agent + date-filter tool | 25.7% |
+| Agent + Recensio tools | 34.0% |
 
-These figures are preliminary: a fairer comparison, giving the other setups
-equivalent tools, is being run.
+The agent with Recensio tools is significantly ahead of the agent with a date-filter tool here
+(p = 0.004), and on multi-document questions too (33.5% against 27.7%).
 
 **...you need to show which version an answer relied on.** This is not a
 benchmark number but a capability: every Recensio hit carries its version and
@@ -107,16 +95,17 @@ evidence bundle that can be verified later (see [For agents](agents.md)).
 
 ## Overall answer accuracy
 
-Over all VersionQA questions, pooled over the three answering models:
+On VersionQA, pooled over the three answering models:
 
-| Answer accuracy | Date filter | Recensio | Recensio with tools |
-|---|---:|---:|---:|
-| Legal | 0.25 | 0.26 | 0.40 |
-| Software | 0.48 | 0.54 | 0.57 |
+| Answer accuracy | Store date filter | Recensio filter | Agent + date-filter tool | Agent + Recensio tools |
+|---|---:|---:|---:|---:|
+| Legal | 24.2% | 24.7% | 42.6% | 39.5% |
+| Software | 47.3% | 47.2% | 52.3% | 59.9% |
 
-Absolute accuracy is low for small models on this benchmark, on legal text
-especially. On legal questions, Recensio's gain over a date filter comes from
-the tools (0.26 to 0.40), not from retrieval alone (0.25 to 0.26).
+Absolute accuracy is low for small models on this benchmark, on legal text especially. The gain
+over a date filter comes from tools, not retrieval alone. On software documentation the agent
+with Recensio tools is significantly ahead of the agent with a date-filter tool; on legal text the
+date-filter agent is ahead, but not significantly.
 
 ## In short
 
@@ -124,7 +113,7 @@ the tools (0.26 to 0.40), not from retrieval alone (0.25 to 0.26).
 |---|---|
 | Documents change, questions ignore dates | Plain RAG may be fine; check how often it returns superseded text |
 | Questions ask "as of a date", no late corrections | A date filter in your store, or Recensio's filter mode; about the same |
-| Ranking quality for date lookups | Filter mode first; keyword fusion only if it measures better on your data (it helped on 1 of 3 datasets) |
+| Ranking quality for date lookups | Filter mode first; keyword fusion only if it measures better on your data |
 | Corrections arrive late and you must answer "as known at" a time | Recensio (`known_at`) |
 | Questions about what changed, when, how often, for how long | Recensio with its history, diff and what-changed tools |
 | Answers must be auditable later | Recensio (versions on every hit, pins, evidence bundles) |

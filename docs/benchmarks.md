@@ -20,6 +20,15 @@ method, sample sizes and limitations are below so you can judge them, and
 
 <!-- /bench:summary -->
 
+## Explore the results
+
+Choose a metric, compare by dataset, by answering model or head-to-head, switch between a line
+chart, grouped bars, a dot plot with 95% intervals and a heatmap, and click a system in the legend
+to hide it. Hover or tab to any mark for its value, interval and sample size; the table button
+shows the same numbers as a table. The sections below open the explorer at each claim.
+
+<!-- benchmark:explorer -->
+
 **Setup.** Recensio v0.2.4 (commit 369ac7c) for the main matrix, run on 25 and 26 December 2026;
 the 0.3.1 query parser for the held-out date-parsing figure, run on 27 December 2026. Embeddings
 `BAAI/bge-small-en-v1.5`, top k = 10. Answers by Llama 3.1 8B, Qwen 3.5 9B and Gemini 3.5
@@ -68,13 +77,23 @@ with Gemini 3.5 Flash-Lite.
 
 <!-- benchmark:models -->
 
+### Accuracy across datasets, per model
+
+One line per answering model for the system you choose. The lines run nearly parallel: the models
+agree on which datasets are hard, and the Recensio agent's lead over plain RAG holds for each.
+
+<!-- benchmark:profile -->
+
 ## The date-parser fixes generalise
 
 Recensio 0.3.1 reads more vague time phrases ("ten years ago", "before the last amendment") as
 the right date. On 322 held-out phrasings, written before the fixes and run once, it places the
 date inside the right version for 42.5% of questions, against 32.9% for a standard date parser
 (p = 0.001) and 25.2% for 0.2.4. Most held-out phrasings are still missed. The development set,
-which the fixes were written against, reaches 100% and is shown for reference only.
+which the fixes were written against, reaches 100% and is shown for reference only. By question
+type, the significant gains are on vague calendar phrases, "before the last change" and phrases
+relative to an event; on "years ago" 0.3.1 trails the standard parser (6.5% against 43.5%), and
+"first version" and "n-th previous" are still missed.
 
 <!-- benchmark:parser -->
 
@@ -86,10 +105,31 @@ one of the other two labels.
 
 <!-- benchmark:judges -->
 
-## Answer accuracy, all systems
+## Stale context as versions accumulate
 
-Accuracy of every system on every answer dataset, pooled over the three models, with 95% bootstrap
-intervals. Known-at-probe has no gold answers, so it is measured on retrieval only.
+A separate sweep keeps only the first N versions of every document and asks the same questions
+again, so superseded versions pile up while the questions stay fixed. On VersionQA-Software, plain
+RAG puts a not-in-force passage first on 20.6% of those questions with one version per document
+and on 25.4% with eight, and its top 10 holds one for 77.8% of them with one version and 86.5%
+from two on; the store date filter and
+the Recensio filter stay at 0% at every N. This sweep ran at Recensio 0.2.3, before the main
+matrix.
+
+<!-- benchmark:density -->
+
+## Latency as the corpus grows
+
+From the [performance benchmark](performance.md): with pushdown, a search costs what the store's
+own filtered query costs, plus 2 to 4 ms; post-filtering stays near 3 ms at every size but can
+let near-identical superseded copies crowd out the version in force.
+
+<!-- benchmark:latency -->
+
+## All systems, as tables
+
+Every retrieval cell, and the accuracy of every system on every answer dataset, pooled over the
+three models, with 95% bootstrap intervals. Known-at-probe has no gold answers, so it is measured
+on retrieval only.
 
 <!-- benchmark:answers -->
 

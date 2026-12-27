@@ -34,7 +34,7 @@ from typing import Any, Callable, Iterable, Literal, Sequence
 from recensio import tracing
 from recensio.extract import QUERY, EntityExtractor
 from recensio.query.lexicon import Expansion, HierarchyExpander, Lexicon
-from recensio.query.timeparse import TimeExpr, TimeParser
+from recensio.query.timeparse import TimeExpr, TimeParser, add_months
 from recensio.retrieval.bm25 import STOP, Tokenizer
 
 Intent = Literal["lookup", "compare_versions", "explain", "search"]
@@ -107,6 +107,7 @@ class ParsedQuery:
     expansions: list[Expansion] = field(default_factory=list)
     sub_queries: list[SubQuery] = field(default_factory=list)
     residual: str = ""  # the text with time expressions taken out
+    today: date | None = None  # the parser's `today`, if it was given one
 
     @property
     def as_of(self) -> date | None:
@@ -343,8 +344,10 @@ class QueryParser:
             if t.kind in ("before_change", "after_change") and t.document:
                 dates = self.change_dates(t.document)
                 if dates:
-                    out.append(resolve_change(t, dates))
-                    continue
+                    got = resolve_change(t, dates, today=self.today)
+                    if got.resolved:
+                        out.append(got)
+                        continue
             out.append(t)
         return out
 
@@ -535,6 +538,7 @@ class QueryParser:
             entities=entities,
             time=exprs,
             residual=self._residual(text, exprs),
+            today=self.today,
         )
         expansions = self.lexicon.expand(text) if self.lexicon else []
         own = set(parsed.tokens)
@@ -560,65 +564,170 @@ class QueryParser:
         return parsed
 
 
-def resolve_change(t: TimeExpr, dates: Sequence[date]) -> TimeExpr:
-    """ "before X changed": the day before X's latest change; "after": that day."""
-    last = max(dates)
+def resolve_change(
+    t: TimeExpr,
+    dates: Sequence[date],
+    *,
+    today: date | None = None,
+    first: date | None = None,
+) -> TimeExpr:
+    """Resolve a before_change / after_change expression from a document's
+    change dates (the effective dates of its versions after the first).
+
+    The change is the one `t` names (`t.change`, `t.year`; by default the
+    latest). "before" it: the day before; "after" it: that day; with
+    `t.shift`, that change moved by the shift instead ("a year after its
+    first amendment"). `t.change == 0` is the document's first version and
+    needs `first`, its effective date. With `today`, only changes on or
+    before it count (a change dated later had not happened yet). If the
+    change cannot be found, `t` comes back unresolved."""
+    seen = sorted(d for d in dates if today is None or d <= today)
+    event: date | None = None
+    if t.change == 0:
+        if first is not None and (today is None or first <= today):
+            event = first
+    elif t.year is not None:
+        event = next((d for d in seen if d.year == t.year), None)
+    elif t.change is not None and t.change > 0:
+        event = seen[t.change - 1] if t.change <= len(seen) else None
+    else:
+        back = -(t.change or -1)
+        event = seen[-back] if 0 < back <= len(seen) else None
+    if event is None:
+        return t
+    if t.shift:
+        months, days = t.shift
+        d = add_months(event, months) + timedelta(days=days)
+    elif t.kind == "before_change" and t.change != 0:
+        d = event - timedelta(days=1)
+    else:
+        d = event
     if t.kind == "before_change":
-        d = last - timedelta(days=1)
         return t.shifted(end=d, as_of=d, resolved=True)
-    return t.shifted(start=last, as_of=last, resolved=True)
+    return t.shifted(start=d, as_of=d, resolved=True)
 
 
 async def resolve_relative(
-    parsed: ParsedQuery, ledger: Any, scope: str | None = None
+    parsed: ParsedQuery,
+    ledger: Any,
+    scope: str | None = None,
+    *,
+    today: date | None = None,
 ) -> ParsedQuery:
-    """Resolve "before/after <document> changed" against a ledger's history:
-    the change dates are the effective dates of its published versions after
-    the first. A document is found by id or key, then by a unique match of
-    its key or title."""
-    changed = False
+    """Resolve the times a document's history names ("before X changed",
+    "just before it was last amended", "two amendments ago", "a year after
+    its first amendment", "the original version") against a ledger: the
+    change dates are the effective dates of its published versions after
+    the first.
+
+    The document is the one the phrase names, found by id or key, then by a
+    unique match of its key or title, then by the one title or key the name
+    holds. For a pronoun or no name ("before the last change"), it is the
+    single document whose title or key the question names elsewhere (quoted
+    passages aside); with none or several, the expression stays unresolved.
+
+    Only changes on or before `today` count ("before it was last amended",
+    asked on 1 January 2009, means the last change before that day, not one
+    made in 2013). `today` defaults to the parser's (`parsed.today`); with
+    neither, every change counts, as before."""
+    today = today or parsed.today
+    replaced: dict[int, TimeExpr] = {}
     for i, t in enumerate(parsed.time):
-        if t.resolved or not t.document:
+        if t.resolved or t.kind not in ("before_change", "after_change"):
             continue
-        doc = await _find_document(ledger, t.document, scope)
+        if t.document:
+            doc = await _find_document(ledger, t.document, scope)
+        else:
+            doc = await _named_document(ledger, parsed.text, scope)
         if doc is None:
             continue
-        versions = [
-            v
-            for v in await ledger.versions(doc.id, scope)
-            if v.status == "published" and v.parents
+        published = [
+            v for v in await ledger.versions(doc.id, scope) if v.status == "published"
         ]
-        if not versions:
+        changes = [v.effective_from for v in published if v.parents]
+        first = min((v.effective_from for v in published), default=None)
+        got = resolve_change(t, changes, today=today, first=first)
+        if not got.resolved:
             continue
-        parsed.time[i] = resolve_change(t, [v.effective_from for v in versions])
-        parsed.time[i].document = doc.key
-        changed = True
-    if changed:
-        done = [t for t in parsed.time if t.resolved and t.document]
+        got.document = doc.key
+        replaced[id(t)] = got
+        parsed.time[i] = got
+    if replaced:
+        done = list(replaced.values())
         for sub in parsed.sub_queries:
-            if sub.time is None or sub.time.resolved or not sub.time.document:
+            if sub.time is None or sub.time.resolved:
                 continue
-            ref = sub.time.document.lower()
-            match = next(
-                (
-                    t
-                    for t in done
-                    if t.kind == sub.time.kind
-                    and (t.document or "").lower().endswith(ref.split(":")[-1])
-                ),
-                None,
-            )
+            match = replaced.get(id(sub.time))
+            if match is None and sub.time.document:
+                ref = sub.time.document.lower()
+                match = next(
+                    (
+                        t
+                        for t in done
+                        if t.kind == sub.time.kind
+                        and (t.document or "").lower().endswith(ref.split(":")[-1])
+                    ),
+                    None,
+                )
+            if match is None:
+                match = next(
+                    (
+                        t
+                        for t in done
+                        if t.kind == sub.time.kind and t.text == sub.time.text
+                    ),
+                    None,
+                )
             if match is not None:
                 sub.time, sub.as_of = match, match.as_of
     return parsed
 
 
+_QUOTED = re.compile(r"\"[^\"]*\"|“[^”]*”")
+
+
+def _names(doc: Any) -> list[str]:
+    key = doc.key or ""
+    return [n for n in dict.fromkeys([doc.title or "", key, key.split(":")[-1]]) if n]
+
+
+def _mentions(docs: Sequence[Any], text: str) -> Any:
+    """The single document whose title or key `text` names; a name inside a
+    longer name that is also matched ("Part 1" in "Part 10") does not count."""
+    low = text.casefold()
+    spans: list[tuple[int, int, Any]] = []
+    for d in docs:
+        for name in _names(d):
+            pat = rf"(?<!\w){re.escape(name.casefold())}(?!\w)"
+            spans += [(m.start(), m.end(), d) for m in re.finditer(pat, low)]
+    kept = {
+        id(d): d
+        for s, e, d in spans
+        if not any(
+            (s2 <= s and e <= e2) and (e2 - s2) > (e - s) and d2 is not d
+            for s2, e2, d2 in spans
+        )
+    }
+    return next(iter(kept.values())) if len(kept) == 1 else None
+
+
+async def _named_document(ledger: Any, text: str, scope: str | None) -> Any:
+    """The one document the question names (quoted passages aside)."""
+    return _mentions(await ledger.documents(scope), _QUOTED.sub(" ", text))
+
+
 async def _find_document(ledger: Any, ref: str, scope: str | None) -> Any:
-    # Not found by id or key: fall back to a search.
+    # Not found by id or key: fall back to a search, then to the one
+    # document whose title or key the reference holds.
     with contextlib.suppress(Exception):
         return await ledger.get_document(ref, scope)
     candidates = await ledger.documents(scope, q=ref)
     if len(candidates) == 1:
         return candidates[0]
     exact = [d for d in candidates if d.key.split(":")[-1].lower() == ref.lower()]
-    return exact[0] if len(exact) == 1 else None
+    if len(exact) == 1:
+        return exact[0]
+    titled = [d for d in candidates if (d.title or "").casefold() == ref.casefold()]
+    if len(titled) == 1:
+        return titled[0]
+    return _mentions(await ledger.documents(scope), ref)

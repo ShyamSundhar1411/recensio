@@ -19,9 +19,9 @@ const round = (x, d = 6) => (x == null ? null : Math.round(x * 10 ** d) / 10 ** 
 
 // descriptions as in the benchmark's loaders (recbench/datasets); grading as stored in the answer rows
 const DATASETS = [
-  { id: 'versionqa-legal', name: 'VersionQA-Legal', about: 'UK legislation, point-in-time versions with real dates (public VersionQA release)', grading: 'two LLM judges', answers: true },
-  { id: 'versionqa-software', name: 'VersionQA-Software', about: 'versioned software documentation; versions in release order on surrogate dates (public VersionQA release)', grading: 'two LLM judges', answers: true },
-  { id: 'streamingqa', name: 'StreamingQA', about: 'news articles, questions asked at dates in 2020 (DeepMind StreamingQA, a seeded subset)', grading: 'two LLM judges', answers: true },
+  { id: 'versionqa-legal', name: 'VersionQA-Legal', about: 'UK legislation, point-in-time versions with real dates (public VersionQA release)', grading: 'an LLM judge; a second checks it', answers: true },
+  { id: 'versionqa-software', name: 'VersionQA-Software', about: 'versioned software documentation; versions in release order on surrogate dates (public VersionQA release)', grading: 'an LLM judge; a second checks it', answers: true },
+  { id: 'streamingqa', name: 'StreamingQA', about: 'news articles, questions asked at dates in 2020 (DeepMind StreamingQA, a seeded subset)', grading: 'an LLM judge; a second checks it', answers: true },
   { id: 'known-at-probe', name: 'Known-at-probe', about: 'retroactive amendments where the record changed after the date it is about; built from VersionQA-Legal', grading: 'retrieval only', answers: false },
   { id: 'temporal-complex', name: 'Temporal-complex', about: 'questions a single date filter cannot answer (spans over versions, durations, changes); built from VersionQA-Legal', grading: 'program', answers: true },
   { id: 'vague-time', name: 'Vague time', about: 'vague and relative time phrases resolved from a stated today; built from VersionQA-Legal', grading: 'program', answers: true },
@@ -262,9 +262,20 @@ const summary = [
   `- **The filter alone** is within ${Math.max(...parity.map((c) => Math.abs(c.diff) * 100)).toFixed(1)} points of a store date filter given true end dates on every answer dataset; ${parity.every((c) => c.p >= 0.05) ? 'no difference is significant' : 'some differences are significant'}.`,
 ].join('\n');
 
+const datasetsTable = [
+  '| Dataset | What it tests | Questions (retrieval) | Answers graded by |',
+  '|---|---|---:|---|',
+  ...DATASETS.map((d) => `| ${d.name} | ${d.about} | ${rr('plain_rag', d.id).n} | ${d.grading} |`),
+].join('\n');
+const judgeTable = [
+  '| Answers by | Judge 1 (scores) | Judge 2 (agreement check) |',
+  '|---|---|---|',
+  ...out.meta.judgesByAnswerer.map((j) => `| ${j.answerer} | ${j.judges[0]} | ${j.judges[1]} |`),
+].join('\n');
+
 const docPath = join(here, '../docs/benchmarks.md');
 let doc = readFileSync(docPath, 'utf8');
-for (const [name, body] of Object.entries({ summary, pooled: pooledTable, retrieval: retrievalTable, models: modelTables })) {
+for (const [name, body] of Object.entries({ summary, datasets: datasetsTable, 'judge-table': judgeTable, pooled: pooledTable, retrieval: retrievalTable, models: modelTables })) {
   const re = new RegExp(`(<!-- bench:${name} -->)[\\s\\S]*?(<!-- /bench:${name} -->)`);
   if (!re.test(doc)) throw new Error(`docs/benchmarks.md has no bench:${name} markers`);
   doc = doc.replace(re, `$1\n\n${body}\n\n$2`);

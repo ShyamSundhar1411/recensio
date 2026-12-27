@@ -53,21 +53,21 @@
    "id": "versionqa-legal",
    "name": "VersionQA-Legal",
    "about": "UK legislation, point-in-time versions with real dates (public VersionQA release)",
-   "grading": "two LLM judges",
+   "grading": "an LLM judge; a second checks it",
    "answers": true
   },
   {
    "id": "versionqa-software",
    "name": "VersionQA-Software",
    "about": "versioned software documentation; versions in release order on surrogate dates (public VersionQA release)",
-   "grading": "two LLM judges",
+   "grading": "an LLM judge; a second checks it",
    "answers": true
   },
   {
    "id": "streamingqa",
    "name": "StreamingQA",
    "about": "news articles, questions asked at dates in 2020 (DeepMind StreamingQA, a seeded subset)",
-   "grading": "two LLM judges",
+   "grading": "an LLM judge; a second checks it",
    "answers": true
   },
   {

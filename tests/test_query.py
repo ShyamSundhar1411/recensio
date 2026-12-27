@@ -122,7 +122,374 @@ def test_relative_to_a_change_is_left_for_the_ledger():
     assert (t.kind, t.document, t.resolved) == ("before_change", "refund policy", False)
     (t,) = TimeParser(today=TODAY).parse("before the last change to R7, the limit?")
     assert t.document == "R7"
-    assert TimeParser(today=TODAY).parse("what did it say before it changed") == []
+    # a pronoun: the document is the one named elsewhere (resolve_relative)
+    (t,) = TimeParser(today=TODAY).parse("what did it say before it changed")
+    assert (t.kind, t.document, t.resolved) == ("before_change", None, False)
+
+
+@pytest.mark.parametrize(
+    "text,as_of",
+    [
+        ("3 years ago", D(2013, 2, 28)),  # calendar years: 29 Feb -> 28 Feb
+        ("13 years ago", D(2003, 2, 28)),
+        ("thirteen years ago", D(2003, 2, 28)),
+        ("five years ago", D(2011, 2, 28)),
+        ("twenty-one days ago", D(2016, 2, 8)),
+        ("7 years back", D(2009, 2, 28)),
+        ("a year ago", D(2015, 2, 28)),
+        ("a decade ago", D(2006, 2, 28)),
+        ("a couple of years ago", D(2014, 2, 28)),
+        ("2 months ago", D(2015, 12, 29)),
+        ("6 months ago", D(2015, 8, 29)),
+        ("two weeks ago", D(2016, 2, 15)),
+    ],
+)
+def test_ago_uses_calendar_arithmetic_and_number_words(text, as_of):
+    (t,) = TimeParser(today=D(2016, 2, 29)).parse(f"what did it say {text}?")
+    assert (t.kind, t.as_of) == ("point", as_of)
+
+
+def test_months_ago_lands_on_the_last_day_of_a_shorter_month():
+    (t,) = TimeParser(today=D(2016, 8, 31)).parse("six months ago")
+    assert t.as_of == D(2016, 2, 29)
+    assert TimeParser(today=TODAY).parse("a few years ago") == []
+
+
+@pytest.mark.parametrize(
+    "text,start,end",
+    [
+        ("in early 2011", D(2011, 1, 1), D(2011, 4, 30)),
+        ("in mid-2011", D(2011, 5, 1), D(2011, 8, 31)),
+        ("mid 2011", D(2011, 5, 1), D(2011, 8, 31)),
+        ("in late 2012", D(2012, 9, 1), D(2012, 12, 31)),
+        ("in the spring of 2015", D(2015, 3, 1), D(2015, 5, 31)),
+        ("summer 2015", D(2015, 6, 1), D(2015, 8, 31)),
+        ("in the autumn of 2015", D(2015, 9, 1), D(2015, 11, 30)),
+        ("in winter 2015", D(2015, 12, 1), D(2016, 2, 29)),
+        ("at the start of 2011", D(2011, 1, 1), D(2011, 1, 31)),
+        ("at the beginning of 2011", D(2011, 1, 1), D(2011, 1, 31)),
+        ("by the middle of 2011", None, D(2011, 8, 31)),
+        ("at the end of 2010", D(2010, 12, 1), D(2010, 12, 31)),
+        ("in the late 2000s", D(2007, 1, 1), D(2009, 12, 31)),
+        ("in the early 1990s", D(1990, 1, 1), D(1993, 12, 31)),
+        ("in the mid-2010s", D(2014, 1, 1), D(2016, 12, 31)),
+        ("in the 2010s", D(2010, 1, 1), D(2019, 12, 31)),
+        ("between early 2011 and late 2012", D(2011, 1, 1), D(2012, 12, 31)),
+    ],
+)
+def test_vague_periods_are_their_own_ranges(text, start, end):
+    (t,) = TimeParser(today=TODAY).parse(f"what did the policy say {text}?")
+    assert (t.start, t.end, t.as_of) == (start, end, end)
+
+
+def test_middle_of_a_range_and_at_present():
+    (t,) = TimeParser(today=TODAY).parse("in early 2011")
+    assert t.kind == "range" and t.middle == D(2011, 3, 1)
+    (t,) = TimeParser(today=TODAY).parse("on 31 Jan 2026")
+    assert t.middle == t.as_of == D(2026, 1, 31)
+    (t,) = TimeParser(today=TODAY).parse("what does it say at present")
+    assert (t.kind, t.as_of) == ("latest", TODAY)
+    assert TimeParser(today=TODAY).parse("in 2011")[0].middle == D(2011, 7, 2)
+
+
+FA = "Finance Act 2003 - Part 9"
+
+
+@pytest.mark.parametrize(
+    "text,kind,change,year,document",
+    [
+        # a document named with a year in its title
+        (f"before the last change to {FA}, the rate?", "before_change", -1, None, FA),
+        (
+            f"Before the most recent amendment to {FA}, what did it say?",
+            "before_change",
+            -1,
+            None,
+            FA,
+        ),
+        (f"before {FA} was amended, the rate?", "before_change", None, None, FA),
+        # anything may follow "amended"; the year anchors the amendment
+        (
+            f"Just before {FA} was amended in 2015, how was it worded?",
+            "before_change",
+            None,
+            2015,
+            FA,
+        ),
+        (
+            f"Right after {FA} was amended in 2015, how was it worded?",
+            "after_change",
+            None,
+            2015,
+            FA,
+        ),
+        # pronouns and no document: the one named elsewhere
+        (
+            "what did it say just before it was last amended?",
+            "before_change",
+            None,
+            None,
+            None,
+        ),
+        (
+            "what did the rule say before the last change?",
+            "before_change",
+            -1,
+            None,
+            None,
+        ),
+        (
+            "shortly before its 2018 amendment, what did it say?",
+            "before_change",
+            None,
+            2018,
+            None,
+        ),
+        (
+            "what did it say once the 2018 amendment had come into force?",
+            "after_change",
+            None,
+            2018,
+            None,
+        ),
+        # "latest" and "current" inside a history phrase are not "now"
+        (
+            "how was it worded before its latest revision?",
+            "before_change",
+            -1,
+            None,
+            None,
+        ),
+        (
+            f"what did the version of {FA} before the current one say?",
+            "before_change",
+            -1,
+            None,
+            FA,
+        ),
+    ],
+)
+def test_history_phrases(text, kind, change, year, document):
+    (t,) = TimeParser(today=TODAY).parse(text)
+    got = (t.kind, t.change, t.year, t.document, t.resolved)
+    assert got == (kind, change, year, document, False)
+
+
+def test_history_phrase_ends_where_the_document_name_ends():
+    tp = TimeParser(today=TODAY)
+    t, now = tp.parse(f"the rate before the last change to {FA} and now")
+    assert t.text == f"before the last change to {FA}" and now.kind == "latest"
+    text = "before the last change to Income Tax (Earnings and Pensions) Act 2003"
+    assert tp.parse(text)[0].document == text.split(" to ", 1)[1]
+
+
+async def _history_ledger():
+    led = Ledger(MemoryStore(), segmenter=Lines())
+    fa, _ = await led.create_document(
+        "fa2003/part_9", FA, "v0", effective_from=D(2003, 7, 10)
+    )
+    for d in (D(2006, 4, 6), D(2008, 7, 21), D(2013, 1, 30)):
+        await led.ingest(fa.id, f"text from {d}", effective_from=d)
+    other, _ = await led.create_document(
+        "fa2003/part_1",
+        "Finance Act 2003 - Part 1",
+        "v0",
+        effective_from=D(2003, 7, 10),
+    )
+    await led.ingest(other.id, "v1", effective_from=D(2010, 1, 1))
+    return led
+
+
+async def _resolved(today, question):
+    led = await _history_ledger()
+    q = await resolve_relative(QueryParser(today=today).parse(question), led)
+    (t,) = [t for t in q.time if t.kind != "latest"]
+    return t
+
+
+@pytest.mark.parametrize(
+    "today,question,as_of",
+    [
+        (
+            D(2016, 1, 1),
+            f'What did {FA} say about "x" just before it was last amended?',
+            D(2013, 1, 29),
+        ),
+        (
+            D(2009, 1, 1),
+            f'What did {FA} say about "x" just before it was last amended?',
+            D(2008, 7, 20),
+        ),
+        (
+            D(2016, 1, 1),
+            f"Before the most recent amendment to {FA}, what did it say?",
+            D(2013, 1, 29),
+        ),
+        (
+            D(2016, 1, 1),
+            f"How was it worded in {FA} before its latest revision?",
+            D(2013, 1, 29),
+        ),
+        (
+            D(2016, 1, 1),
+            f"What did the version of {FA} before the current one say?",
+            D(2013, 1, 29),
+        ),
+        (
+            D(2016, 1, 1),
+            f"What did {FA} say shortly before its 2008 amendment?",
+            D(2008, 7, 20),
+        ),
+        (
+            D(2016, 1, 1),
+            f"Right after {FA} was amended in 2008, how was it worded?",
+            D(2008, 7, 21),
+        ),
+        (
+            D(2016, 1, 1),
+            f"What did {FA} say before it was amended in 2013?",
+            D(2013, 1, 29),
+        ),
+    ],
+)
+async def test_history_phrases_resolve_against_the_ledger(today, question, as_of):
+    t = await _resolved(today, question)
+    assert (t.resolved, t.as_of, t.document) == (True, as_of, "fa2003/part_9")
+
+
+async def test_history_phrase_needs_one_document():
+    led = await _history_ledger()
+    p = QueryParser(today=D(2016, 1, 1))
+    # no document named, or two: left unresolved
+    q = await resolve_relative(p.parse("what did it say before the last change?"), led)
+    assert not q.time[0].resolved
+    both = f"did {FA} or Finance Act 2003 - Part 1 say it before the last change?"
+    assert not (await resolve_relative(p.parse(both), led)).time[0].resolved
+    # "Part 1" is not named by "Part 10"; a name only in a quotation does not count
+    q = p.parse(
+        f'what did {FA} say about "see Finance Act 2003 - Part 1" before the last change?'
+    )
+    assert (await resolve_relative(q, led)).time[0].as_of == D(2013, 1, 29)
+    # a year without an amendment, or one after today
+    q = p.parse(f"What did {FA} say shortly before its 2011 amendment?")
+    assert not (await resolve_relative(q, led)).time[0].resolved
+    q = QueryParser(today=D(2012, 1, 1)).parse(
+        f"What did {FA} say before its 2013 amendment?"
+    )
+    assert not (await resolve_relative(q, led)).time[0].resolved
+
+
+@pytest.mark.parametrize(
+    "text,kind,change,shift,document",
+    [
+        ("in the previous version, what did it say?", "before_change", -1, None, None),
+        ("what did it say one amendment ago?", "before_change", -1, None, None),
+        ("what did it say two amendments ago?", "before_change", -2, None, None),
+        (
+            "going back two versions, how was it worded?",
+            "before_change",
+            -2,
+            None,
+            None,
+        ),
+        (
+            "what did the version two versions before the current one say?",
+            "before_change",
+            -2,
+            None,
+            None,
+        ),
+        (
+            f"in the version of {FA} before the previous one, what was the rule?",
+            "before_change",
+            -2,
+            None,
+            FA,
+        ),
+        ("what did the original version say?", "after_change", 0, None, None),
+        ("in the earliest version, how was it worded?", "after_change", 0, None, None),
+        (
+            "what did it say when it first came into force?",
+            "after_change",
+            0,
+            None,
+            None,
+        ),
+        (
+            f"When {FA} first came into force, what did it say?",
+            "after_change",
+            0,
+            None,
+            FA,
+        ),
+        (
+            "what did it say six months after its first amendment?",
+            "after_change",
+            1,
+            (6, 0),
+            None,
+        ),
+        (
+            f"A year after {FA} was amended for the second time, what did it say?",
+            "after_change",
+            2,
+            (12, 0),
+            FA,
+        ),
+        (
+            "what did it say two years before its second amendment?",
+            "before_change",
+            2,
+            (-24, 0),
+            None,
+        ),
+    ],
+)
+def test_counted_ordinal_and_original_version_phrases(
+    text, kind, change, shift, document
+):
+    (t,) = TimeParser(today=TODAY).parse(text)
+    got = (t.kind, t.change, t.shift, t.document, t.resolved)
+    assert got == (kind, change, shift, document, False)
+
+
+@pytest.mark.parametrize(
+    "today,question,as_of",
+    [
+        (D(2016, 1, 1), f"What did {FA} say two amendments ago?", D(2008, 7, 20)),
+        (D(2010, 1, 1), f"What did {FA} say two amendments ago?", D(2006, 4, 5)),
+        (D(2016, 1, 1), f"What did the previous version of {FA} say?", D(2013, 1, 29)),
+        (D(2016, 1, 1), f"What did the original version of {FA} say?", D(2003, 7, 10)),
+        (
+            D(2016, 1, 1),
+            f"What did {FA} say when it first came into force?",
+            D(2003, 7, 10),
+        ),
+        (
+            D(2016, 1, 1),
+            f"What did {FA} say six months after its first amendment?",
+            D(2006, 10, 6),
+        ),
+        (
+            D(2016, 1, 1),
+            f"What did {FA} say a year before its third amendment?",
+            D(2012, 1, 30),
+        ),
+    ],
+)
+async def test_counted_and_ordinal_phrases_resolve_against_the_ledger(
+    today, question, as_of
+):
+    t = await _resolved(today, question)
+    assert (t.resolved, t.as_of, t.document) == (True, as_of, "fa2003/part_9")
+
+
+async def test_counted_change_that_had_not_happened_stays_unresolved():
+    led = await _history_ledger()
+    q = QueryParser(today=D(2007, 1, 1)).parse(f"What did {FA} say two amendments ago?")
+    assert not (await resolve_relative(q, led)).time[0].resolved
+    q = QueryParser(today=D(2007, 1, 1)).parse(f"{FA} after its second amendment?")
+    assert not (await resolve_relative(q, led)).time[0].resolved
 
 
 # -- lexicon ---------------------------------------------------------------------
@@ -273,6 +640,34 @@ async def test_resolve_relative_uses_the_ledger_history():
     q = await resolve_relative(q, led)
     assert q.time[0].as_of == D(2026, 2, 28) and q.time[0].document == "policy:refunds"
     assert q.sub_queries[0].as_of == D(2026, 2, 28)
+
+
+async def test_resolve_relative_only_counts_changes_up_to_today():
+    led = Ledger(MemoryStore(), segmenter=Lines())
+    doc, _ = await led.create_document(
+        "act:fa2003", "Finance Act 2003", "v1", effective_from=D(2003, 7, 10)
+    )
+    for d in (D(2006, 4, 6), D(2013, 1, 30)):
+        await led.ingest(doc.id, f"text from {d}", effective_from=d)
+    asked = QueryParser(today=D(2009, 1, 1)).parse("the rate before fa2003 was amended")
+    assert asked.today == D(2009, 1, 1)
+    got = await resolve_relative(asked, led)
+    assert got.time[0].as_of == D(2006, 4, 5)  # not the 2013 change
+    # an explicit today wins; without any today every change counts (as before)
+    q = QueryParser().parse("the rate before fa2003 was amended")
+    assert (await resolve_relative(q, led)).time[0].as_of == D(2013, 1, 29)
+    q = QueryParser().parse("the rate before fa2003 was amended")
+    q = await resolve_relative(q, led, today=D(2009, 1, 1))
+    assert q.time[0].as_of == D(2006, 4, 5)
+    # no change yet on that day: left unresolved
+    q = QueryParser(today=D(2005, 1, 1)).parse("the rate before fa2003 was amended")
+    assert not (await resolve_relative(q, led)).time[0].resolved
+
+
+def test_change_dates_hook_only_counts_changes_up_to_today():
+    hook = lambda doc: [D(2025, 1, 1), D(2027, 3, 1)]  # noqa: E731
+    q = parser(change_dates=hook).parse("limit before R7 changed")
+    assert q.as_of == D(2024, 12, 31)
 
 
 # -- expanding retriever -----------------------------------------------------------

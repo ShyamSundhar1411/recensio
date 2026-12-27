@@ -2,8 +2,10 @@
 //
 //   bun scripts/benchmarks.mjs <path to recensio-bench/results/tables>
 //
-// Reads matrix_answers.json, matrix_retrieval.json, matrix_judges.json and vague_time_retrieval.json
-// and keeps only aggregated numbers (no run ids, no paths). Writes lib/benchmarks.json, which the
+// Reads matrix_answers.json, matrix_retrieval.json, matrix_judges.json, vague_time_retrieval.json and
+// site_series.json (intervals, paired retrieval tests and the density sweep, from the benchmark's
+// scripts/site_series.py), plus this repo's benchmarks/perf/results/results.json (the latency
+// benchmark), and keeps only aggregated numbers (no run ids, no paths). Writes lib/benchmarks.json, which the
 // charts read, and refreshes the generated tables in docs/benchmarks.md between their markers.
 // Both outputs are committed, because CI cannot see the benchmark folder.
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -65,6 +67,11 @@ const vague = read('vague_time_retrieval.json');
 const site = read('site_figures.json');
 const heldout = read('vague_time_heldout_retrieval.json');
 const devset = read('vague_time_parser_fixes.json');
+const series = read('site_series.json');
+const perfRaw = JSON.parse(readFileSync(new URL('../../benchmarks/perf/results/results.json', import.meta.url), 'utf8'));
+const camel = { rank1_correct: 'rank1Correct', rank1_stale: 'rank1Stale', ctx_stale: 'ctxStale' };
+const ci = (c) => ({ k: c.k, n: c.n, mean: round(c.mean), lo: round(c.lo), hi: round(c.hi) });
+const metricsOf = (cell) => Object.fromEntries(Object.entries(camel).map(([k, v]) => [v, ci(cell[k])]));
 
 const pooled = [];
 for (const d of answerSets)
@@ -123,6 +130,8 @@ for (const d of DATASETS)
       rank1Stale: round(r.rank1_stale),
       ctxStale: round(r.ctx_stale),
       n: r.n,
+      // k, n and a 95% Wilson interval per metric (site_series.py)
+      ci: metricsOf(series.retrieval[`${d.id}|${s.id}`]),
     });
   }
 
@@ -148,6 +157,58 @@ const parserSet = (t) =>
     const c = t.table[a.id].all;
     return { id: a.id, name: a.name, k: c.date_ok.k, n: c.date_ok.n, share: round(c.date_ok.p), lo: round(c.date_ok.lo), hi: round(c.date_ok.hi), p: round(c.mcnemar_date_ok?.p ?? null, 8) };
   });
+
+// the Recensio filter minus a baseline, per question, on retrieval (site_series.py)
+const retrievalPaired = Object.entries(series.retrieval_paired).map(([key, r]) => {
+  const [comparison, dataset, metric] = key.split('|');
+  return { comparison, dataset, metric: camel[metric], n: r.n, diff: round(r.diff), lo: round(r.lo), hi: round(r.hi), p: round(r.p, 8) };
+});
+
+// stale context as versions accumulate: the density sweep (site_series.py)
+const DENSITY_SYSTEMS = ['plain_rag', 'hybrid_rag', 'plain_rag_where', 'filtered_hybrid', 'plain_rag_recensio_filter'];
+const density = series.density
+  .filter((r) => DENSITY_SYSTEMS.includes(r.system))
+  .map((r) => ({ dataset: r.dataset, set: r.set, system: r.system, recensio: r.recensio, versions: r.n_versions, ...metricsOf(r) }));
+const densityDates = [...new Set(series.density.map((r) => r.started))].sort();
+
+// date resolution by question type, and each Recensio parser minus the standard parser
+const parserTypes = [];
+const parserPaired = [];
+for (const [set, t] of [['heldout', heldout], ['development', devset]]) {
+  for (const a of PARSERS)
+    for (const [category, c] of Object.entries(t.table[a.id]))
+      parserTypes.push({ set, parser: a.id, category, k: c.date_ok.k, n: c.date_ok.n, share: round(c.date_ok.p), lo: round(c.date_ok.lo), hi: round(c.date_ok.hi), p: round(c.mcnemar_date_ok?.p ?? null, 8) });
+  for (const [key, r] of Object.entries(series.parser_paired)) {
+    const [s, arm, category] = key.split('|');
+    if (s === set) parserPaired.push({ set, parser: arm, category, n: r.n, diff: round(r.diff), lo: round(r.lo), hi: round(r.hi), p: round(r.p, 8) });
+  }
+}
+
+// latency as the corpus grows: benchmarks/perf/results/results.json, medians and p95 over the timed queries
+const PERF_METHODS = [
+  { id: 'chroma.raw', name: 'Chroma, no filter' },
+  { id: 'chroma.where', name: "Store's own date filter" },
+  { id: 'wrap.pushdown', name: 'wrap, pushdown' },
+  { id: 'wrap.post_filter', name: 'wrap, post-filter' },
+  { id: 'wrap.fusion', name: 'wrap, fusion' },
+  { id: 'ledger.search', name: 'Ledger.search' },
+];
+const perfSizes = Object.keys(perfRaw.sizes).sort((a, b) => Number(a) - Number(b));
+const m = perfRaw.machine;
+const perf = {
+  generated: perfRaw.generated,
+  recensio: `${m.packages.recensio} (${m.recensio_git})`,
+  machine: `${m.cpu}, ${m.cores} cores, ${m.ram_gb} GB; ${m.os}; Python ${m.python}; chromadb ${m.packages.chromadb}`,
+  queries: perfRaw.config.queries,
+  k: perfRaw.config.k,
+  sizes: perfSizes.map((s) => ({ target: Number(s), records: perfRaw.sizes[s].records })),
+  methods: PERF_METHODS.map((p) => ({
+    ...p,
+    p50: perfSizes.map((s) => perfRaw.sizes[s].search[p.id].p50_ms),
+    p95: perfSizes.map((s) => perfRaw.sizes[s].search[p.id].p95_ms),
+    n: perfSizes.map((s) => perfRaw.sizes[s].search[p.id].n),
+  })),
+};
 
 const vt = vague.table;
 const out = {
@@ -186,6 +247,11 @@ const out = {
     kappa: round(site.judges.kappa, 4),
   },
   parser: { development: parserSet(devset), heldout: parserSet(heldout) },
+  retrievalPaired,
+  density: { dates: [densityDates[0], densityDates.at(-1)], refs: { recensio: 'v0.2.3', baselines: 'v0.2.2' }, points: density },
+  parserTypes,
+  parserPaired,
+  perf,
   vagueDates: {
     recensio: { share: round(vt.recensio_query.all.date_ok.p), n: vt.recensio_query.all.date_ok.n },
     dateparser: { share: round(vt.where_dateparser.all.date_ok.p), n: vt.where_dateparser.all.date_ok.n },

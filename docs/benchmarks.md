@@ -57,6 +57,35 @@ version's true end date: the paired differences are within 1.7 points on all six
 and none is significant (smallest p = 0.14). The gain over that baseline comes from the tools, not the
 filter.
 
+<!-- benchmark:filter -->
+
+## Consistent across model families
+
+Every answering model does better with Recensio tools than with plain RAG, on all six datasets.
+Against the agent with a date-filter tool the picture depends on the model: the Recensio agent
+is ahead on 3 of 6 datasets with Llama 3.1 8B, on 4 with Qwen 3.5 9B (level on one) and on 5
+with Gemini 3.5 Flash-Lite.
+
+<!-- benchmark:models -->
+
+## The date-parser fixes generalise
+
+Recensio 0.3.1 reads more vague time phrases ("ten years ago", "before the last amendment") as
+the right date. On 322 held-out phrasings, written before the fixes and run once, it places the
+date inside the right version for 42.5% of questions, against 32.9% for a standard date parser
+(p = 0.001) and 25.2% for 0.2.4. Most held-out phrasings are still missed. The development set,
+which the fixes were written against, reaches 100% and is shown for reference only.
+
+<!-- benchmark:parser -->
+
+## The judges agree
+
+Two judges from other model families label every free-text answer. They agree on 89.7% of 10,545
+labelled answers (Cohen's kappa 0.819), and most of their disagreements are between partial and
+one of the other two labels.
+
+<!-- benchmark:judges -->
+
 ## Answer accuracy, all systems
 
 Accuracy of every system on every answer dataset, pooled over the three models, with 95% bootstrap
@@ -91,15 +120,7 @@ intervals. Known-at-probe has no gold answers, so it is measured on retrieval on
 - **Grading.** VersionQA-Legal, VersionQA-Software and StreamingQA are graded by an LLM judge,
   strictly: correct scores 1, partial and wrong score 0. Temporal-complex, vague time and multi-doc have gold answers
   computed from the corpus and are graded by programs. A second judge labels every answer to
-  measure agreement; no model judges answers from its own family:
-
-  | Answers by | Judge 1 (scores) | Judge 2 (agreement check) |
-  |---|---|---|
-  | Llama 3.1 8B | Gemini 3.5 Flash-Lite | Qwen 3.5 9B |
-  | Qwen 3.5 9B | Gemini 3.5 Flash-Lite | Llama 3.3 70B |
-  | Gemini 3.5 Flash-Lite | Llama 3.3 70B | Qwen 3.5 9B |
-
-  The two judges agree on 89.7% of 10,545 labelled answers (Cohen's kappa 0.819; 0.771 averaged
+  measure agreement; no model judges answers from its own family (table below). The two judges agree on 89.7% of 10,545 labelled answers (Cohen's kappa 0.819; 0.771 averaged
   over the 18 dataset and answerer cells), and on 92.9% of the 5,218 answers in the three
   judge-scored datasets (kappa 0.875).
 - **Statistics.** One run per cell. 95% intervals by seeded bootstrap (2,000 draws). Differences
@@ -113,17 +134,37 @@ intervals. Known-at-probe has no gold answers, so it is measured on retrieval on
   Answers and judgements were served by hosted APIs through OpenRouter; answering cost about
   $4.67 in API fees (judging not included).
 
+### Judges
+
+<!-- benchmark:judge-table -->
+
+<!-- bench:judge-table -->
+
+| Answers by | Judge 1 (scores) | Judge 2 (agreement check) |
+|---|---|---|
+| Llama 3.1 8B | Gemini 3.5 Flash-Lite | Qwen 3.5 9B |
+| Qwen 3.5 9B | Gemini 3.5 Flash-Lite | Llama 3.3 70B |
+| Gemini 3.5 Flash-Lite | Llama 3.3 70B | Qwen 3.5 9B |
+
+<!-- /bench:judge-table -->
+
 ### Datasets
+
+<!-- benchmark:datasets -->
+
+<!-- bench:datasets -->
 
 | Dataset | What it tests | Questions (retrieval) | Answers graded by |
 |---|---|---:|---|
-| VersionQA-Legal | UK legislation, point-in-time versions with real dates (public VersionQA release) | 435 | LLM judges |
-| VersionQA-Software | versioned software docs; versions in release order on surrogate dates (public VersionQA release) | 694 | LLM judges |
-| StreamingQA | news articles, questions asked at dates in 2020 (DeepMind StreamingQA, seeded subset) | 600 | LLM judges |
-| Known-at-probe | retroactive amendments: the record changed after the date it is about (built from VersionQA-Legal) | 206 | retrieval only |
-| Temporal-complex | questions a single date filter cannot answer: spans over versions, durations, changes (built from VersionQA-Legal) | 320 | program |
-| Vague time | vague and relative time phrases resolved from a stated "today" (built from VersionQA-Legal) | 322 | program |
-| Multi-doc | questions about 2 to 16 documents at once (built from VersionQA-Legal) | 200 | program, partial credit |
+| VersionQA-Legal | UK legislation, point-in-time versions with real dates (public VersionQA release) | 435 | an LLM judge; a second checks it |
+| VersionQA-Software | versioned software documentation; versions in release order on surrogate dates (public VersionQA release) | 694 | an LLM judge; a second checks it |
+| StreamingQA | news articles, questions asked at dates in 2020 (DeepMind StreamingQA, a seeded subset) | 600 | an LLM judge; a second checks it |
+| Known-at-probe | retroactive amendments where the record changed after the date it is about; built from VersionQA-Legal | 206 | retrieval only |
+| Temporal-complex | questions a single date filter cannot answer (spans over versions, durations, changes); built from VersionQA-Legal | 320 | program |
+| Vague time | vague and relative time phrases resolved from a stated today; built from VersionQA-Legal | 322 | program |
+| Multi-doc | questions about 2 to 16 documents at once; built from VersionQA-Legal | 200 | program, partial credit |
+
+<!-- /bench:datasets -->
 
 The derived datasets are generated by seeded programs from the stored legal versions; nothing in
 them is written by hand. Answers use the same seeded 100 questions per dataset.
@@ -156,7 +197,8 @@ them is written by hand. Answers use the same seeded 100 questions per dataset.
 
 The site's numbers are generated, not typed: `website/scripts/benchmarks.mjs` reads the
 benchmark's result tables and writes `website/lib/benchmarks.json`, which every chart and tile
-reads, and the full tables below. A verification script in the benchmark recomputes every
+reads, and the full tables at the end of this page's
+[Markdown source](https://github.com/ShyamSundhar1411/recensio/blob/master/docs/benchmarks.md#full-tables). A verification script in the benchmark recomputes every
 number shown here from the stored per-question rows and fails on any mismatch. To measure
 temporal correctness on your own corpus and questions, use [Evaluating retrieval](evaluation.md).
 

@@ -1,0 +1,253 @@
+/* The benchmark charts, on the home page and in the docs. Colours validated with the dataviz
+   palette checks against both surfaces: blue for baselines, magenta for Recensio. */
+
+.bx {
+  --bx-base: #2f78c4;
+  --bx-rec: #c8106f;
+  --bx-seq: #c2410c;
+  --bx-surface: var(--color-fd-background);
+  --bx-text: var(--color-fd-foreground);
+  --bx-muted: var(--color-fd-muted-foreground);
+  --bx-grid: var(--color-fd-border);
+  --bx-hi-ink: #ffffff;
+  color: var(--bx-text);
+}
+.dark .bx {
+  --bx-base: #4b93e0;
+  --bx-rec: #f0569f;
+  --bx-seq: #f97316;
+  --bx-hi-ink: #16161a;
+}
+
+.bx-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  font-size: 13px;
+  color: var(--bx-muted);
+}
+.bx-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.bx-key {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+}
+.bx-key.is-rec {
+  background: var(--bx-rec);
+}
+.bx-key.is-base {
+  border: 2px solid var(--bx-base);
+}
+.bx-key.is-ci {
+  width: 18px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--bx-muted);
+}
+.bx-key.is-scale {
+  width: 72px;
+  height: 10px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, transparent, var(--bx-seq));
+  box-shadow: inset 0 0 0 1px var(--bx-grid);
+}
+
+.bx-panels {
+  display: grid;
+  gap: 28px 32px;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+}
+.bx-panel h4 {
+  margin: 0 0 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.bx-panel h4 small {
+  margin-left: 6px;
+  font-weight: 400;
+  color: var(--bx-muted);
+}
+.bx svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.bx-label {
+  font-size: 11px;
+  fill: var(--bx-text);
+}
+.bx-label.is-rec {
+  font-weight: 600;
+}
+.bx-tick {
+  font-size: 10px;
+  fill: var(--bx-muted);
+  font-variant-numeric: tabular-nums;
+}
+.bx-gridline {
+  stroke: var(--bx-grid);
+  stroke-width: 1;
+}
+.bx-whisker {
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.bx-row:focus {
+  outline: none;
+}
+.bx-row .bx-hit {
+  fill: transparent;
+}
+.bx-row:hover .bx-hit,
+.bx-row:focus-visible .bx-hit {
+  fill: var(--bx-grid);
+  fill-opacity: 0.45;
+}
+
+.bx-tip {
+  position: absolute;
+  z-index: 20;
+  pointer-events: none;
+  transform: translate(-50%, calc(-100% - 12px));
+  max-width: 260px;
+  padding: 8px 10px;
+  border: 1px solid var(--bx-grid);
+  border-radius: 8px;
+  background: var(--color-fd-popover);
+  color: var(--color-fd-popover-foreground);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-line;
+  font-variant-numeric: tabular-nums;
+}
+.bx-tip b {
+  font-weight: 600;
+}
+
+/* the heatmap is an HTML table: it scrolls sideways on narrow screens */
+.bx-scroll {
+  overflow-x: auto;
+}
+.bx-heat {
+  border-collapse: separate;
+  border-spacing: 2px;
+  width: 100%;
+  min-width: 640px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.bx-heat th {
+  font-weight: 500;
+  color: var(--bx-muted);
+  text-align: center;
+  padding: 4px 2px;
+  font-size: 11.5px;
+  line-height: 1.2;
+}
+.bx-heat th[scope='row'] {
+  text-align: left;
+  color: var(--bx-text);
+  white-space: nowrap;
+  padding-right: 10px;
+  font-weight: 400;
+}
+.bx-heat th[scope='row'].is-rec {
+  font-weight: 600;
+}
+.bx-heat td {
+  text-align: center;
+  height: 30px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--bx-grid) 70%, transparent);
+  outline: none;
+}
+.bx-heat td.is-hi {
+  color: var(--bx-hi-ink);
+}
+.bx-heat td.is-empty {
+  color: var(--bx-muted);
+  box-shadow: none;
+}
+.bx-heat td:hover,
+.bx-heat td:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--bx-text);
+}
+.bx-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 7px;
+  border-radius: 999px;
+  vertical-align: 1px;
+  background: var(--bx-rec);
+}
+.bx-dot.is-base {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--bx-base);
+}
+
+.bx-table summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--bx-muted);
+}
+.bx-table summary:hover {
+  color: var(--bx-text);
+}
+.bx-table table {
+  margin-top: 12px;
+  width: 100%;
+  min-width: 640px;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+.bx-table th,
+.bx-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--bx-grid);
+  text-align: right;
+}
+.bx-table th:first-child,
+.bx-table td:first-child {
+  text-align: left;
+}
+.bx-table th {
+  font-weight: 500;
+  color: var(--bx-muted);
+}
+
+/* stat tiles on the home page */
+.bx-tiles {
+  display: grid;
+  grid-template-columns: 1fr;
+  border-top: 1px solid var(--bx-grid);
+  border-bottom: 1px solid var(--bx-grid);
+}
+.bx-tile {
+  padding: 26px 4px;
+}
+@media (min-width: 768px) {
+  .bx-tiles {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .bx-tile {
+    padding: 30px 28px;
+  }
+  .bx-tile + .bx-tile {
+    border-left: 1px solid var(--bx-grid);
+  }
+}
+@media (max-width: 767px) {
+  .bx-tile + .bx-tile {
+    border-top: 1px solid var(--bx-grid);
+  }
+}

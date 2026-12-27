@@ -15,21 +15,22 @@ if (!dir) {
   process.exit(1);
 }
 const read = (name) => JSON.parse(readFileSync(join(dir, name), 'utf8'));
-const round = (x, d = 4) => (x == null ? null : Math.round(x * 10 ** d) / 10 ** d);
+const round = (x, d = 6) => (x == null ? null : Math.round(x * 10 ** d) / 10 ** d);
 
+// descriptions as in the benchmark's loaders (recbench/datasets); grading as stored in the answer rows
 const DATASETS = [
-  { id: 'versionqa-legal', name: 'VersionQA-Legal', about: 'UK legislation versions', answers: true },
-  { id: 'versionqa-software', name: 'VersionQA-Software', about: 'versioned software docs', answers: true },
-  { id: 'streamingqa', name: 'StreamingQA', about: 'news over time', answers: true },
-  { id: 'known-at-probe', name: 'Known-at-probe', about: 'what was known at an earlier moment', answers: false },
-  { id: 'temporal-complex', name: 'Temporal-complex', about: 'temporal reasoning over versions', answers: true },
-  { id: 'vague-time', name: 'Vague time', about: 'vague and relative time phrases', answers: true },
-  { id: 'multi-doc', name: 'Multi-doc', about: 'questions across several documents', answers: true },
+  { id: 'versionqa-legal', name: 'VersionQA-Legal', about: 'UK legislation, point-in-time versions with real dates (public VersionQA release)', grading: 'two LLM judges', answers: true },
+  { id: 'versionqa-software', name: 'VersionQA-Software', about: 'versioned software documentation; versions in release order on surrogate dates (public VersionQA release)', grading: 'two LLM judges', answers: true },
+  { id: 'streamingqa', name: 'StreamingQA', about: 'news articles, questions asked at dates in 2020 (DeepMind StreamingQA, a seeded subset)', grading: 'two LLM judges', answers: true },
+  { id: 'known-at-probe', name: 'Known-at-probe', about: 'retroactive amendments where the record changed after the date it is about; built from VersionQA-Legal', grading: 'retrieval only', answers: false },
+  { id: 'temporal-complex', name: 'Temporal-complex', about: 'questions a single date filter cannot answer (spans over versions, durations, changes); built from VersionQA-Legal', grading: 'program', answers: true },
+  { id: 'vague-time', name: 'Vague time', about: 'vague and relative time phrases resolved from a stated today; built from VersionQA-Legal', grading: 'program', answers: true },
+  { id: 'multi-doc', name: 'Multi-doc', about: 'questions about 2 to 16 documents at once; built from VersionQA-Legal', grading: 'program, partial credit', answers: true },
 ];
 const ANSWER_SYSTEMS = [
   { id: 'plain_rag', name: 'Plain RAG', recensio: false },
   { id: 'filtered_dense[published-latest]', name: 'Latest-version filter', recensio: false },
-  { id: 'plain_rag_where', name: 'Hand-written date filter', recensio: false },
+  { id: 'plain_rag_where', name: 'Store date filter', recensio: false },
   { id: 'plain_rag_recensio_filter', name: 'Recensio filter', recensio: true },
   { id: 'plain_rag_where_agent', name: 'Agent + date-filter tool', recensio: false },
   { id: 'plain_rag_recensio_agent', name: 'Agent + Recensio tools', recensio: true },
@@ -37,11 +38,11 @@ const ANSWER_SYSTEMS = [
 const RETRIEVAL_SYSTEMS = [
   { id: 'plain_rag', name: 'Plain RAG', recensio: false },
   { id: 'filtered_dense[published-latest]', name: 'Latest-version filter', recensio: false },
-  { id: 'plain_rag_where', name: 'Hand-written date filter', recensio: false },
+  { id: 'plain_rag_where', name: 'Store date filter', recensio: false },
   { id: 'plain_rag_recensio_filter', name: 'Recensio filter', recensio: true },
   { id: 'hybrid_rag', name: 'Hybrid RAG', recensio: false },
   { id: 'filtered_hybrid[published-latest]', name: 'Hybrid + latest-version filter', recensio: false },
-  { id: 'filtered_hybrid', name: 'Hybrid + hand-written date filter', recensio: false },
+  { id: 'filtered_hybrid', name: 'Hybrid + store date filter', recensio: false },
   { id: 'hybrid_rag_recensio[filter]', name: 'Hybrid + Recensio filter', recensio: true },
   { id: 'hybrid_rag_recensio', name: 'Hybrid + Recensio fusion', recensio: true },
 ];
@@ -51,11 +52,19 @@ const MODELS = [
   { id: 'openrouter-google-gemini-3.5-flash-lite', name: 'Gemini 3.5 Flash-Lite' },
 ];
 const answerSets = DATASETS.filter((d) => d.answers);
+const JUDGE_NAMES = {
+  'openrouter:meta-llama/llama-3.3-70b-instruct': 'Llama 3.3 70B',
+  'openrouter:qwen/qwen3.5-9b': 'Qwen 3.5 9B',
+  'openrouter:google/gemini-3.5-flash-lite': 'Gemini 3.5 Flash-Lite',
+};
 
 const answers = read('matrix_answers.json');
 const retrieval = read('matrix_retrieval.json');
 const judges = read('matrix_judges.json');
 const vague = read('vague_time_retrieval.json');
+const site = read('site_figures.json');
+const heldout = read('vague_time_heldout_retrieval.json');
+const devset = read('vague_time_parser_fixes.json');
 
 const pooled = [];
 for (const d of answerSets)
@@ -68,8 +77,15 @@ for (const d of answerSets)
       lo: round(c.ci95[0]),
       hi: round(c.ci95[1]),
       scored: c.scored,
-      pOracle: round(c.p_vs_oracle_filter, 6),
-      pAgent: round(c.p_vs_filter_agent, 6),
+      // the paired figures' p (pairs in a fixed order) for the two comparisons the figures show
+      pOracle: round(
+        s.id === 'plain_rag_recensio_filter' ? site.paired[`filter_vs_oracle_filter|${d.id}`].p : c.p_vs_oracle_filter,
+        6,
+      ),
+      pAgent: round(
+        s.id === 'plain_rag_recensio_agent' ? site.paired[`agent_vs_filter_agent|${d.id}`].p : c.p_vs_filter_agent,
+        6,
+      ),
     });
   }
 
@@ -78,7 +94,15 @@ const byModel = MODELS.map((m) => ({
   cells: answerSets.flatMap((d) =>
     ANSWER_SYSTEMS.map((s) => {
       const c = answers.cells[`${d.id}|${m.id}|${s.id}`];
-      return { dataset: d.id, system: s.id, acc: round(c.accuracy), scored: c.scored, rows: c.rows };
+      return {
+        dataset: d.id,
+        system: s.id,
+        acc: round(c.accuracy),
+        lo: round(c.ci95[0]),
+        hi: round(c.ci95[1]),
+        scored: c.scored,
+        rows: c.rows,
+      };
     }),
   ),
 }));
@@ -102,6 +126,29 @@ for (const d of DATASETS)
     });
   }
 
+// paired per-question differences, pooled over the answerers (scripts/site_figures.py)
+const paired = Object.values(site.paired).map((r) => ({
+  comparison: r.comparison,
+  dataset: r.dataset,
+  n: r.n,
+  diff: round(r.diff),
+  lo: round(r.ci95[0]),
+  hi: round(r.ci95[1]),
+  p: round(r.p, 6),
+}));
+
+// the date read from a vague phrase falls in the right version: development and held-out phrasings
+const PARSERS = [
+  { id: 'recensio_query', name: 'Recensio 0.2.4 parser' },
+  { id: 'where_dateparser', name: 'Standard date parser' },
+  { id: 'recensio_query@parser-fixes', name: 'Recensio 0.3.1 parser' },
+];
+const parserSet = (t) =>
+  PARSERS.map((a) => {
+    const c = t.table[a.id].all;
+    return { id: a.id, name: a.name, k: c.date_ok.k, n: c.date_ok.n, share: round(c.date_ok.p), lo: round(c.date_ok.lo), hi: round(c.date_ok.hi), p: round(c.mcnemar_date_ok?.p ?? null, 8) };
+  });
+
 const vt = vague.table;
 const out = {
   meta: {
@@ -113,6 +160,16 @@ const out = {
     answersTotal: cells.reduce((a, c) => a + c.rows, 0),
     unscored: cells.reduce((a, c) => a + (c.rows - c.scored), 0),
     judges: { pairs, agreement: round(weighted('agreement'), 3), kappa: round(weighted('kappa'), 3) },
+    // from the cells' manifests (scripts/site_figures.py in the benchmark)
+    runDates: site.provenance.started,
+    recensioCommit: site.provenance.recensio.map((r) => `${r.ref} (${r.commit})`).join(', '),
+    machine: site.provenance.machines.map((m) => `${m.chip}, ${m.cpus} cores, ${m.memory_gb} GB`).join('; '),
+    judgesByAnswerer: MODELS.map((m) => ({
+      answerer: m.name,
+      judges: site.provenance.judges[m.id].map((j) => JUDGE_NAMES[j] ?? j),
+    })),
+    parserCommit: '39ca162',
+    parserRunDate: '2026-12-27',
   },
   datasets: DATASETS,
   answerSystems: ANSWER_SYSTEMS,
@@ -120,6 +177,15 @@ const out = {
   pooled,
   byModel,
   retrieval: ret,
+  paired,
+  judgeMatrix: {
+    labels: site.judges.labels,
+    counts: site.judges.rows_judge1_cols_judge2,
+    pairs: site.judges.pairs,
+    agreement: round(site.judges.agreement, 4),
+    kappa: round(site.judges.kappa, 4),
+  },
+  parser: { development: parserSet(devset), heldout: parserSet(heldout) },
   vagueDates: {
     recensio: { share: round(vt.recensio_query.all.date_ok.p), n: vt.recensio_query.all.date_ok.n },
     dateparser: { share: round(vt.where_dateparser.all.date_ok.p), n: vt.where_dateparser.all.date_ok.n },
@@ -174,9 +240,31 @@ const modelTables = byModel
   )
   .join('\n\n');
 
+// the headline for GitHub readers; on the site the summary tiles replace it
+const pc = (comparison, d) => paired.find((x) => x.comparison === comparison && x.dataset === d);
+const signed = (x) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(1)}`;
+const rr = (s, d) => ret.find((x) => x.system === s && x.dataset === d);
+const plainR1 = DATASETS.map((d) => rr('plain_rag', d.id).rank1Stale);
+const recMax = Math.max(...DATASETS.flatMap((d) => [rr('plain_rag_recensio_filter', d.id).rank1Stale, rr('plain_rag_recensio_filter', d.id).ctxStale]));
+const lifts = answerSets.map((d) => pc('agent_vs_plain_rag', d.id));
+const h2h = answerSets.map((d) => ({ d, c: pc('agent_vs_filter_agent', d.id) }));
+const parity = answerSets.map((d) => pc('filter_vs_oracle_filter', d.id));
+const summary = [
+  `- **${pct(recMax)}% stale passages with the Recensio filter**, at rank 1 and in the top ${out.meta.k}, on all ${DATASETS.length} datasets; plain RAG ranks one first on ${pct(Math.min(...plainR1))}% to ${pct(Math.max(...plainR1))}% of questions.`,
+  `- **${signed(Math.min(...lifts.map((l) => l.diff)))} to ${signed(Math.max(...lifts.map((l) => l.diff)))} points** of answer accuracy for Agent + Recensio tools over plain RAG, on all ${answerSets.length} answer datasets (paired permutation test, each p ${lifts.every((l) => l.p < 0.001) ? '< 0.001' : '≥ 0.001 on some'}).`,
+  `- **Against an agent with a date-filter tool:** significantly better on ${h2h
+    .filter(({ c }) => c.p < 0.05 && c.diff > 0)
+    .map(({ d, c }) => `${d.name} (${signed(c.diff)})`)
+    .join(', ')}; no significant difference on ${h2h
+    .filter(({ c }) => c.p >= 0.05)
+    .map(({ d, c }) => `${d.name} (${signed(c.diff)})`)
+    .join(', ')}.`,
+  `- **The filter alone** is within ${Math.max(...parity.map((c) => Math.abs(c.diff) * 100)).toFixed(1)} points of a store date filter given true end dates on every answer dataset; ${parity.every((c) => c.p >= 0.05) ? 'no difference is significant' : 'some differences are significant'}.`,
+].join('\n');
+
 const docPath = join(here, '../docs/benchmarks.md');
 let doc = readFileSync(docPath, 'utf8');
-for (const [name, body] of Object.entries({ pooled: pooledTable, retrieval: retrievalTable, models: modelTables })) {
+for (const [name, body] of Object.entries({ summary, pooled: pooledTable, retrieval: retrievalTable, models: modelTables })) {
   const re = new RegExp(`(<!-- bench:${name} -->)[\\s\\S]*?(<!-- /bench:${name} -->)`);
   if (!re.test(doc)) throw new Error(`docs/benchmarks.md has no bench:${name} markers`);
   doc = doc.replace(re, `$1\n\n${body}\n\n$2`);

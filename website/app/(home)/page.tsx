@@ -8,6 +8,7 @@ import bench from '@/lib/benchmarks.json';
 import { AssistantDemo } from '@/components/home/assistant-demo';
 import { CopyButton } from '@/components/home/copy-button';
 import { CountUp } from '@/components/home/count-up';
+import { HeroFilm } from '@/components/home/hero-film';
 import { LedgerDemo } from '@/components/home/ledger-demo';
 import { Reveal } from '@/components/home/reveal';
 import { SceneFrame } from '@/components/home/scene-frame';
@@ -434,6 +435,7 @@ export default function HomePage() {
             An illustration of one document with four versions. v3 corrects v2 from the same effective date but was only
             learned on 10 July; switch known_at to see the answer as it stood before that.
           </p>
+          <HeroFilm />
         </div>
       </section>
 

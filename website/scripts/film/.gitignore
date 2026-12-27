@@ -1,0 +1,5 @@
+node_modules/
+fonts/
+out/
+package.json
+bun.lock*

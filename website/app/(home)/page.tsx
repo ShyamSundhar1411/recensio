@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { highlight } from 'fumadocs-core/highlight';
 import { Logo } from '@/components/logo';
 import { AgentArt, FlowArt, LedgerArt } from '@/components/home/iso-art';
-import { AnswerChart, pct, pooledCell, retrievalCell } from '@/components/bench/charts';
+import { HeadToHeadChart, StaleChart, headline, pct } from '@/components/bench/figures';
 import bench from '@/lib/benchmarks.json';
 import { AssistantDemo } from '@/components/home/assistant-demo';
 import { CopyButton } from '@/components/home/copy-button';
@@ -308,26 +308,14 @@ function Check() {
 
 /** the benchmark glimpse: three numbers read from lib/benchmarks.json */
 function benchTiles() {
-  const stale = bench.datasets.map((d) => retrievalCell(d.id, 'plain_rag')?.rank1Stale ?? 0);
-  const recStale = Math.max(...bench.datasets.map((d) => retrievalCell(d.id, 'plain_rag_recensio_filter')?.rank1Stale ?? 0));
-  const agent = pooledCell('versionqa-legal', 'plain_rag_recensio_agent').acc;
-  const plain = pooledCell('versionqa-legal', 'plain_rag').acc;
-  const { judges } = bench.meta;
+  const [stale, lift] = headline();
   return [
+    stale,
+    lift,
     {
-      n: `${Math.round(recStale * 100)}%`,
-      label: 'stale passages at rank 1 with the Recensio filter',
-      note: `on all ${bench.datasets.length} datasets; Plain RAG ranks an out-of-force version first on ${pct(Math.min(...stale))} to ${pct(Math.max(...stale))} of questions`,
-    },
-    {
-      n: `${(agent / plain).toFixed(1)}×`,
-      label: 'answer accuracy on VersionQA-Legal, Agent + Recensio tools vs Plain RAG',
-      note: `${pct(agent)} against ${pct(plain)}, pooled over ${bench.meta.answerers.length} answering models`,
-    },
-    {
-      n: pct(judges.agreement),
+      n: pct(bench.judgeMatrix.agreement),
       label: 'agreement between the two answer judges',
-      note: `Cohen's kappa ${judges.kappa.toFixed(3)} over ${judges.pairs.toLocaleString('en-US')} pairs; neither judge grades its own family`,
+      note: `Cohen's kappa ${bench.judgeMatrix.kappa.toFixed(3)} over ${bench.judgeMatrix.pairs.toLocaleString('en-US')} labelled answers; neither judge grades its own family`,
     },
   ];
 }
@@ -710,7 +698,7 @@ export default function HomePage() {
               <br className="max-sm:hidden" /> <em>not claimed.</em>
             </>
           }
-          body={`Recensio ${bench.meta.recensio} against plain RAG, hand-written date filters and a date-filter agent, answered by ${bench.meta.answerers.length} models and graded by cross-family judges. Every number has its interval and test on the benchmarks page.`}
+          body={`Recensio ${bench.meta.recensio} against plain RAG, store date filters and an agent with a date-filter tool, answered by ${bench.meta.answerers.length} models and graded by cross-family judges. Run by Recensio's authors; every number has its interval, test and method on the benchmarks page.`}
           action={
             <Link href="/docs/benchmarks" className="rc-pill rc-pill-dark">
               See the full benchmarks <Arrow />
@@ -728,10 +716,22 @@ export default function HomePage() {
             ))}
           </div>
         </Reveal>
-        <Reveal className="mt-12 sm:mt-14" delay={80}>
-          <h3 className="mb-5 text-[17px] tracking-tight">Answer accuracy by system</h3>
-          <AnswerChart />
-        </Reveal>
+        <div className="mt-14 grid gap-14 sm:mt-16 lg:grid-cols-12 lg:gap-12">
+          <Reveal className="lg:col-span-7" delay={80}>
+            <h3 className="text-[17px] tracking-tight">Stale passages disappear</h3>
+            <p className="mb-5 mt-1 text-[14px] text-fd-muted-foreground">
+              How often retrieval hands the model a version not in force at the question&apos;s date.
+            </p>
+            <StaleChart compact />
+          </Reveal>
+          <Reveal className="lg:col-span-5" delay={120}>
+            <h3 className="text-[17px] tracking-tight">Head-to-head with a date-filter agent</h3>
+            <p className="mb-5 mt-1 text-[14px] text-fd-muted-foreground">
+              Agent + Recensio tools minus an agent with a date-filter tool, same questions, in accuracy points.
+            </p>
+            <HeadToHeadChart compact />
+          </Reveal>
+        </div>
       </section>
 
       {/* the interactive scene, kept to one side */}

@@ -24,6 +24,7 @@ from sqlalchemy import (
     select,
     update,
 )
+from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from recensio.model import Document, Op, Pin, Placed, SegmentRecord, Tombstone, Version
@@ -294,11 +295,20 @@ class SqlAlchemyStore:
             )
         new = [
             {"id": s.id, "text": s.text, "key": s.key}
-            for i, s in segments.items()
+            for i, s in sorted(segments.items())
             if i not in existing
         ]
-        if new:
+        if not new:
+            return
+        # a concurrent writer may add the same content-addressed segment
+        # between the check above and this insert: skip it, it is identical
+        dialect = {"sqlite": sqlite, "postgresql": postgresql}.get(conn.dialect.name)
+        if dialect is None:
             await conn.execute(insert(self.segments), new)
+        else:
+            await conn.execute(
+                dialect.insert(self.segments).on_conflict_do_nothing(), new
+            )
 
     async def add_segments(self, segments: Iterable[SegmentRecord]) -> None:
         async with self.engine.begin() as conn:

@@ -1,0 +1,443 @@
+{
+  "runs": {
+    "sqlite": {
+      "counts": {
+        "documents": 100000,
+        "versions": 1000000,
+        "ops": 2670595,
+        "segments": 1680153,
+        "snapshots": 0
+      },
+      "resolve_as_of": {
+        "n": 1000,
+        "p50_ms": 2.869,
+        "p95_ms": 4.021,
+        "p99_ms": 6.357,
+        "mean_ms": 2.758
+      },
+      "resolve_latest": {
+        "n": 1000,
+        "p50_ms": 2.273,
+        "p95_ms": 3.404,
+        "p99_ms": 4.897,
+        "mean_ms": 2.444
+      },
+      "resolve_known_at": {
+        "n": 1000,
+        "p50_ms": 1.991,
+        "p95_ms": 2.446,
+        "p99_ms": 4.616,
+        "mean_ms": 1.875
+      },
+      "known_at": "2026-12-27T14:58:10.970071+00:00",
+      "history": {
+        "n": 1000,
+        "p50_ms": 0.762,
+        "p95_ms": 0.964,
+        "p99_ms": 1.175,
+        "mean_ms": 0.795
+      },
+      "diff": {
+        "n": 1000,
+        "p50_ms": 2.259,
+        "p95_ms": 2.612,
+        "p99_ms": 3.232,
+        "mean_ms": 2.29
+      },
+      "size": {
+        "bytes": 2594734080
+      },
+      "ingest": {
+        "versions": 1000000,
+        "wall_seconds": 4665.0,
+        "versions_per_second": 214.4,
+        "write": {
+          "n": 1000000,
+          "p50_ms": 3.204,
+          "p95_ms": 8.972,
+          "p99_ms": 16.822,
+          "mean_ms": 4.481
+        },
+        "passes": {
+          "0": {
+            "versions_after": 100000,
+            "writes": 100000,
+            "wall_seconds": 233.6,
+            "versions_per_second": 428.0,
+            "n": 100000,
+            "p50_ms": 2.133,
+            "p95_ms": 2.538,
+            "p99_ms": 3.286,
+            "mean_ms": 2.177
+          },
+          "1": {
+            "versions_after": 200000,
+            "writes": 100000,
+            "wall_seconds": 310.7,
+            "versions_per_second": 321.8,
+            "n": 100000,
+            "p50_ms": 2.833,
+            "p95_ms": 3.609,
+            "p99_ms": 5.14,
+            "mean_ms": 2.948
+          },
+          "2": {
+            "versions_after": 300000,
+            "writes": 100000,
+            "wall_seconds": 396.2,
+            "versions_per_second": 252.4,
+            "n": 100000,
+            "p50_ms": 2.917,
+            "p95_ms": 6.295,
+            "p99_ms": 16.144,
+            "mean_ms": 3.803
+          },
+          "3": {
+            "versions_after": 400000,
+            "writes": 100000,
+            "wall_seconds": 407.4,
+            "versions_per_second": 245.5,
+            "n": 100000,
+            "p50_ms": 2.949,
+            "p95_ms": 7.914,
+            "p99_ms": 15.886,
+            "mean_ms": 3.915
+          },
+          "4": {
+            "versions_after": 500000,
+            "writes": 100000,
+            "wall_seconds": 427.7,
+            "versions_per_second": 233.8,
+            "n": 100000,
+            "p50_ms": 3.051,
+            "p95_ms": 7.992,
+            "p99_ms": 15.916,
+            "mean_ms": 4.118
+          },
+          "5": {
+            "versions_after": 600000,
+            "writes": 100000,
+            "wall_seconds": 441.7,
+            "versions_per_second": 226.4,
+            "n": 100000,
+            "p50_ms": 3.137,
+            "p95_ms": 7.905,
+            "p99_ms": 23.756,
+            "mean_ms": 4.256
+          },
+          "6": {
+            "versions_after": 700000,
+            "writes": 100000,
+            "wall_seconds": 521.7,
+            "versions_per_second": 191.7,
+            "n": 100000,
+            "p50_ms": 3.776,
+            "p95_ms": 10.131,
+            "p99_ms": 23.761,
+            "mean_ms": 5.033
+          },
+          "7": {
+            "versions_after": 800000,
+            "writes": 100000,
+            "wall_seconds": 568.0,
+            "versions_per_second": 176.0,
+            "n": 100000,
+            "p50_ms": 4.274,
+            "p95_ms": 11.332,
+            "p99_ms": 22.119,
+            "mean_ms": 5.493
+          },
+          "8": {
+            "versions_after": 900000,
+            "writes": 100000,
+            "wall_seconds": 653.9,
+            "versions_per_second": 152.9,
+            "n": 100000,
+            "p50_ms": 5.236,
+            "p95_ms": 11.416,
+            "p99_ms": 20.601,
+            "mean_ms": 6.29
+          },
+          "9": {
+            "versions_after": 1000000,
+            "writes": 100000,
+            "wall_seconds": 704.0,
+            "versions_per_second": 142.0,
+            "n": 100000,
+            "p50_ms": 5.816,
+            "p95_ms": 12.075,
+            "p99_ms": 23.743,
+            "mean_ms": 6.778
+          }
+        }
+      },
+      "machine": {
+        "cpu": "Apple M5",
+        "cpu_count": 10,
+        "ram_gb": 16.0,
+        "os": "Darwin 27.3.0 (arm64)",
+        "python": "3.12.13",
+        "recensio_git": "dc41db1",
+        "sqlalchemy": "2.1.10",
+        "aiosqlite": "0.22.1",
+        "psycopg": "3.3.11",
+        "sqlite": "3.50.4",
+        "niceness": 20
+      },
+      "date": "2026-12-27T23:40:03+00:00",
+      "corpus": {
+        "documents": 100000,
+        "versions_per_document": 10,
+        "seed": 7
+      }
+    },
+    "postgres": {
+      "counts": {
+        "documents": 100000,
+        "versions": 1000000,
+        "ops": 2670595,
+        "segments": 1680153,
+        "snapshots": 0
+      },
+      "resolve_as_of": {
+        "n": 1000,
+        "p50_ms": 7.526,
+        "p95_ms": 15.797,
+        "p99_ms": 24.871,
+        "mean_ms": 8.071
+      },
+      "resolve_latest": {
+        "n": 1000,
+        "p50_ms": 7.217,
+        "p95_ms": 11.041,
+        "p99_ms": 20.144,
+        "mean_ms": 7.952
+      },
+      "resolve_known_at": {
+        "n": 1000,
+        "p50_ms": 6.369,
+        "p95_ms": 9.39,
+        "p99_ms": 11.544,
+        "mean_ms": 6.179
+      },
+      "known_at": "2026-12-28T00:45:23.180555+00:00",
+      "history": {
+        "n": 1000,
+        "p50_ms": 2.629,
+        "p95_ms": 4.727,
+        "p99_ms": 8.248,
+        "mean_ms": 3.026
+      },
+      "diff": {
+        "n": 1000,
+        "p50_ms": 7.451,
+        "p95_ms": 12.793,
+        "p99_ms": 19.4,
+        "mean_ms": 8.337
+      },
+      "size": {
+        "bytes": 2815401984,
+        "tables": {
+          "rc_documents": 41320448,
+          "rc_versions": 850534400,
+          "rc_ops": 628719616,
+          "rc_segments": 1294737408,
+          "rc_snapshots": 24576,
+          "rc_pins": 32768,
+          "rc_tombstones": 24576,
+          "rc_usage": 8192
+        }
+      },
+      "ingest": {
+        "versions": 1000000,
+        "wall_seconds": 9103.5,
+        "versions_per_second": 109.8,
+        "write": {
+          "n": 1000000,
+          "p50_ms": 8.314,
+          "p95_ms": 13.288,
+          "p99_ms": 20.41,
+          "mean_ms": 8.809
+        },
+        "passes": {
+          "0": {
+            "versions_after": 100000,
+            "writes": 100000,
+            "wall_seconds": 490.8,
+            "versions_per_second": 203.8,
+            "n": 100000,
+            "p50_ms": 4.499,
+            "p95_ms": 5.714,
+            "p99_ms": 7.633,
+            "mean_ms": 4.62
+          },
+          "1": {
+            "versions_after": 200000,
+            "writes": 100000,
+            "wall_seconds": 786.1,
+            "versions_per_second": 127.2,
+            "n": 100000,
+            "p50_ms": 7.007,
+            "p95_ms": 10.592,
+            "p99_ms": 15.238,
+            "mean_ms": 7.644
+          },
+          "2": {
+            "versions_after": 300000,
+            "writes": 100000,
+            "wall_seconds": 831.9,
+            "versions_per_second": 120.2,
+            "n": 100000,
+            "p50_ms": 7.445,
+            "p95_ms": 11.078,
+            "p99_ms": 14.262,
+            "mean_ms": 8.068
+          },
+          "3": {
+            "versions_after": 400000,
+            "writes": 100000,
+            "wall_seconds": 810.6,
+            "versions_per_second": 123.4,
+            "n": 100000,
+            "p50_ms": 7.469,
+            "p95_ms": 10.3,
+            "p99_ms": 12.88,
+            "mean_ms": 7.871
+          },
+          "4": {
+            "versions_after": 500000,
+            "writes": 100000,
+            "wall_seconds": 966.8,
+            "versions_per_second": 103.4,
+            "n": 100000,
+            "p50_ms": 8.371,
+            "p95_ms": 14.064,
+            "p99_ms": 21.409,
+            "mean_ms": 9.351
+          },
+          "5": {
+            "versions_after": 600000,
+            "writes": 100000,
+            "wall_seconds": 1117.9,
+            "versions_per_second": 89.5,
+            "n": 100000,
+            "p50_ms": 9.015,
+            "p95_ms": 16.915,
+            "p99_ms": 30.333,
+            "mean_ms": 10.775
+          },
+          "6": {
+            "versions_after": 700000,
+            "writes": 100000,
+            "wall_seconds": 836.8,
+            "versions_per_second": 119.5,
+            "n": 100000,
+            "p50_ms": 7.755,
+            "p95_ms": 10.642,
+            "p99_ms": 14.174,
+            "mean_ms": 8.173
+          },
+          "7": {
+            "versions_after": 800000,
+            "writes": 100000,
+            "wall_seconds": 1058.9,
+            "versions_per_second": 94.4,
+            "n": 100000,
+            "p50_ms": 9.418,
+            "p95_ms": 14.092,
+            "p99_ms": 19.931,
+            "mean_ms": 10.241
+          },
+          "8": {
+            "versions_after": 900000,
+            "writes": 100000,
+            "wall_seconds": 1064.9,
+            "versions_per_second": 93.9,
+            "n": 100000,
+            "p50_ms": 9.424,
+            "p95_ms": 14.54,
+            "p99_ms": 20.242,
+            "mean_ms": 10.326
+          },
+          "9": {
+            "versions_after": 1000000,
+            "writes": 100000,
+            "wall_seconds": 1138.9,
+            "versions_per_second": 87.8,
+            "n": 100000,
+            "p50_ms": 9.424,
+            "p95_ms": 17.097,
+            "p99_ms": 32.497,
+            "mean_ms": 11.021
+          }
+        }
+      },
+      "machine": {
+        "cpu": "Apple M5",
+        "cpu_count": 10,
+        "ram_gb": 16.0,
+        "os": "Darwin 27.3.0 (arm64)",
+        "python": "3.12.13",
+        "recensio_git": "dc41db1",
+        "sqlalchemy": "2.1.10",
+        "aiosqlite": "0.22.1",
+        "psycopg": "3.3.11",
+        "sqlite": "3.50.4",
+        "niceness": 20,
+        "postgres": "17.12 (Debian 17.12-1.pgdg13+1)"
+      },
+      "date": "2026-12-28T11:23:25+00:00",
+      "corpus": {
+        "documents": 100000,
+        "versions_per_document": 10,
+        "seed": 7
+      }
+    },
+    "pushdown": {
+      "records": 1680153,
+      "mirror_seconds": 2538.7,
+      "index_seconds": 2734.3,
+      "dimensions": 64,
+      "index": "hnsw (m=16, ef_construction=64, ef_search=40: pgvector defaults)",
+      "k": 10,
+      "unfiltered": {
+        "n": 1000,
+        "p50_ms": 4.731,
+        "p95_ms": 6.563,
+        "p99_ms": 9.552,
+        "mean_ms": 4.986,
+        "mean_hits": 10.0
+      },
+      "filtered": {
+        "n": 1000,
+        "p50_ms": 5.964,
+        "p95_ms": 51.58,
+        "p99_ms": 154.736,
+        "mean_ms": 16.307,
+        "mean_hits": 9.99
+      },
+      "table_bytes": 3306635264,
+      "pgvector": "1.0.0",
+      "machine": {
+        "cpu": "Apple M5",
+        "cpu_count": 10,
+        "ram_gb": 16.0,
+        "os": "Darwin 27.3.0 (arm64)",
+        "python": "3.12.13",
+        "recensio_git": "dc41db1",
+        "sqlalchemy": "2.1.10",
+        "aiosqlite": "0.22.1",
+        "psycopg": "3.3.11",
+        "sqlite": "3.50.4",
+        "niceness": 20,
+        "postgres": "17.12 (Debian 17.12-1.pgdg13+1)"
+      },
+      "date": "2026-12-28T12:51:43+00:00",
+      "corpus": {
+        "documents": 100000,
+        "versions_per_document": 10,
+        "seed": 7
+      }
+    }
+  }
+}

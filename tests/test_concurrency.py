@@ -7,6 +7,7 @@ Skip with `-m "not concurrency"`.
 
 import asyncio
 import multiprocessing
+import sys
 from concurrent.futures import ProcessPoolExecutor
 from datetime import timedelta
 
@@ -131,9 +132,9 @@ async def test_processes_revising_shared_and_own_documents(db):
             committed.setdefault(key, []).append((vid, tag))
     assert len(committed["shared"]) == WRITERS * REVISIONS
     retried = {k: sum(r[1][k] for r in results) for k in ("head_conflicts", "locked")}
-    print(
-        f"\n{url.split(':')[0]}: retried {retried}, {reads} reads"
-    )  # noqa: T201 - summary for -s
+    sys.stdout.write(  # summary, shown with -s
+        f"\n{url.split(':')[0]}: retried {retried}, {reads} reads\n"
+    )
     for key in ["shared", *own]:
         await _check_document(ledger, key, committed[key])
     assert reads > 0 and read_problems == []

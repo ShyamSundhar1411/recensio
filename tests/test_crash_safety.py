@@ -137,9 +137,9 @@ async def test_killed_writers_leave_a_consistent_ledger(backend, tmp_path):
             finally:
                 await store.engine.dispose()
     finally:
-        print(
-            f"\n{backend} crash tally: {tally}, versions: {len(known)}"
-        )  # noqa: T201 - summary for -s
+        sys.stdout.write(  # summary, shown with -s
+            f"\n{backend} crash tally: {tally}, versions: {len(known)}\n"
+        )
         if backend == "postgres":
             await drop_tables(url, prefix)
     assert tally["interrupted"] > 0

@@ -13,21 +13,25 @@ from sqlalchemy import (
     JSON,
     Column,
     DateTime,
+    Index,
     Integer,
     MetaData,
     String,
     Table,
     Text,
+    UniqueConstraint,
     delete,
     func,
     insert,
     select,
     update,
 )
+from sqlalchemy.dialects import postgresql, sqlite
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from recensio.model import Document, Op, Pin, Placed, SegmentRecord, Tombstone, Version
-from recensio.store.base import Usage
+from recensio.store.base import Usage, WriteConflict
 
 
 class SqlAlchemyStore:
@@ -43,6 +47,13 @@ class SqlAlchemyStore:
             Column("scope", String(128), index=True, nullable=True),
             Column("payload", JSON),
         )
+        # one document per key and scope (a NULL scope counts as one value)
+        Index(
+            f"{p}documents_key_scope",
+            self.documents.c.key,
+            func.coalesce(self.documents.c.scope, ""),
+            unique=True,
+        )
         self.versions = Table(
             f"{p}versions",
             m,
@@ -50,6 +61,7 @@ class SqlAlchemyStore:
             Column("document_id", String(64), index=True),
             Column("number", Integer),
             Column("payload", JSON),
+            UniqueConstraint("document_id", "number", name=f"{p}versions_number"),
         )
         self.ops = Table(
             f"{p}ops",
@@ -160,18 +172,34 @@ class SqlAlchemyStore:
     # -- versions --------------------------------------------------------------
 
     async def add_version(
-        self, version: Version, ops: list[Op], segments: list[SegmentRecord]
+        self,
+        version: Version,
+        ops: list[Op],
+        segments: list[SegmentRecord],
+        document: Document | None = None,
     ) -> None:
         async with self.engine.begin() as conn:
-            await self._add_segments(conn, segments)
-            await conn.execute(
-                insert(self.versions).values(
-                    id=version.id,
-                    document_id=version.document_id,
-                    number=version.number,
-                    payload=version.model_dump(mode="json"),
+            try:
+                if document is not None:
+                    await conn.execute(
+                        insert(self.documents).values(
+                            id=document.id,
+                            key=document.key,
+                            scope=document.scope,
+                            payload=document.model_dump(mode="json"),
+                        )
+                    )
+                await conn.execute(
+                    insert(self.versions).values(
+                        id=version.id,
+                        document_id=version.document_id,
+                        number=version.number,
+                        payload=version.model_dump(mode="json"),
+                    )
                 )
-            )
+            except IntegrityError as e:
+                raise WriteConflict(str(e.orig)) from e
+            await self._add_segments(conn, segments)
             await self._insert_ops(conn, version.id, ops)
 
     async def _insert_ops(self, conn, version_id: str, ops: list[Op]) -> None:
@@ -294,11 +322,20 @@ class SqlAlchemyStore:
             )
         new = [
             {"id": s.id, "text": s.text, "key": s.key}
-            for i, s in segments.items()
+            for i, s in sorted(segments.items())
             if i not in existing
         ]
-        if new:
+        if not new:
+            return
+        # a concurrent writer may add the same content-addressed segment
+        # between the check above and this insert: skip it, it is identical
+        dialect = {"sqlite": sqlite, "postgresql": postgresql}.get(conn.dialect.name)
+        if dialect is None:
             await conn.execute(insert(self.segments), new)
+        else:
+            await conn.execute(
+                dialect.insert(self.segments).on_conflict_do_nothing(), new
+            )
 
     async def add_segments(self, segments: Iterable[SegmentRecord]) -> None:
         async with self.engine.begin() as conn:

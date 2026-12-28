@@ -84,7 +84,7 @@ from recensio.segment import (
     hash_pieces,
     segment_id,
 )
-from recensio.store.base import LedgerStore
+from recensio.store.base import LedgerStore, WriteConflict
 
 EPSILON = timedelta(microseconds=1)
 
@@ -95,6 +95,9 @@ class NotFound(LedgerError):
 
 class DocumentExists(LedgerError):
     pass
+
+
+_WRITE_ATTEMPTS = 8
 
 
 class HeadConflict(LedgerError):
@@ -234,14 +237,10 @@ class Ledger:
         draft: bool = False,
         version_metadata: Mapping[str, Any] | None = None,
     ) -> tuple[Document, Version]:
-        if await self.store.find_document(key, scope) or (
-            scope is not None and await self.store.find_document(key, None)
-        ):
-            raise DocumentExists(f"document {key!r} exists")
+        await self._check_new_key(key, scope)
         doc = Document(
             key=key, title=title, kind=kind, scope=scope, metadata=dict(metadata or {})
         )
-        await self.store.add_document(doc)
         segments = self.segments(content, segmenter)
         version = await self._write(
             doc,
@@ -256,8 +255,15 @@ class Ledger:
             source=source,
             draft=draft,
             metadata=version_metadata,
+            create=True,
         )
         return doc, version
+
+    async def _check_new_key(self, key: str, scope: str | None) -> None:
+        if await self.store.find_document(key, scope) or (
+            scope is not None and await self.store.find_document(key, None)
+        ):
+            raise DocumentExists(f"document {key!r} exists")
 
     async def update_document(self, doc: Document) -> None:
         await self.store.update_document(doc)
@@ -541,6 +547,7 @@ class Ledger:
             source=source,
             draft=draft,
             metadata=metadata,
+            expect_head=not branch,
         )
 
     async def _keys(self, state: State) -> dict[str, str | None]:
@@ -624,6 +631,7 @@ class Ledger:
             source=source,
             draft=draft,
             metadata=metadata,
+            expect_head=not branch,
         )
 
     @tracing.traced_write("merge")
@@ -691,56 +699,94 @@ class Ledger:
         source: str,
         draft: bool,
         metadata: Mapping[str, Any] | None,
+        expect_head: bool = False,
+        create: bool = False,
     ) -> Version:
-        async with self._lock:
-            for pid in parents:
-                if vmap[pid].effective_from > effective_from:
-                    raise InvalidOps(
-                        "effective_from must be on or after the parent's "
-                        f"({vmap[pid].effective_from.isoformat()})"
-                    )
-            if doc.scope is not None and scope != doc.scope:
-                raise InvalidOps("a scope's own document takes only its versions")
-            now = self.now()
-            first = vmap[parents[0]] if parents else None
-            needed = {op.segment_id for op in ops if op.kind == "add"}
-            records = [
-                SegmentRecord(id=s.id, text=s.text, key=s.key)
-                for s in new
-                if s.id in needed
-            ]
-            version = Version(
-                document_id=doc.id,
-                number=max((v.number for v in vmap.values()), default=0) + 1,
-                parents=list(parents),
-                effective_from=effective_from,
-                recorded_at=now,
-                published_at=None if draft else now,
-                author=author,
-                note=note,
-                source=source,
-                status="draft" if draft else "published",
-                scope=scope,
-                added=sum(op.kind == "add" for op in ops),
-                removed=sum(op.kind == "remove" for op in ops),
-                moved=sum(op.kind == "move" for op in ops),
-                metadata=dict(metadata or {}),
-                depth=(first.depth + 1) if first else 1,
-                ops_since_snapshot=(first.ops_since_snapshot if first else 0)
-                + len(ops),
-            )
-            snapshot = (
-                version.depth >= self.snapshot_every
-                or version.ops_since_snapshot >= self.snapshot_ops
-            )
-            if snapshot:
-                version.depth, version.ops_since_snapshot = 0, 0
-            await self.store.add_version(version, ops, records)
-            vmap = {**vmap, version.id: version}
-            if snapshot:
-                state = (await self._states(doc.id, vmap, [version.id]))[version.id]
-                await self.store.put_snapshot(version.id, doc.id, ordered(state))
-            self._changed()
+        """Write a version under the lock, from a fresh read of the document.
+
+        `vmap` is what the caller computed the ops against. With
+        `expect_head`, the first parent must still be the head of its line,
+        or HeadConflict is raised: a concurrent write would otherwise be
+        silently forked off. With `create`, `doc` is new and is written in
+        the same transaction as its first version. The store rejects a
+        version number or key another process took first (WriteConflict):
+        the write is then re-read and retried, or refused.
+        """
+        for _ in range(_WRITE_ATTEMPTS):
+            async with self._lock:
+                if create:
+                    await self._check_new_key(doc.key, doc.scope)
+                    vmap = {}
+                else:
+                    vmap = await self._vmap(doc.id)
+                head = self._head(vmap, scope)
+                if expect_head and (head.id if head else None) != (
+                    parents[0] if parents else None
+                ):
+                    raise HeadConflict(head)
+                for pid in parents:
+                    if pid not in vmap:
+                        raise NotFound(f"no version {pid!r} in this document")
+                    if vmap[pid].effective_from > effective_from:
+                        raise InvalidOps(
+                            "effective_from must be on or after the parent's "
+                            f"({vmap[pid].effective_from.isoformat()})"
+                        )
+                if doc.scope is not None and scope != doc.scope:
+                    raise InvalidOps("a scope's own document takes only its versions")
+                now = self.now()
+                first = vmap[parents[0]] if parents else None
+                needed = {op.segment_id for op in ops if op.kind == "add"}
+                records = [
+                    SegmentRecord(id=s.id, text=s.text, key=s.key)
+                    for s in new
+                    if s.id in needed
+                ]
+                version = Version(
+                    document_id=doc.id,
+                    number=max((v.number for v in vmap.values()), default=0) + 1,
+                    parents=list(parents),
+                    effective_from=effective_from,
+                    recorded_at=now,
+                    published_at=None if draft else now,
+                    author=author,
+                    note=note,
+                    source=source,
+                    status="draft" if draft else "published",
+                    scope=scope,
+                    added=sum(op.kind == "add" for op in ops),
+                    removed=sum(op.kind == "remove" for op in ops),
+                    moved=sum(op.kind == "move" for op in ops),
+                    metadata=dict(metadata or {}),
+                    depth=(first.depth + 1) if first else 1,
+                    ops_since_snapshot=(first.ops_since_snapshot if first else 0)
+                    + len(ops),
+                )
+                snapshot = (
+                    version.depth >= self.snapshot_every
+                    or version.ops_since_snapshot >= self.snapshot_ops
+                )
+                if snapshot:
+                    version.depth, version.ops_since_snapshot = 0, 0
+                try:
+                    if create:
+                        await self.store.add_version(
+                            version, ops, records, document=doc
+                        )
+                    else:
+                        await self.store.add_version(version, ops, records)
+                except WriteConflict:
+                    if create:
+                        raise DocumentExists(f"document {doc.key!r} exists")
+                    continue
+                vmap = {**vmap, version.id: version}
+                if snapshot:
+                    state = (await self._states(doc.id, vmap, [version.id]))[version.id]
+                    await self.store.put_snapshot(version.id, doc.id, ordered(state))
+                self._changed()
+                break
+        else:
+            raise HeadConflict(self._head(await self._vmap(doc.id), scope))
         if not draft:
             await self._emit(doc, "publish", version, now)
         return version

@@ -8,6 +8,14 @@ from recensio.model import Document, Op, Pin, Placed, SegmentRecord, Tombstone, 
 Usage = dict[str, tuple[datetime, int]]  # segment id -> (last retrieved, cites)
 
 
+class WriteConflict(Exception):
+    """A concurrent writer took the version number or document key first.
+
+    Raised by `add_version`; nothing was written. The ledger re-reads the
+    document and retries, or raises HeadConflict or DocumentExists.
+    """
+
+
 class LedgerStore(Protocol):
     # documents
     async def add_document(self, doc: Document) -> None:
@@ -27,8 +35,14 @@ class LedgerStore(Protocol):
 
     # versions and their ops (atomic with any new segment texts)
     async def add_version(
-        self, version: Version, ops: list[Op], segments: list[SegmentRecord]
+        self,
+        version: Version,
+        ops: list[Op],
+        segments: list[SegmentRecord],
+        document: Document | None = None,
     ) -> None:
+        """Add a version, its ops and new segments (and `document`, a new
+        document it is the first version of) all at once, or nothing."""
         ...
 
     async def update_version(self, version: Version) -> None:

@@ -72,6 +72,10 @@ artifacts = ["src/recensio/studio/static/**"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 testpaths = ["tests"]
+markers = [
+    "concurrency: concurrent writers and readers on the SQL store (deselect with -m 'not concurrency')",
+    "crash: subprocesses killed mid-write, then the ledger is checked (deselect with -m 'not crash')",
+]
 
 [tool.flake8]
 max-line-length = 88

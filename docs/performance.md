@@ -178,6 +178,116 @@ timed one after another, not taken in turn. Median / p95, ms:
 | wrap: fusion | 26.15 / 43.20 | 276 / 453 |
 | Ledger.search | 49.49 / 71.45 | 937 / 1,477 |
 
+## Scale and durability
+
+### 1M versions
+
+100,000 documents with 10 versions each (1,000,000 versions, 2,670,595 ops,
+1,680,153 segments), written one at a time by one process through
+`create_document` and `ingest`, then read back. Apple M5 (10 cores), 16 GB
+RAM, macOS (Darwin 27.3.0), Python 3.12.13, SQLite 3.50.4, Postgres 17.12
+with pgvector 1.0.0 in Docker (default configuration), SQLAlchemy 2.1.10,
+Recensio at `dc41db1`, run at the lowest CPU priority, December 2026. Method
+and commands: [`benchmarks/scale/`](../benchmarks/scale/README.md); raw
+numbers: `benchmarks/scale/results/results.json`.
+
+| | SQLite | Postgres |
+| --- | --- | --- |
+| Ingest, all 1M versions | 214.4 versions/s (4,665.0 s) | 109.8 versions/s (9,103.5 s) |
+| Ingest, first 100k (creates) | 428.0 versions/s | 203.8 versions/s |
+| Ingest, last 100k (versions 900,001 to 1M) | 142.0 versions/s | 87.8 versions/s |
+| Write latency p50 / p95 / p99 (ms) | 3.2 / 8.9 / 16.8 | 8.3 / 13.2 / 20.4 |
+| Database size | 2,594,734,080 bytes | 2,815,401,984 bytes |
+| `resolve(as_of=...)` p50 / p95 / p99 (ms) | 2.8 / 4.0 / 6.3 | 7.5 / 15.7 / 24.8 |
+| `resolve()` latest | 2.2 / 3.4 / 4.8 | 7.2 / 11.0 / 20.1 |
+| `resolve(as_of=..., known_at=...)` | 1.9 / 2.4 / 4.6 | 6.3 / 9.3 / 11.5 |
+| `versions()` (history) | 0.7 / 0.9 / 1.1 | 2.6 / 4.7 / 8.2 |
+| `diff()` | 2.2 / 2.6 / 3.2 | 7.4 / 12.7 / 19.4 |
+
+Reads are 1,000 timed calls on random documents and dates after 50
+warm-up calls. `known_at` is the end of the fifth pass, when every document
+had 5 of its 10 versions.
+
+- **Reads stay in milliseconds at 1M versions.** A read touches one
+  document's versions, ops and segments, through indexes.
+- **Ingest slows as the database grows**, from 428.0 to 142.0 versions a second
+  on SQLite and from 203.8 to 87.8 on Postgres. Reads were measured at
+  1M only. A likely cause: each write updates several indexes keyed by
+  random ids, which touch more pages as they grow; this was not profiled.
+- **Filter pushdown at 1.68M records (pgvector).** Every record (a segment
+  over one validity interval) in a pgvector table with an HNSW index
+  (pgvector defaults) and 64-dimension `HashingEmbedder` vectors, a hash of
+  the words, not a model. `PgVectorIndex.query(k=10)` takes 4.7 / 6.5 /
+  9.5 ms (p50 / p95 / p99) without a filter, and 5.9 / 51.5 / 154.7 ms with
+  `point_in_time(as_of)` pushed into SQL. With the filter, a query returned
+  9.99 hits on average: HNSW filters after the index scan, so a selective
+  date can leave fewer than k. Filling the table took 2,538.7 s and building
+  the index 2,734.3 s.
+
+### Concurrency, as tested
+
+`tests/test_concurrency.py` (marker `concurrency`) runs on SQLite (a file,
+Recensio's default rollback journal) and on Postgres 17:
+
+- 4 processes, each with its own engine and `Ledger`, revise one shared
+  document 10 times each, and a document of their own, while a fifth
+  process resolves the shared document in a loop. Also 4 tasks on one
+  `Ledger` revising one document.
+- Checked: every committed write is present and reads back whole; version
+  numbers are 1 to N with no gap or duplicate; each version's parent is the
+  one before (no fork, no lost update); transaction times increase with the
+  version number; each version is in force for exactly its own day; and
+  `known_at` just before a version's transaction time returns the version
+  before it. A reader never saw a version that mixed two writes or went
+  back in number.
+- Concurrent creates of one key: exactly one succeeds, the others raise
+  `DocumentExists`. Processes adding the same segment text at once all
+  succeed.
+
+A revision whose head moved while it was written raises `HeadConflict`; the
+caller re-reads the head and retries. In one run, the 40 revisions of the
+shared document met 87 conflicts on SQLite and 62 on Postgres. Without
+the fixes in this release, the same tests found duplicate version numbers,
+forks, duplicate documents and failed writes (see the changelog).
+
+### Crash safety, as tested
+
+`tests/test_crash_safety.py` (marker `crash`) starts a writer process,
+kills it with SIGKILL after a random time (seeded), reopens the database
+and checks it, 50 times per backend on one growing database. The writer
+creates documents, revises them (`ingest`, which stores the set
+difference), revises against an older version (`since`, a three-way
+merge), and branches and merges. After every kill:
+
+- every write that returned is present and reads back as written;
+- the interrupted write is fully present or fully absent;
+- no version without a document, document without a version, op without a
+  version or segment, snapshot without a version, or unreferenced segment;
+- version numbers have no gaps, parents exist and come before their child;
+- every new version materialises, and attest/verify passes on the head of
+  every document written since the last kill.
+
+In the last run, SQLite: 50 kills, 2,889 completed writes, 28 kills
+during a write (2 left it present, 26 absent). Postgres: 50 kills, 1,027
+writes, 24 during a write (3 present, 21 absent). Before the fix, a kill
+inside `create_document` left a document with no version on both backends.
+
+### Limits found
+
+- **SQLite has one writer at a time.** Concurrent writers queue for the
+  lock (the default busy timeout is 5 s). The tests saw no "database is
+  locked" errors with 4 writers; longer transactions or more writers can.
+- **The uniqueness guarantees come from the database.** The unique
+  (document, version number) constraint and (key, scope) index are created
+  with new tables only; an existing database needs them added by hand (see
+  the changelog). Without them, writers on one `Ledger` are still safe,
+  writers in several processes are not.
+- **A snapshot is written after its version**, in a second transaction. A
+  kill between the two leaves the version without its snapshot: reads stay
+  correct (they replay ops from the previous snapshot), only slower.
+- **Not tested under concurrency or kills:** `publish`, `withdraw`,
+  `compact` and `restore`, which write in several transactions.
+
 ## Known costs
 
 These costs were measured but are not fixed yet:
@@ -212,10 +322,12 @@ These costs were measured but are not fixed yet:
 
 ## Not measured
 
-- **1M records.** The Chroma backfill alone took 679 s at 100k records, and
-  it slows down as the collection grows. Peak RSS was 3 GB at 100k records.
-  1M records would take hours on this laptop and more memory than it has, so
-  the benchmark skips it.
+- **1M records in Chroma.** The Chroma backfill alone took 679 s at 100k
+  records, and it slows down as the collection grows. Peak RSS was 3 GB at
+  100k records. 1M records would take hours on this laptop and more memory
+  than it has, so this benchmark skips it. The ledger itself at 1M
+  versions, and pgvector pushdown at 1.68M records, are under
+  [Scale and durability](#scale-and-durability).
 - **A real embedding model.** Its query latency adds to every row.
   sentence-transformers is not a dependency, and the benchmark skips it.
 - **Other stores.** Results for pgvector, Qdrant or Elasticsearch

@@ -9,6 +9,52 @@ signatures added, changed or removed; "None" when there are none) and the full
 
 ## [Unreleased]
 
+> Concurrent writers no longer fork a document or duplicate version numbers, a crash can no longer leave a document without a version, and a 1M-version benchmark on SQLite and Postgres
+
+### Why
+
+New concurrency and crash-safety tests found three bugs in the write path.
+`ingest`, `edit` and `merge` read a document's versions before taking the
+write lock, so two writers revising one document (tasks on one `Ledger`,
+or separate processes) both wrote version N+1 from the same head: duplicate
+numbers and a silent fork. `create_document` checked the key and then wrote
+the document and its first version in two transactions: concurrent creates
+of one key all succeeded, and a process killed between the two left a
+document with no version. Two processes adding the same segment text at
+once failed with a unique violation on Postgres.
+
+### API changes
+
+- Added: `LedgerStore.add_version(version, ops, segments, document=None)`:
+  `document` is a new document written in the same transaction as its first
+  version. A custom store must accept it.
+- Added: `recensio.store.base.WriteConflict`, raised by `add_version` when
+  another writer took the version number or the document key; nothing is
+  written.
+- Changed: a revision whose parent stopped being the head while it was
+  being written raises `HeadConflict` (unless `branch=True`), instead of
+  forking the document.
+- Removed: none.
+
+### Changes
+
+- The ledger re-reads a document under the write lock and numbers a version
+  from that read.
+- `SqlAlchemyStore` creates a unique constraint on (document, version
+  number) and a unique index on (key, scope) for new tables. `create_all`
+  does not add them to existing tables; add them yourself (after removing
+  any duplicates) to protect a database written by several processes:
+  `CREATE UNIQUE INDEX rc_versions_number ON rc_versions (document_id,
+  number)` and `CREATE UNIQUE INDEX rc_documents_key_scope ON rc_documents
+  (key, coalesce(scope, ''))` (with your table prefix).
+- `SqlAlchemyStore` skips a segment a concurrent writer inserted first.
+- Tests: concurrent writers and readers (marker `concurrency`) and writers
+  killed with SIGKILL at random points (marker `crash`), on SQLite and, with
+  `RECENSIO_TEST_PG_URL`, Postgres.
+- Benchmark: `benchmarks/scale/`, 1M versions on SQLite and Postgres, and
+  pgvector queries with the point-in-time filter pushed down. Docs: "Scale
+  and durability" in the performance guide.
+
 ## [0.3.1] - 2026-12-27
 
 > Query parser fixes for vague and relative dates: "early 2011", seasons, decades, calendar "N years ago", and history phrases such as "just before it was last amended" or "two amendments ago"

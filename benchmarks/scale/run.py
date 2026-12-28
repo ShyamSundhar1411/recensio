@@ -173,6 +173,10 @@ async def build(args) -> None:
         done = (
             await conn.execute(select(func.count()).select_from(store.versions))
         ).scalar()
+    assert done == 0 or progress["passes"], (
+        f"{done:,} versions are stored but {progress_path} is missing: "
+        "use an empty database"
+    )
     total = args.docs * args.versions
     vocab = Vocabulary(args.seed)
     log(f"{args.backend}: {done:,} of {total:,} versions stored, resuming")
@@ -444,6 +448,13 @@ def _sh(cmd) -> str:
         return ""
 
 
+def _niceness():
+    try:
+        return os.getpriority(os.PRIO_PROCESS, 0)
+    except OSError:
+        return None
+
+
 def machine() -> dict:
     cpu, ram = platform.processor() or platform.machine(), 0
     if sys.platform == "darwin":
@@ -475,7 +486,7 @@ def machine() -> dict:
         "aiosqlite": version("aiosqlite"),
         "psycopg": version("psycopg"),
         "sqlite": sqlite3.sqlite_version,
-        "niceness": os.nice(0),
+        "niceness": _niceness(),
     }
 
 

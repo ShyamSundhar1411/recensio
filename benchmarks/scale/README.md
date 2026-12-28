@@ -47,9 +47,10 @@ corpus.
 
 ## What is measured
 
-- **Ingest**: wall time of each write (`create_document` or `ingest`), per
-  pass and overall, single writer. Time spent generating the text is
-  excluded.
+- **Ingest**: one writer. Throughput is versions over the wall time of
+  the build loop, which includes generating each text; write latency is
+  the time of each `create_document` or `ingest` call alone. Both per pass
+  and overall.
 - **Size**: the SQLite file; on Postgres, `pg_total_relation_size` of the
   `rc_*` tables (data, indexes and TOAST).
 - **Reads**, 1,000 timed after 50 warm-up, random document, random `as_of`

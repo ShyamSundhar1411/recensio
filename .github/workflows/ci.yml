@@ -14,6 +14,72 @@ concurrency:
 
 jobs:
   sekisho:
-    uses: ShyamSundhar1411/sekisho/.github/workflows/ci.yml@360ec8c9be094da7bf95ed2868caaf89d584a4b4 # v1.0.0
+    uses: ShyamSundhar1411/sekisho/.github/workflows/ci.yml@85ed54dce952e3886453e9c6b4da598fb1064100 # v2.0.0
     permissions:
       contents: read
+    with:
+      node: false # the docs site is built by docs.yml
+
+  # The adapter conformance suite against live stores: PostgreSQL with
+  # pgvector and a Qdrant server, plus Chroma and LanceDB in process.
+  adapters:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: pgvector/pgvector:1.0.0-pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
+        env:
+          POSTGRES_USER: rc
+          POSTGRES_PASSWORD: rc
+          POSTGRES_DB: rc
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U rc"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      qdrant:
+        image: qdrant/qdrant:v1.21.0@sha256:2cbc4543e574deb7df55e41eea0acfe577765ed5c3eebd850e9b6000466aeb23
+        ports:
+          - 6333:6333
+    env:
+      RECENSIO_TEST_PG_DSN: postgresql://rc:rc@127.0.0.1:5432/rc
+      RECENSIO_TEST_QDRANT_URL: http://127.0.0.1:6333
+      RECENSIO_TEST_ALL_ADAPTERS: "1"
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: false
+      - name: Install
+        # chromadb is installed here only, pinned, and kept out of uv.lock: it
+        # and its orjson dependency carry advisories with no fixed release yet,
+        # which would fail the dependency scan for every user of the lock file.
+        run: |
+          uv sync --locked --all-extras
+          uv pip install chromadb==1.5.9
+      - name: Wait for Qdrant
+        run: |
+          for _ in $(seq 30); do
+            curl -fsS "$RECENSIO_TEST_QDRANT_URL/readyz" && exit 0
+            sleep 2
+          done
+          exit 1
+      - name: Conformance suite and pgvector tests
+        run: uv run --no-sync pytest -q tests/test_conformance.py tests/test_pgvector.py
+
+  checks:
+    if: always()
+    needs: [sekisho, adapters]
+    uses: ShyamSundhar1411/sekisho/.github/workflows/gate.yml@85ed54dce952e3886453e9c6b4da598fb1064100 # v2.0.0
+    with:
+      needs: ${{ toJSON(needs) }}
+      must-run: adapters

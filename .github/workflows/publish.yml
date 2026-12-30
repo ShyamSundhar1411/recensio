@@ -38,11 +38,11 @@ defaults:
 jobs:
   checks:
     name: checks
-    uses: ShyamSundhar1411/sekisho/.github/workflows/ci.yml@360ec8c9be094da7bf95ed2868caaf89d584a4b4 # v1.0.0
+    uses: ShyamSundhar1411/sekisho/.github/workflows/ci.yml@85ed54dce952e3886453e9c6b4da598fb1064100 # v2.0.0
     permissions:
       contents: read
-    # with:                       # the same inputs as your CI, if it sets any
-    #   python-versions: '["3.12", "3.13"]'
+    with: # the same inputs as ci.yml
+      node: false
 
   build:
     name: build

@@ -9,3 +9,11 @@ useDefault = true
 description = "Minified studio-ui build output"
 targetRules = ["generic-api-key"]
 paths = ['''^src/recensio/studio/static/''']
+
+# Stylesheets: the generic rule reads class names such as `.bx-key.is-stale-r1`
+# as a key followed by a token. Only that rule is silenced for CSS; the
+# specific detectors still scan these files.
+[[allowlists]]
+description = "CSS class names in stylesheets"
+targetRules = ["generic-api-key"]
+paths = ['''\.css$''']

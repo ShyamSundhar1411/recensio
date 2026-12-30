@@ -385,6 +385,7 @@ Using `impact()` and `attest()` from Python is covered in
 | [API reference](https://shyamsundhar1411.github.io/recensio/docs/reference/ledger/) | Generated from the code's docstrings |
 | [Optimizers and EXPLAIN](docs/optimizers.md) | Planned searches: rule, cost, tuned, presets, EXPLAIN ANALYZE |
 | [Development](docs/development.md) | Tests, tooling, releases |
+| [Roadmap](ROADMAP.md) | What is planned next, phase by phase |
 | [Changelog](CHANGELOG.md) | What changed in each release |
 
 ## Roadmap
@@ -400,8 +401,11 @@ Using `impact()` and `attest()` from Python is covered in
 - [x] Studio: a console to browse versions, scrub through time and debug retrieval
 - [x] Tracing: OpenTelemetry spans that LangSmith and Langfuse show as retriever runs
 - [x] A query planner with `EXPLAIN`: rule, cost and tuned optimizers, presets, filter pushdown, boundary-keyed validity masks, epoch caches, fusion settings tuned on a dev split
-- [ ] Epochs, a hash chain across versions, and publish subscriptions
-- [ ] Loaders: scheduled source sync with change detection
+
+Next, in phases: integrity and history (a version hash chain, bisect, range
+queries), facts and links (typed slots, document links, expiry), source
+connectors, agent branches and deterministic merge, scale and portability,
+and more sources. See [ROADMAP.md](ROADMAP.md) for every item and its status.
 
 ## Security
 

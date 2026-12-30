@@ -7,8 +7,8 @@
 Recensio ships a [Model Context Protocol](https://modelcontextprotocol.io)
 server. An AI assistant that speaks MCP gets tools to search the knowledge
 base **as of a date**, read a document as it stood then, list its versions,
-diff two of them, see what changed in a period, and take a signed evidence
-bundle of the passages it relied on.
+diff two of them, see what changed in a period, check timelines for
+problems, and take a signed evidence bundle of the passages it relied on.
 
 The server runs locally over stdio: the assistant starts it as a subprocess,
 the server opens your store, and nothing listens on a port. It is
@@ -192,13 +192,13 @@ see [Use from any agent loop](agents.md#use-from-any-agent-loop-no-mcp).
 
 ## Tools
 
-The server tells the assistant, in its instructions and in every tool
-description, that `as_of` is the date of the case or event in question, not
-today, and to cite the version and validity dates of what it quotes. The
-schemas below are what `tools/list` returns; `?` marks an optional
+The server tells the assistant, in its instructions and in the description
+of every `as_of` parameter, that `as_of` is the date of the case or event in
+question, not today; the instructions also ask it to cite the version and
+validity dates of what it quotes. The schemas below are what `tools/list` returns; `?` marks an optional
 parameter.
 
-Dates: `as_of`, `effective_from`, `since_date` and `until_date` are
+Dates: `as_of`, `effective_from`, `since_date`, `until_date`, `start_date` and `end_date` are
 `YYYY-MM-DD` (valid time, when a text is in force). `known_at` is an ISO
 datetime, or a date meaning the end of that day in UTC (transaction time,
 what the knowledge base knew then). A malformed date comes back as a tool
@@ -212,7 +212,7 @@ The examples use a refund policy whose v1 (30 days) was in force from 1 Jan
 
 | Tool | Answers | Parameters |
 |---|---|---|
-| `search` | Which passages were in force on a date? Each hit carries its document, version, validity dates and why it was found (exact, lexical, dense, graph) | `query`, `as_of?`, `known_at?`, `k?` (8), `scope?` |
+| `search` | Which passages were in force on a date, or at some point in a date range? Each hit carries its document, version, validity dates and why it was found (exact, lexical, dense, graph) | `query`, `as_of?`, `known_at?`, `k?` (8), `scope?`, `start_date?` and `end_date?` (both or neither) |
 | `list_scopes` | Which scopes do documents belong to, and how many documents does each hold? | none |
 | `list_documents` | Which documents are there: key, title, kind, number of versions, date the latest came into force | `scope?`, `kind?`, `key_prefix?`, `effective_since?`, `effective_until?`, `limit?` (50), `offset?` (0) |
 | `resolve_document` | What did this document say on a date, in full? | `document` (id or key), `as_of?`, `known_at?`, `scope?` |
@@ -220,6 +220,7 @@ The examples use a refund policy whose v1 (30 days) was in force from 1 Jan
 | `diff_versions` | What changed between two versions? | `document`, `from_version`, `to_version` (number, `v3`, or id), `scope?` |
 | `what_changed` | What came into force (or was recorded) in a period? | `since_date`, `until_date?`, `by?` (`effective` or `published`), `include_text?` (true), `scope?` |
 | `bisect_answer` | When did this answer change, and which version (or late correction) changed it? | `contains`, `document?` or `query?`, `over?` (`valid` or `known`), `since?`, `until?`, `as_of?`, `known_at?`, `every_flip?`, `k?` (8), `scope?` |
+| `lint_timeline` | Is anything wrong with these timelines: same-date versions where neither corrects the other, versions that never applied, pins on withdrawn versions, stale drafts? | `document?` (all when omitted), `scope?`, `rules?` |
 | `impact` | What would this draft affect: entities, related rules, pinned decisions, saved queries whose results change? | `document`, `version`, `saved_queries?`, `hops?` (2), `k?` (5), `scope?` |
 | `attest` | Search, and return an evidence bundle of the exact passages with hashes and a digest (signed with `--key-env`) | `query`, `as_of?`, `known_at?`, `k?` (5), `scope?`, `subject?` |
 
@@ -262,6 +263,35 @@ Read tools carry the MCP `readOnlyHint`; `withdraw` carries
 
 `valid_to: null` means still in force. With `as_of: "2025-10-01"` the same
 query returns v2's "within 14 days".
+
+With `start_date` and `end_date` (both inclusive, and no `as_of`) it
+searches everything in force at some point in the range, and returns
+lineages instead of hits: a passage and what took its place, oldest first.
+Giving only one of the two is an error.
+
+```json
+{"query": "refund window", "start_date": "2025-08-01", "end_date": "2025-09-30", "k": 1}
+```
+
+```json
+{
+  "query": "refund window",
+  "start_date": "2025-08-01",
+  "end_date": "2025-09-30",
+  "lineages": [
+    {
+      "document_key": "refunds",
+      "score": 0.016393,
+      "records": [
+        {"text": "Refunds are accepted within 30 days of purchase.", "version_number": 1,
+         "valid_from": "2025-01-01", "valid_to": "2025-09-01", "…": "…"},
+        {"text": "Refunds are accepted within 14 days of purchase.", "version_number": 2,
+         "valid_from": "2025-09-01", "valid_to": null, "…": "…"}
+      ]
+    }
+  ]
+}
+```
 
 ### resolve_document
 
@@ -372,6 +402,38 @@ instead, which catches late and backdated corrections.
 for the text in force on `as_of`, which finds the late correction that
 changed an old answer. Pass `query` instead of `document` to check search
 hits, and `every_flip: true` for an answer that changed more than once.
+
+### lint_timeline
+
+Checks timelines for problems that resolve answers around without a word.
+Here a store-credit change in force from 1 Sep 2025 was recorded from v1
+instead of v2, so from that date the window is 30 days again:
+
+```json
+{"document": "refunds"}
+```
+
+```json
+{
+  "document": {"key": "refunds", "title": "Refund policy", "…": "…"},
+  "rules": ["same_effective_date", "never_in_force", "pin_on_withdrawn", "stale_draft"],
+  "counts": {"error": 0, "warning": 1, "info": 0},
+  "findings": [
+    {
+      "rule": "same_effective_date",
+      "severity": "warning",
+      "documents": ["refunds"],
+      "versions": [{"id": "33bda7…", "number": 2}, {"id": "1ee942…", "number": 3}],
+      "message": "v2 and v3 of 'refunds' are both in force from 2025-09-01 and neither descends from the other. v3 wins (published later), so v2 does not apply on any date from 2025-09-01, as known now.",
+      "hint": "If v3 replaces v2, record it as an edit of it (parent=v2); if both should apply, merge them; if one is a mistake, withdraw it."
+    }
+  ]
+}
+```
+
+Leave out `document` to check every document the scope sees, and pass
+`rules` to run only some. The rules are described in
+[History and integrity](history.md#check-the-timeline).
 
 ### list_scopes and list_documents
 
@@ -603,7 +665,7 @@ process instead, `recensio.mcp.build_server(ledger, ...)` returns it; see
 | `ModuleNotFoundError: mcp` or `sqlalchemy` | Install the extras: `recensio[sqlalchemy,mcp]` |
 | `no rc_documents table in that store. Found prefixes: kb_` | The store's tables carry a prefix: add `--prefix kb_` (or `RECENSIO_PREFIX=kb_`) |
 | The assistant finds nothing, and a new empty file appeared | A relative SQLite path resolved against the client's working directory. Use `sqlite:////absolute/path` |
-| Answers quote today's text for a past case | The assistant left out `as_of`. Ask with the date ("on 10 Aug 2025"); the tool descriptions already ask it to pass the case's date |
+| Answers quote today's text for a past case | The assistant left out `as_of`. Ask with the date ("on 10 Aug 2025"); the server instructions and the `as_of` parameter already ask it to pass the case's date |
 | `--key-env VAR: that variable is not set` | Set `VAR` in the client's `env` block (or `claude mcp add -e VAR=...`) |
 | `ingest` is an unknown tool | The server runs read-only. Add `--write` if you mean it |
 | `no collection 'kb' in /path/chroma. Found: ...` | Use one of the collection names listed, or fill the collection first (see [Dense search over Chroma](#dense-search-over-chroma)) |

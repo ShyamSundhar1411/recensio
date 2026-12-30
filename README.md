@@ -330,11 +330,12 @@ testing with the MCP Inspector: [the MCP guide](docs/mcp.md).
 
 | Tool | What an agent uses it for |
 |---|---|
-| `search(query, as_of)` | Passages in force on a given date, with version and why |
+| `search(query, as_of)` | Passages in force on a given date, with version and why; or over a date range with `start_date` and `end_date` |
 | `resolve_document(document, as_of, known_at)` | The whole text as it stood |
 | `document_history` · `diff_versions` | How a document changed |
 | `what_changed(since, until)` | Everything that changed in a window |
 | `bisect_answer(contains, document or query)` | When an answer changed, and which version or late correction did it |
+| `lint_timeline(document?)` | Same-date versions where neither corrects the other, versions that never applied, pins on withdrawn versions, stale drafts |
 | `impact(document, version)` | What a draft would touch, before publishing |
 | `attest(query, as_of)` | A verifiable evidence bundle for an answer |
 
@@ -369,7 +370,7 @@ Using `impact()` and `attest()` from Python is covered in
 | [Quickstart in 5 minutes](docs/quickstart.md) | Install, two versions, search as of two dates, `known_at`, wrap a Chroma retriever |
 | [When do you need Recensio?](docs/when-to-use.md) | When a date filter in your store is enough and when it is not, from the VersionQA benchmark |
 | [Recipes](docs/recipes.md) | Withdraw a wrong version, record a backdated correction, attest an answer |
-| [History and integrity](docs/history.md) | Verify the hash chain, bisect where an answer changed, changes over a date range |
+| [History and integrity](docs/history.md) | Verify the hash chain, bisect where an answer changed, changes over a date range, timeline lint |
 | [Expiry and links](docs/expiry-and-links.md) | Versions that end on a date of their own, links between documents, stale pins |
 | [Concepts](docs/concepts.md) | Documents, segments, versions, the DAG, resolution, the metadata schema |
 | [Integrating with your RAG](docs/integration.md) | Filter, post-filter or wrap; change sets and sinks; stores; HTTP; LangChain; customising |

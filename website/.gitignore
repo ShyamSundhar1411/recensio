@@ -27,3 +27,4 @@ next-env.d.ts
 # generated before each build
 /content/reference/
 /public/logo.svg
+/lib/roadmap.json

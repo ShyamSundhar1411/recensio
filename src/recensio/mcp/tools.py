@@ -17,6 +17,7 @@ from recensio.attest import attest as make_bundle
 from recensio.dag import LedgerError
 from recensio.impact import SavedQuery, impact
 from recensio.ledger import Edit, Ledger, NotFound
+from recensio.lifecycle import is_live
 from recensio.model import Document, Resolution, SegmentView, Version
 from recensio.retrieval.embed import Embedder, HashingEmbedder, cosine
 from recensio.retrieval.hit import Hit
@@ -177,7 +178,7 @@ async def scope_counts(ledger: Ledger) -> dict[str | None, int]:
 
 
 def _live(v: Version) -> bool:
-    return v.status == "published" and v.withdrawn_at is None
+    return is_live(v)
 
 
 class RecensioTools:
@@ -214,7 +215,7 @@ class RecensioTools:
         return out
 
     def today(self) -> date:
-        return self.ledger.clock().date()
+        return self.ledger.clock.today()
 
     async def version(
         self, ref: str, document: str | None = None, scope: str | None = None
@@ -560,7 +561,7 @@ class RecensioTools:
     @staticmethod
     def _events(v: Version, by: str, start: date, end: date) -> list[tuple[str, date]]:
         if by == "effective":
-            live = v.status == "published" and v.withdrawn_at is None
+            live = is_live(v)
             if live and start <= v.effective_from <= end:
                 return [("in_force", v.effective_from)]
             return []

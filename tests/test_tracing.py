@@ -23,7 +23,8 @@ def spans():
     exporter = InMemorySpanExporter()
     provider = TracerProvider()
     provider.add_span_processor(SimpleSpanProcessor(exporter))
-    tracing.instrument(provider)
+    # Most tests read the passages; the default captures none (tested below).
+    tracing.instrument(provider, capture_content="retrieval")
     yield exporter, provider
     tracing.uninstrument()
 
@@ -314,7 +315,7 @@ def test_capture_content_validation(spans):
 
 async def test_langfuse_only_sends_one_copy(spans):
     exporter, provider = spans
-    tracing.instrument(provider, backends=("langfuse",))
+    tracing.instrument(provider, capture_content="retrieval", backends=("langfuse",))
     ledger = await make_ledger()
     exporter.clear()
     await ledger.search("refund window", k=3, as_of=D(2025, 6, 1))
@@ -332,7 +333,7 @@ async def test_langfuse_only_sends_one_copy(spans):
 
 async def test_langsmith_only_keeps_retriever_documents(spans):
     exporter, provider = spans
-    tracing.instrument(provider, backends=["langsmith"])
+    tracing.instrument(provider, capture_content="retrieval", backends=["langsmith"])
     ledger = await make_ledger()
     exporter.clear()
     await ledger.search("refund window", k=3, as_of=D(2025, 6, 1))
@@ -361,7 +362,7 @@ def test_backends_validation(spans, monkeypatch):
         tracing.instrument(provider, backends=())
     monkeypatch.setenv("RECENSIO_TRACE_BACKENDS", "langfuse, generic")
     tracing.instrument(provider)
-    assert tracing._state.backends == {"langfuse", "generic"}
+    assert tracing.active().backend_names == {"langfuse", "generic"}
 
 
 async def test_dedupe_span_lists_what_was_collapsed(spans):

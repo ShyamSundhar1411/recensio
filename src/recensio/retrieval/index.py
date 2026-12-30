@@ -1,7 +1,7 @@
 """The vector index port, and a brute-force cosine implementation."""
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Protocol, Sequence
+from typing import Any, Mapping, Protocol, Sequence, runtime_checkable
 
 from recensio.filters import Filter, matches
 from recensio.retrieval.embed import cosine
@@ -15,6 +15,7 @@ class IndexHit:
     metadata: Mapping[str, Any]
 
 
+@runtime_checkable
 class VectorIndex(Protocol):
     async def upsert(
         self,
@@ -39,6 +40,15 @@ class VectorIndex(Protocol):
         ...
 
     async def count(self) -> int:
+        ...
+
+
+@runtime_checkable
+class MirrorIndex(VectorIndex, Protocol):
+    """A `VectorIndex` a `MirrorSink` can keep in step with the ledger: it can
+    also delete every record of a purged segment."""
+
+    async def delete_where_segment(self, segment_ids: Sequence[str]) -> None:
         ...
 
 

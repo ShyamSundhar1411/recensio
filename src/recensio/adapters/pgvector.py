@@ -23,6 +23,7 @@ from contextlib import asynccontextmanager
 from typing import Any, AsyncIterator, Sequence
 
 from recensio.adapters._base import MirrorSink, StoreRetriever, is_neutral
+from recensio.adapters.base import VectorStoreAdapter
 from recensio.filters import And, Filter, Or
 from recensio.retrieval.index import IndexHit
 
@@ -100,7 +101,13 @@ def _vector(v: Sequence[float]) -> str:
     return "[" + ",".join(repr(float(x)) for x in v) + "]"
 
 
-class PgVectorIndex:
+class PgVectorIndex(VectorStoreAdapter):
+    system = "postgresql"
+    translate = staticmethod(to_pgvector)
+
+    def collection_name(self) -> str | None:
+        return self.table
+
     def __init__(self, conn: Any, table: str = "recensio_records") -> None:
         self.conn = conn
         self.table = table
@@ -162,7 +169,7 @@ class PgVectorIndex:
         self._ready = bool(row and row[0])
         return self._ready
 
-    async def upsert(self, ids, vectors, texts, metadatas) -> None:
+    async def _upsert(self, ids, vectors, texts, metadatas) -> None:
         from psycopg import sql
         from psycopg.types.json import Jsonb
 
@@ -194,7 +201,7 @@ class PgVectorIndex:
         async with self._cursor() as cur:
             await cur.executemany(stmt, rows)
 
-    async def update_metadata(self, ids, metadatas) -> None:
+    async def _update_metadata(self, ids, metadatas) -> None:
         from psycopg import sql
         from psycopg.types.json import Jsonb
 
@@ -220,7 +227,7 @@ class PgVectorIndex:
                 )
                 await cur.executemany(stmt, rows)
 
-    async def delete(self, ids) -> None:
+    async def _delete(self, ids) -> None:
         from psycopg import sql
 
         ids = list(ids)
@@ -229,7 +236,7 @@ class PgVectorIndex:
             async with self._cursor() as cur:
                 await cur.execute(stmt, [ids])  # nosemgrep
 
-    async def delete_where_segment(self, segment_ids: Sequence[str]) -> None:
+    async def _delete_where_segment(self, segment_ids: Sequence[str]) -> None:
         from psycopg import sql
 
         if segment_ids and await self.exists():
@@ -239,7 +246,7 @@ class PgVectorIndex:
             async with self._cursor() as cur:
                 await cur.execute(stmt, [list(segment_ids)])  # nosemgrep
 
-    async def search_native(self, vector, k: int, where: Any = None) -> list[IndexHit]:
+    async def _search(self, vector, k: int, where: Any = None) -> list[IndexHit]:
         """`where`: a `recensio.filters` tree or a `(sql, params)` pair."""
         from psycopg import sql
 
@@ -268,10 +275,7 @@ class PgVectorIndex:
             hits.append(IndexHit(rid, float(score), text or "", md))
         return hits
 
-    async def query(self, vector, k, where: Filter | None = None) -> list[IndexHit]:
-        return await self.search_native(vector, k, to_pgvector(where))
-
-    async def count(self) -> int:
+    async def _count(self) -> int:
         from psycopg import sql
 
         if not await self.exists():

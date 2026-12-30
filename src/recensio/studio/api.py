@@ -22,11 +22,13 @@ from typing import Any, Awaitable, Callable, Iterable, Literal, Mapping
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
+from recensio.clock import SYSTEM_CLOCK
 from recensio.dag import InvalidOps, LedgerError
 from recensio.fastapi import build_router
 from recensio.filters import And, Cmp, Filter, Or, point_in_time
 from recensio.graph import Edge, KnowledgeGraph
 from recensio.ledger import Ledger, NotFound
+from recensio.lifecycle import is_draft, is_published, is_withdrawn
 from recensio.model import Document, Version
 from recensio.records import GLOBAL_TAG, OPEN_END, int_date
 from recensio.resolve import choose
@@ -186,11 +188,13 @@ def _channel_config(c: Any) -> dict[str, Any]:
     return out
 
 
-def _version_out(v: Version, pins: Mapping[str, list] | None = None) -> dict:
+def _version_out(
+    v: Version, pins: Mapping[str, list] | None = None, today: date | None = None
+) -> dict:
     d = v.model_dump(mode="json")
     if pins is not None:
         d["pins"] = [p.model_dump(mode="json") for p in pins.get(v.id, [])]
-    d["future"] = v.effective_from > date.today()
+    d["future"] = v.effective_from > (today or SYSTEM_CLOCK.today())
     return d
 
 
@@ -371,7 +375,7 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
             "presets": list(s.presets),
             "dense": s.dense_note,
             "attention": s.attention,
-            "today": date.today().isoformat(),
+            "today": ledger.clock.today().isoformat(),
             "range": {
                 "earliest": min((v.effective_from for v in published), default=None),
                 "latest": max((v.effective_from for v in published), default=None),
@@ -452,7 +456,7 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
                 }
                 if v.published_at:
                     events.append({**base, "kind": "publish", "at": v.published_at})
-                elif v.status == "draft":
+                elif is_draft(v):
                     events.append({**base, "kind": "draft", "at": v.recorded_at})
                 if v.withdrawn_at:
                     events.append(
@@ -496,9 +500,11 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
                 "edges": edge_count,
                 "edge_source": edge_source,
                 "pins": len(pins),
-                "drafts": sum(v.status == "draft" for v in versions),
-                "withdrawn": sum(v.withdrawn_at is not None for v in versions),
-                "future": sum(v.effective_from > date.today() for v in versions),
+                "drafts": sum(is_draft(v) for v in versions),
+                "withdrawn": sum(is_withdrawn(v) for v in versions),
+                "future": sum(
+                    v.effective_from > ledger.clock.today() for v in versions
+                ),
                 "snapshots": stats.snapshots,
             },
             "storage": {
@@ -538,7 +544,7 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
         pin_count: dict[str, int] = defaultdict(int)
         for p in await ledger.pins():
             pin_count[p.document_id] += 1
-        today = date.today()
+        today = ledger.clock.today()
         out = []
         for d in docs:
             vs = by_doc.get(d.id, [])
@@ -565,8 +571,8 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
                     "scope": d.scope,
                     "metadata": d.metadata,
                     "versions": len(vs),
-                    "drafts": sum(v.status == "draft" for v in vs),
-                    "withdrawn": sum(v.withdrawn_at is not None for v in vs),
+                    "drafts": sum(is_draft(v) for v in vs),
+                    "withdrawn": sum(is_withdrawn(v) for v in vs),
                     "overlays": sum(v.scope is not None for v in vs),
                     "pins": pin_count.get(d.id, 0),
                     "head": (
@@ -591,7 +597,7 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
                         (v.effective_from for v in vs), default=None
                     ),
                     "future": any(
-                        v.effective_from > today and v.status == "published" for v in vs
+                        v.effective_from > today and is_published(v) for v in vs
                     ),
                     "attention": bool(flagged),
                     "updated_at": max(
@@ -614,7 +620,7 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
         tombstones = await ledger.store.list_tombstones(d.id)
         return {
             "document": d.model_dump(mode="json"),
-            "versions": [_version_out(v, pin_map) for v in vs],
+            "versions": [_version_out(v, pin_map, ledger.clock.today()) for v in vs],
             "head_id": head.id if head else None,
             "pins": [p.model_dump(mode="json") for p in pins],
             "tombstones": [t.model_dump(mode="json") for t in tombstones],
@@ -638,7 +644,7 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
         v = await version_or_404(version_id, scope)
         segs = await ledger.materialise(v.id)
         return {
-            "version": _version_out(v),
+            "version": _version_out(v, today=ledger.clock.today()),
             "segments": [x.model_dump(mode="json") for x in segs],
         }
 
@@ -654,8 +660,8 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
             raise HTTPException(422, "versions of different documents")
         d = await ledger.diff(a.id, b.id)
         return {
-            "from": _version_out(a),
-            "to": _version_out(b),
+            "from": _version_out(a, today=ledger.clock.today()),
+            "to": _version_out(b, today=ledger.clock.today()),
             "a": [x.model_dump(mode="json") for x in await ledger.materialise(a.id)],
             "b": [x.model_dump(mode="json") for x in await ledger.materialise(b.id)],
             "added": [x.segment_id for x in d.added],
@@ -695,11 +701,11 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
                     "added": v.added,
                     "removed": v.removed,
                     "moved": v.moved,
-                    "future": v.effective_from > date.today(),
+                    "future": v.effective_from > ledger.clock.today(),
                 }
             )
         items.sort(key=lambda i: (i["effective_from"], i["document_key"], i["number"]))
-        return {"today": date.today(), "items": items}
+        return {"today": ledger.clock.today(), "items": items}
 
     # -- graph ------------------------------------------------------------------------
 
@@ -1053,7 +1059,8 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
         path = golden_path()
         scope = await resolve_scope(principal, body.scope)
         row: dict[str, Any] = {
-            "id": body.id or f"studio-{datetime.now().strftime('%Y%m%d-%H%M%S-%f')}",
+            "id": body.id
+            or f"studio-{ledger.clock.now().strftime('%Y%m%d-%H%M%S-%f')}",
             "query": body.query,
         }
         if body.as_of:
@@ -1190,7 +1197,7 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
     ):
         """Pins (what applications kept for audit), newest first, with what is in
         force now (or on `as_of`, as known at `known_at`) beside each one."""
-        as_of = as_of or date.today()
+        as_of = as_of or ledger.clock.today()
         docs = {d.id: d for d in await visible_docs(scope)}
         all_pins = [p for p in await ledger.pins() if p.document_id in docs]
         vmaps: dict[str, dict[str, Version]] = {}
@@ -1364,7 +1371,7 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
             v = await ledger.publish(version_id)
         except (InvalidOps, LedgerError) as e:
             raise HTTPException(422, str(e)) from e
-        return _version_out(v)
+        return _version_out(v, today=ledger.clock.today())
 
     @router.post("/versions/{version_id}/withdraw")
     async def withdraw(
@@ -1381,7 +1388,7 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
             out = await ledger.withdraw(version_id, body.reason, str(by), body.cascade)
         except (InvalidOps, LedgerError) as e:
             raise HTTPException(422, str(e)) from e
-        return [_version_out(v) for v in out]
+        return [_version_out(v, today=ledger.clock.today()) for v in out]
 
     # -- the existing knowledge router, reads only ----------------------------------------
 

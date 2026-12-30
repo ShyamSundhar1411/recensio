@@ -21,10 +21,10 @@ the text sent to the retriever; an explicit `as_of` leaves the text as is. Unres
 """
 
 import inspect
-import time
 from typing import Any, Literal
 
 from recensio import tracing
+from recensio.clock import Timer
 from recensio.eval.runner import Retrieved
 from recensio.query.parser import ParsedQuery, QueryParser
 from recensio.retrieval.channels import to_hit
@@ -87,7 +87,7 @@ class ExpandingRetriever:
             return out
 
     async def _search(self, query: str, k: int = 8, **kw: Any) -> Retrieved:
-        t0 = time.perf_counter()
+        timer = Timer.started()
         parsed = self.parser.parse(query)
         self.last = parsed
         text = parsed.text
@@ -98,7 +98,7 @@ class ExpandingRetriever:
         expanded = " ".join(
             [text, *(e.term for e in parsed.expansions if e.weight >= self.min_weight)]
         ).strip()
-        parse_ms = (time.perf_counter() - t0) * 1000
+        parse_ms = timer.stop()
         if expanded == text:
             hits, stages = await _call(self.inner, text, k, kw)
         elif self.mode == "append":

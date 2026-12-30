@@ -13,14 +13,19 @@ the whole history to backfill or rebuild an index.
 
 import asyncio
 import inspect
+import logging
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any, Awaitable, Callable, Literal, Protocol
+from typing import Any, Awaitable, Callable, Literal, Protocol, runtime_checkable
 
+from recensio import tracing
 from recensio.graph import Edge
+from recensio.logging import log_extra
 from recensio.records import Record, scope_tag
 from recensio.retrieval.embed import Embedder
 from recensio.retrieval.index import VectorIndex
+
+logger = logging.getLogger(__name__)
 
 ChangeKind = Literal["publish", "withdraw", "purge", "evict", "restore"]
 
@@ -84,6 +89,7 @@ class ChangeSet:
         }
 
 
+@runtime_checkable
 class ChangeSink(Protocol):
     async def apply(self, change: ChangeSet) -> None:
         ...
@@ -139,6 +145,54 @@ class IndexSink:
 
 
 async def apply_all(sinks: list[ChangeSink], changes: list[ChangeSet]) -> None:
+    """Apply each change set to every sink, concurrently.
+
+    The ledger has already committed the change: a sink that fails is logged
+    (with the change and version ids) and the first failure is raised once
+    every sink has finished with the change set.
+    """
     for change in changes:
-        if not change.is_empty():
-            await asyncio.gather(*(s.apply(change) for s in sinks))
+        if change.is_empty() or not sinks:
+            continue
+        attrs = {
+            "change.kind": change.kind,
+            "version.id": change.version_id or None,
+            "sinks": len(sinks),
+            "added": len(change.added),
+            "updated": len(change.updated),
+            "removed": len(change.removed),
+        }
+        with tracing.span("recensio.sinks", "span", attrs) as span:
+            out = await asyncio.gather(
+                *(s.apply(change) for s in sinks), return_exceptions=True
+            )
+            tracing.set_attrs(
+                span, {"failed": sum(isinstance(e, BaseException) for e in out)}
+            )
+        failed = [(s, e) for s, e in zip(sinks, out) if isinstance(e, BaseException)]
+        for sink, exc in failed:
+            logger.error(
+                "change sink failed; the version is committed, replay the sink",
+                exc_info=exc,
+                extra=log_extra(
+                    sink=type(sink).__name__,
+                    change_id=change.id,
+                    change_kind=change.kind,
+                    document_id=change.document_id or None,
+                    version_id=change.version_id or None,
+                    error_type=type(exc).__name__,
+                ),
+            )
+        if failed:
+            raise failed[0][1]
+        logger.debug(
+            "change applied",
+            extra=log_extra(
+                change_id=change.id,
+                change_kind=change.kind,
+                sinks=len(sinks),
+                added=len(change.added),
+                updated=len(change.updated),
+                removed=len(change.removed),
+            ),
+        )

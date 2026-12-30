@@ -39,7 +39,11 @@ PAGES: list[tuple[str, str, list[str]]] = [
         "Segmenters and diff",
         ["recensio.segment", "recensio.diff", "recensio.keys"],
     ),
-    ("versions", "Versions and resolution", ["recensio.dag", "recensio.resolve"]),
+    (
+        "versions",
+        "Versions and resolution",
+        ["recensio.dag", "recensio.resolve", "recensio.lifecycle"],
+    ),
     (
         "retrieval",
         "Retrieval",
@@ -91,14 +95,25 @@ PAGES: list[tuple[str, str, list[str]]] = [
             "recensio.query.stopwords",
         ],
     ),
-    ("tracing", "Tracing", ["recensio.tracing"]),
+    ("tracing", "Tracing", ["recensio.tracing", "recensio.telemetry"]),
+    ("logging", "Logging", ["recensio.logging"]),
+    (
+        "runtime",
+        "Clock and defaults",
+        ["recensio.clock", "recensio.defaults"],
+    ),
     ("graph", "Graph and entities", ["recensio.graph", "recensio.extract"]),
     ("filters", "Filters", ["recensio.filters"]),
     ("sinks", "Change sets and sinks", ["recensio.changes", "recensio.store.edges"]),
     (
         "stores",
         "Stores",
-        ["recensio.store.base", "recensio.store.memory", "recensio.store.sqlalchemy"],
+        [
+            "recensio.store.base",
+            "recensio.store.memory",
+            "recensio.store.sqlalchemy",
+            "recensio.store.traced",
+        ],
     ),
     ("retention", "Retention and archive", ["recensio.retention", "recensio.archive"]),
     (
@@ -115,6 +130,7 @@ PAGES: list[tuple[str, str, list[str]]] = [
         "adapters",
         "Adapters",
         [
+            "recensio.adapters.base",
             "recensio.adapters.chroma",
             "recensio.adapters.qdrant",
             "recensio.adapters.lancedb",

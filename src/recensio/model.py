@@ -8,17 +8,19 @@ as known at a time".
 
 import uuid
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+
+from recensio.clock import utcnow as _clock_utcnow
 
 Status = Literal["draft", "published", "withdrawn"]
 OpKind = Literal["add", "remove", "move"]
 
 
-def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+# Kept here for compatibility; time comes from recensio.clock.
+utcnow = _clock_utcnow
 
 
 def new_id() -> str:
@@ -84,6 +86,26 @@ class Version(BaseModel):
     ops_since_snapshot: int = 0
     # Set on a version that absorbed squashed predecessors during compaction.
     compacted: dict[str, Any] | None = None
+
+    # Lifecycle predicates (see recensio.lifecycle).
+    @property
+    def is_live(self) -> bool:
+        """Published and not withdrawn."""
+        from recensio.lifecycle import is_live
+
+        return is_live(self)
+
+    @property
+    def is_draft(self) -> bool:
+        from recensio.lifecycle import is_draft
+
+        return is_draft(self)
+
+    @property
+    def is_withdrawn(self) -> bool:
+        from recensio.lifecycle import is_withdrawn
+
+        return is_withdrawn(self)
 
 
 class Pin(BaseModel):

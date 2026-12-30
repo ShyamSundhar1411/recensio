@@ -8,14 +8,18 @@ Or from a shell: `python -m recensio.mcp --store sqlite:///kb.sqlite`.
 """
 
 import functools
-from typing import Any, Callable, Mapping
+import logging
+from typing import Any, Callable, Mapping, Sequence
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
+from recensio import tracing
+from recensio.clock import Timer
 from recensio.dag import LedgerError
 from recensio.ledger import Ledger
+from recensio.logging import LogSink, attach, log_extra
 from recensio.mcp.tools import (
     DESCRIPTIONS,
     INSTRUCTIONS,
@@ -26,6 +30,8 @@ from recensio.mcp.tools import (
 )
 from recensio.retrieval.embed import Embedder
 from recensio.retrieval.pipeline import Pipeline
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["DESCRIPTIONS", "INSTRUCTIONS", "build_server", "scopes_note"]
 
@@ -49,14 +55,50 @@ def scopes_note(counts: Mapping[str | None, int]) -> str:
 def _guard(fn: Callable[..., Any]) -> Callable[..., Any]:
     """Turn ledger errors into tool errors the agent can read and correct."""
 
+    name = getattr(fn, "__name__", "tool")
+
     @functools.wraps(fn)
     async def call(*args: Any, **kwargs: Any) -> Any:
+        timer = Timer.started()
         try:
-            return await fn(*args, **kwargs)
+            out = await _call_tool(fn, name, args, kwargs)
         except (LedgerError, ValueError) as e:
+            logger.debug(
+                "tool call refused",
+                extra=log_extra(
+                    tool=name, error_type=type(e).__name__, duration_ms=timer.ms
+                ),
+            )
             raise ToolError(f"{type(e).__name__}: {e}") from e
+        except Exception as e:
+            logger.exception(
+                "tool call failed",
+                extra=log_extra(
+                    tool=name, error_type=type(e).__name__, duration_ms=timer.ms
+                ),
+            )
+            raise
+        logger.debug(
+            "tool call", extra=log_extra(tool=name, duration_ms=round(timer.ms, 3))
+        )
+        return out
 
     return call
+
+
+async def _call_tool(fn: Callable[..., Any], name: str, args: Any, kwargs: Any) -> Any:
+    """Run a tool, inside an `execute_tool <name>` span when tracing (the
+    GenAI and MCP semantic conventions). Its arguments are recorded only
+    with capture_content="all": they can hold queries and document text."""
+    owner = getattr(fn, "__self__", None)
+    ledger = getattr(owner, "ledger", None)
+    with tracing.use(getattr(ledger, "telemetry", None)):
+        if not tracing.enabled():
+            return await fn(*args, **kwargs)
+        attrs = {"tool": name, "mcp.method": "tools/call"}
+        payload = kwargs if kwargs and tracing.captures("all") else None
+        with tracing.span(f"execute_tool {name}", "tool", attrs, payload):
+            return await fn(*args, **kwargs)
 
 
 def build_server(
@@ -70,6 +112,7 @@ def build_server(
     instructions: str | None = None,
     scopes: Mapping[str | None, int] | None = None,
     embedder: Embedder | None = None,
+    log_sinks: Sequence[LogSink] = (),
 ) -> MCPServer:
     """An MCP server exposing the ledger to agents.
 
@@ -82,8 +125,12 @@ def build_server(
     `scopes` (scope -> document count, None for unscoped; see
     `recensio.mcp.tools.scope_counts`) are named in the instructions.
     `embedder` ranks hits when a search without a scope covers every scope
-    (default: the hashing embedder).
+    (default: the hashing embedder). `log_sinks` are attached to the
+    `recensio` logger (`recensio.logging.attach`) when the server is built.
+    Tracing follows the ledger's `telemetry` (or the process-wide one).
     """
+    for sink in log_sinks:
+        attach(sink)
     tools = RecensioTools(
         ledger,
         scope_resolver=scope_resolver,

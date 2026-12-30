@@ -1,7 +1,7 @@
 """The storage port. Adapters: MemoryStore, SqlAlchemyStore."""
 
 from datetime import datetime
-from typing import Iterable, Protocol
+from typing import Iterable, Protocol, runtime_checkable
 
 from recensio.model import Document, Op, Pin, Placed, SegmentRecord, Tombstone, Version
 
@@ -16,6 +16,7 @@ class WriteConflict(Exception):
     """
 
 
+@runtime_checkable
 class LedgerStore(Protocol):
     # documents
     async def add_document(self, doc: Document) -> None:

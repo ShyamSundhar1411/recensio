@@ -36,6 +36,7 @@ Python 3.11 or later. The core depends only on `pydantic`. Optional extras:
 | `lancedb` | LanceDB sink, retriever and filter |
 | `pgvector` | PostgreSQL + pgvector sink, retriever and filter (psycopg 3) |
 | `otel` | OpenTelemetry tracing |
+| `sentry` | A log sink that sends Recensio's log records to Sentry |
 
 ```bash
 pip install "recensio[sqlalchemy,mcp]"

@@ -25,7 +25,9 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from pydantic import BaseModel, Field
 
+from recensio import tracing
 from recensio.ledger import Ledger, NotFound
+from recensio.lifecycle import VersionStatus
 from recensio.model import Document, SegmentRecord, SegmentView, Version
 from recensio.records import Record, record_id
 from recensio.resolve import choose, visible
@@ -233,11 +235,15 @@ def _timelines(
 ) -> tuple[dict[str, Version], dict[str, Version]]:
     """The document without the target, and with it published."""
     hidden = target.model_copy(
-        update={"status": "draft", "published_at": None, "withdrawn_at": None}
+        update={
+            "status": VersionStatus.DRAFT.value,
+            "published_at": None,
+            "withdrawn_at": None,
+        }
     )
     shown = target.model_copy(
         update={
-            "status": "published",
+            "status": VersionStatus.PUBLISHED.value,
             "published_at": target.published_at or now,
             "withdrawn_at": None,
         }
@@ -535,6 +541,59 @@ async def impact(
     version's `effective_from` (shifted by its `offset_days`), with `pipeline`
     (default: `hybrid_graph()`).
     """
+    own = getattr(ledger, "telemetry", None)
+    with tracing.use(own):
+        if not tracing.enabled():
+            return await _impact(
+                ledger,
+                document_id,
+                draft_or_version_id,
+                scope,
+                saved_queries,
+                hops,
+                pipeline,
+            )
+        attrs = {
+            "document": document_id,
+            "version.id": draft_or_version_id,
+            "scope": scope,
+            "hops": hops,
+            "saved_queries": len(saved_queries or ()),
+        }
+        with tracing.span("recensio.impact", "span", attrs) as s:
+            report = await _impact(
+                ledger,
+                document_id,
+                draft_or_version_id,
+                scope,
+                saved_queries,
+                hops,
+                pipeline,
+            )
+            tracing.set_attrs(
+                s,
+                {
+                    "added": len(report.added),
+                    "removed": len(report.removed),
+                    "moved": len(report.moved),
+                    "entities": len(report.entities),
+                    "neighbours": len(report.neighbours),
+                    "pins": len(report.pins),
+                    "queries": len(report.queries),
+                },
+            )
+            return report
+
+
+async def _impact(
+    ledger: Ledger,
+    document_id: str,
+    draft_or_version_id: str,
+    scope: str | None,
+    saved_queries: Sequence[str | SavedQuery | Mapping[str, Any]] | None,
+    hops: int,
+    pipeline: Pipeline | None,
+) -> ImpactReport:
     doc = await ledger.get_document(document_id, scope)
     target = await ledger.get_version(draft_or_version_id)
     if target.document_id != doc.id:

@@ -23,7 +23,7 @@ import asyncio
 import os
 from typing import Any
 
-from recensio.cli import add_dense_args, dense, say
+from recensio.cli import add_dense_args, add_log_args, dense, say, setup_logging
 from recensio.ledger import Ledger
 from recensio.store import MemoryStore
 
@@ -151,6 +151,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Sign evidence bundles with the key in this environment variable",
     )
     add_dense_args(p)
+    add_log_args(p)
     return p.parse_args(argv)
 
 
@@ -206,7 +207,9 @@ async def serve(args: argparse.Namespace) -> None:
 
 
 def main(argv: list[str] | None = None) -> None:
-    asyncio.run(serve(parse_args(argv)))
+    args = parse_args(argv)
+    setup_logging(args.log_level)
+    asyncio.run(serve(args))
 
 
 if __name__ == "__main__":

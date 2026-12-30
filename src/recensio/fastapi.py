@@ -7,6 +7,7 @@ global. `auth_dependency` guards every write. Errors map to 404 (not found),
 409 (not the head, merge conflict, exists) and 422 (invalid ops).
 """
 
+import logging
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Callable, Literal
@@ -14,12 +15,25 @@ from typing import Any, Callable, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from recensio import tracing
 from recensio.dag import InvalidOps, MergeConflict
 from recensio.ledger import DocumentExists, Edit, HeadConflict, Ledger, NotFound
+from recensio.logging import log_extra
 from recensio.model import Diff, Document, Pin, Resolution, Version
 from recensio.retention import CompactionPlan, LedgerStats, RetentionPolicy
 from recensio.retrieval.hit import Hit
 from recensio.segment import ExternalChunks
+
+logger = logging.getLogger(__name__)
+
+
+def _refused(endpoint: str, exc: Exception, status: int) -> None:
+    logger.debug(
+        "request refused",
+        extra=log_extra(
+            endpoint=endpoint, status=status, error_type=type(exc).__name__
+        ),
+    )
 
 
 class Head(BaseModel):
@@ -137,14 +151,22 @@ def build_router(
     Actor = Depends(actor_dependency or system)
 
     def guard(fn):
+        name = getattr(fn, "__name__", "endpoint")
+
         async def call(*args, **kwargs):
             try:
-                return await fn(*args, **kwargs)
+                with tracing.use(ledger.telemetry), tracing.span(
+                    f"recensio.http.{name}", "span", {"endpoint": name}
+                ):
+                    return await fn(*args, **kwargs)
             except NotFound as e:
+                _refused(name, e, 404)
                 raise HTTPException(404, str(e)) from e
             except (HeadConflict, MergeConflict, DocumentExists) as e:
+                _refused(name, e, 409)
                 raise HTTPException(409, str(e)) from e
             except InvalidOps as e:
+                _refused(name, e, 422)
                 raise HTTPException(422, str(e)) from e
 
         return call

@@ -19,6 +19,28 @@ def say(message: str) -> None:
     sys.stderr.write(message + "\n")
 
 
+def add_log_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument(
+        "--log-level",
+        default=os.environ.get("RECENSIO_LOG_LEVEL", "WARNING"),
+        choices=["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"],
+        type=str.upper,
+        help="Recensio's log records at this level and above go to stderr "
+        "(default WARNING, env RECENSIO_LOG_LEVEL)",
+    )
+
+
+def setup_logging(level: str = "WARNING") -> Any:
+    """Send the `recensio` logger's records to stderr, one line each.
+
+    Only the command-line entry points call this; the library itself adds no
+    handlers. Returns the handler (see `recensio.logging.detach`).
+    """
+    from recensio.logging import StdlibSink, attach
+
+    return attach(StdlibSink(), level)
+
+
 def load(spec: str) -> Any:
     """The object named by `module:attribute` (dots allowed after the colon)."""
     module, _, attr = spec.partition(":")

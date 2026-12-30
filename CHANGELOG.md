@@ -7,9 +7,9 @@ Each release has a one-line headline, **Why** it was made, its **API changes** (
 signatures added, changed or removed; "None" when there are none) and the full
 **Changes**. The docs site shows the same entries with a release timeline.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-30
 
-> Concurrent writers no longer fork a document or duplicate version numbers, a crash can no longer leave a document without a version, and a 1M-version benchmark on SQLite and Postgres
+> Concurrent writers no longer fork a document or duplicate version numbers, a crash can no longer leave a document without a version, a 1M-version benchmark on SQLite and Postgres, and observability done properly: no document text in traces by default, semantic-convention spans across the public surface, pluggable telemetry backends and log sinks, one base class for vector store adapters, and time, lifecycles and defaults each in one place
 
 ### Why
 
@@ -23,6 +23,18 @@ of one key all succeeded, and a process killed between the two left a
 document with no version. Two processes adding the same segment text at
 once failed with a unique violation on Postgres.
 
+An audit of tracing, logging and the integration seams found that traces
+carried queries and retrieved passages unless the application opted out,
+that spans used vendor attributes but no OpenTelemetry semantic
+conventions and missed storage, adapters, MCP, HTTP, diff, impact,
+compaction and withdrawals, and that the library hardly logged at all (no
+`NullHandler`, nothing when a change sink failed after a version was
+committed). Vendor attribute sets were written inline in the span code; the
+Chroma sink was a copy of the shared mirror sink; time was read with
+`date.today()` and `datetime.now()` in several modules, bypassing the
+ledger's clock; version status was compared with string literals in four
+packages; and defaults were built inside each constructor.
+
 ### API changes
 
 - Added: `LedgerStore.add_version(version, ops, segments, document=None)`:
@@ -34,6 +46,54 @@ once failed with a unique violation on Postgres.
 - Changed: a revision whose parent stopped being the head while it was
   being written raises `HeadConflict` (unless `branch=True`), instead of
   forking the document.
+- Changed: tracing records no query or document text by default:
+  `capture_content` defaults to `"none"` (was `"retrieval"`). Pass
+  `capture_content="retrieval"` or set `RECENSIO_TRACE_CONTENT=retrieval`
+  for the old behaviour.
+- Changed: `tracing.instrument(...)` returns the process-wide `Telemetry`,
+  and `backends=` also accepts `TelemetryBackend` instances and classes. The
+  default backends add `"otel"` (OpenTelemetry semantic conventions);
+  `tracing.BACKENDS` lists five names.
+- Changed: a revision without a parent and no `effective_from`, Studio's
+  "today" and the query parser's default "today" use the ledger's clock (or
+  the system clock) in UTC, instead of the host's local date.
+- Changed: `recensio.changes.apply_all` lets every sink finish with a change
+  set, logs each failure, then raises the first (it raised while other sinks
+  were still running).
+- Changed: `publish` and `withdraw` raise `IllegalTransition` (a subclass of
+  `InvalidOps`, same messages) for a move the lifecycle does not allow.
+- Added: `recensio.clock`: `Clock`, `SystemClock`, `FixedClock`,
+  `ManualClock`, `CallableClock`, `as_clock`, `SYSTEM_CLOCK`, `utcnow`,
+  `Timer`. `Ledger(clock=)` also takes a `Clock`; `ledger.clock` is always a
+  `Clock` (callable, so `ledger.clock()` still works).
+- Added: `recensio.telemetry`: `TelemetryBackend`, `OTelBackend`,
+  `GenericBackend`, `LangfuseBackend`, `LangSmithBackend`,
+  `OpenInferenceBackend`, `SpanKind`, `ContentCapture`, `register_backend`,
+  `get_backend`, `backend_names`, `resolve_backends`, `DEFAULT_BACKENDS`.
+- Added: `recensio.tracing.Telemetry`, `active()`, `use()`, `embed()`,
+  `traced()`, `scoped()`; `Ledger(telemetry=)`.
+- Added: `recensio.logging`: `LogSink`, `LogEvent`, `SinkHandler`,
+  `StdlibSink`, `SentrySink`, `attach`, `detach`, `log_extra`, `trace_ids`;
+  the `sentry` extra; `--log-level` on `python -m recensio.mcp`,
+  `python -m recensio.studio` and `python -m recensio.eval`.
+- Added: `recensio.adapters.base`: `Connection`, `VectorStoreAdapter`,
+  `MirrorSink`, `StoreRetriever`, `is_neutral` (the last three still import
+  from `recensio.adapters._base`). `QdrantIndex`, `LanceDBIndex`,
+  `PgVectorIndex` and `ChromaIndex` subclass `VectorStoreAdapter` and gain
+  `search_native`, `connect`, `close`, `health` and `async with`;
+  `ChromaSink` subclasses `MirrorSink`. Constructors are unchanged.
+- Added: `recensio.retrieval.MirrorIndex`; `LedgerStore`, `VectorIndex`,
+  `Embedder`, `ChangeSink`, `Segmenter`, `EntityExtractor`, `Channel` and
+  `Searchable` are `runtime_checkable`.
+- Added: `recensio.store.traced.TracedStore`; the ledger sends its store
+  calls through one (`ledger.store` is still the store you passed).
+- Added: `recensio.lifecycle`: `VersionStatus`, `OpType`, `ChangeType`,
+  `TRANSITIONS`, `IllegalTransition`, `transition`, `check_transition`,
+  `can_transition`, `status_of`, `initial_status`, `is_live`, `is_draft`,
+  `is_published`, `is_withdrawn`; `Version.is_live`, `Version.is_draft`,
+  `Version.is_withdrawn`.
+- Added: `recensio.defaults`: `Defaults`, `DEFAULTS`; `Ledger(defaults=)`,
+  `evaluate(clock=, timer=)`, `build_server(log_sinks=)`.
 - Removed: none.
 
 ### Changes
@@ -54,6 +114,26 @@ once failed with a unique violation on Postgres.
 - Benchmark: `benchmarks/scale/`, 1M versions on SQLite and Postgres, and
   pgvector queries with the point-in-time filter pushed down. Docs: "Scale
   and durability" in the performance guide.
+- Tracing: new spans for withdraw, pin, diff, stats, compaction, restore,
+  replay, explain, impact, segmenting, entity extraction, embedder calls,
+  change sinks, every store call (`recensio.store.<operation>`), vector
+  store adapter calls (`recensio.index.<operation>`), MCP tool calls
+  (`execute_tool <tool>`) and FastAPI endpoints. Spans carry `gen_ai.*`,
+  `db.*`, `mcp.*` and `error.type` attributes, skip attribute work when a
+  sampler drops them, and OpenTelemetry is still never imported until
+  `instrument()`.
+- Logging: the `recensio` logger gets a `NullHandler`; modules log
+  versions written, write conflicts, storage alerts, compaction, replay,
+  failing change sinks, refused filter pushdown, adapter calls and failed
+  health checks, MCP tool calls and refused HTTP requests, with ids, counts
+  and durations as fields (and `trace_id` / `span_id` when a span is
+  active), never document text.
+- Every duration and timestamp the package reads goes through
+  `recensio.clock`; a test fails if a module reads the system time directly.
+- Docs: tracing (content default, semantic conventions, telemetry
+  backends, per-ledger telemetry), a new Logging page, a new Extending
+  Recensio page (clock and timer, lifecycle, defaults, the seams), and
+  "Writing your own adapter" in the integrations guide.
 
 ## [0.3.1] - 2026-12-27
 

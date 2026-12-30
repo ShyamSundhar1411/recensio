@@ -20,12 +20,13 @@ per-intent settings (keyed by `QueryParser` intent) and is not used yet.
 import hashlib
 import json
 import warnings
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Iterable, Sequence
 
 from pydantic import BaseModel, Field
 
+from recensio.clock import SYSTEM_CLOCK
 from recensio.eval.golden import GoldenQuery
 from recensio.plan.cost import CostOptimizer
 from recensio.plan.model import Plan
@@ -250,7 +251,7 @@ async def _score(
         split=Split(by="", dev_fraction=0.5, seed=0, dev=[], test=[]),
         golden_hash="",
         corpus_fingerprint="",
-        created_at=datetime.now(timezone.utc),
+        created_at=SYSTEM_CLOCK.now(),
     )
     opt = Tuned(stub)
     with warnings.catch_warnings():
@@ -357,7 +358,7 @@ async def tune(
         golden_hash=golden_hash(golden),
         corpus_fingerprint=corpus_fingerprint(corpus),
         recensio_version=__version__,
-        created_at=datetime.now(timezone.utc),
+        created_at=SYSTEM_CLOCK.now(),
     )
 
 

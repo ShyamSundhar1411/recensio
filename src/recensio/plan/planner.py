@@ -7,12 +7,12 @@ into an ordinary `Pipeline`. With `optimizer=None` none of this runs.
 """
 
 import math
-import time
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 from datetime import datetime
 from typing import Any, Callable, Protocol
 
 from recensio import tracing
+from recensio.clock import Timer
 from recensio.filters import AsOf
 from recensio.plan.model import Analysis, CacheUse, ChannelActual, Decision, Plan, Scan
 from recensio.retrieval.channels import Channel, Context
@@ -407,9 +407,9 @@ async def execute(
     if not analyze and observe is None:
         return await pipe.search(plan.query, plan.k, **kw)
     trace = SearchTrace(probe_withheld=analyze)
-    t0 = time.perf_counter()
-    hits = await pipe.search(plan.query, plan.k, trace=trace, **kw)
-    total = (time.perf_counter() - t0) * 1000
+    with Timer() as timer:
+        hits = await pipe.search(plan.query, plan.k, trace=trace, **kw)
+    total = timer.ms
     if observe is not None:
         observe(plan, trace)
     if not analyze:

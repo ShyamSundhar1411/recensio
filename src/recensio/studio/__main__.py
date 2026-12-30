@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from recensio.cli import add_dense_args, dense, load, say
+from recensio.cli import add_dense_args, add_log_args, dense, load, say, setup_logging
 from recensio.mcp.__main__ import DEFAULT_PREFIX, open_existing
 from recensio.studio.api import DEFAULT_ATTENTION
 
@@ -55,6 +55,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Table prefix of the store (default rc_, env RECENSIO_PREFIX)",
     )
     add_dense_args(p)
+    add_log_args(p)
     p.add_argument(
         "--extractor",
         help="module:attribute, an entity extractor (or a factory returning one)",
@@ -201,6 +202,7 @@ async def serve(args: argparse.Namespace) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
+    setup_logging(args.log_level)
     problem = check_exposure(args)
     if problem:
         say(f"recensio.studio: {problem}")

@@ -6,18 +6,23 @@ with `seeded = True` run after the others and see their fused hits in
 """
 
 import inspect
+import logging
 import warnings
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Mapping, Protocol, Sequence
+from typing import Any, Mapping, Protocol, Sequence, runtime_checkable
 
+from recensio import tracing
 from recensio.filters import AsOf, Filter, matches, translator
 from recensio.graph import Edge
+from recensio.logging import log_extra
 from recensio.records import Record
 from recensio.retrieval.corpus import Corpus
 from recensio.retrieval.embed import Embedder
 from recensio.retrieval.hit import Hit
 from recensio.retrieval.index import VectorIndex
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -47,6 +52,7 @@ class Context:
         return matches(self.filter(), record.flat())
 
 
+@runtime_checkable
 class Channel(Protocol):
     name: str
 
@@ -143,7 +149,7 @@ class Dense:
         index = self.index
         if index is None:
             index = await _require(ctx).dense_index(self.embedder)
-        vector = (await self.embedder.embed([query]))[0]
+        vector = (await tracing.embed(self.embedder, [query]))[0]
         where = ctx.filter() if self.prefilter else None
         results = await index.query(vector, ctx.limit, where)
         hits = []
@@ -234,6 +240,7 @@ class Graph:
         return hits[: ctx.limit]
 
 
+@runtime_checkable
 class Searchable(Protocol):
     async def search(self, query: str, k: int) -> Sequence[Any]:
         ...
@@ -372,6 +379,10 @@ class External:
                 # "auto" never does worse than post-filtering: a store that
                 # refuses the filter is searched without it from now on.
                 self._refused = True
+                logger.warning(
+                    "store refused the pushed-down filter; post-filtering instead",
+                    extra=log_extra(channel=self.name, error_type=type(exc).__name__),
+                )
                 warnings.warn(
                     f"{self.name}: the store refused the pushed-down filter "
                     f"({type(exc).__name__}: {exc}); post-filtering instead",

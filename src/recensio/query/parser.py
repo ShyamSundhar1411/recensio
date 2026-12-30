@@ -33,6 +33,7 @@ from typing import Any, Callable, Iterable, Literal, Sequence
 
 from recensio import tracing
 from recensio.extract import QUERY, EntityExtractor
+from recensio.lifecycle import is_published
 from recensio.query.lexicon import Expansion, HierarchyExpander, Lexicon
 from recensio.query.timeparse import TimeExpr, TimeParser, add_months
 from recensio.retrieval.bm25 import STOP, Tokenizer
@@ -641,9 +642,7 @@ async def resolve_relative(
             doc = await _named_document(ledger, parsed.text, scope)
         if doc is None:
             continue
-        published = [
-            v for v in await ledger.versions(doc.id, scope) if v.status == "published"
-        ]
+        published = [v for v in await ledger.versions(doc.id, scope) if is_published(v)]
         changes = [v.effective_from for v in published if v.parents]
         first = min((v.effective_from for v in published), default=None)
         got = resolve_change(t, changes, today=today, first=first)

@@ -14,7 +14,9 @@
 The `Ledger` methods of the same names are the entry points.
 """
 
+import copy
 import inspect
+import weakref
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import Enum
@@ -30,6 +32,7 @@ from recensio.retrieval.hit import Hit
 
 if TYPE_CHECKING:  # pragma: no cover
     from recensio.ledger import Ledger
+    from recensio.retrieval.corpus import Corpus
 
 Point = Union[date, datetime]
 
@@ -144,6 +147,32 @@ def in_range(start: date, end: date) -> Any:
     )
 
 
+LineageKey = tuple[str, str]
+
+# Each corpus's whole records by lineage, built on first use. A corpus is
+# immutable and cached by the ledger, so the index lives as long as it does.
+_lineage_index: "weakref.WeakKeyDictionary[Corpus, dict[LineageKey, list[Record]]]"
+_lineage_index = weakref.WeakKeyDictionary()
+
+
+def _lineages(corpus: "Corpus") -> dict[LineageKey, list[Record]]:
+    index = _lineage_index.get(corpus)
+    if index is None:
+        index = {}
+        seen: set[str] = set()
+        for rec in [*corpus.whole.values(), *corpus.records.values()]:
+            if rec.window_of or rec.id in seen:
+                continue
+            seen.add(rec.id)
+            index.setdefault(_lineage_key(rec), []).append(rec)
+        _lineage_index[corpus] = index
+    return index
+
+
+def _lineage_key(rec: Record) -> LineageKey:
+    return (rec.document_id, rec.order_key or rec.segment_id)
+
+
 async def search_range(
     ledger: "Ledger",
     query: str,
@@ -169,11 +198,21 @@ async def search_range(
             or record.valid_from < record.valid_to
         ) and matches(keep, record.flat())
 
-    groups: dict[tuple[str, str], Lineage] = {}
+    # No dedupe: it would merge a passage's versions into one hit, and they
+    # are what a lineage collects.
+    pipe = copy.copy(ledger._default_pipeline())
+    pipe.dedupe = None
+    groups: dict[LineageKey, Lineage] = {}
     fetch = max(k * 4, 16)
     while True:
         hits = await ledger.search(
-            query, fetch, as_of=None, scope=scope, known_at=known_at, track=False
+            query,
+            fetch,
+            as_of=None,
+            scope=scope,
+            known_at=known_at,
+            pipeline=pipe,
+            track=False,
         )
         for h in hits:
             rec = corpus.record(h.id)
@@ -181,8 +220,7 @@ async def search_range(
                 continue
             rec = whole(rec)
             lineage = groups.setdefault(
-                (rec.document_id, rec.order_key or rec.segment_id),
-                Lineage(rec.document_id, rec.document_key, h.score),
+                _lineage_key(rec), Lineage(rec.document_id, rec.document_key, h.score)
             )
             lineage.score = max(lineage.score, h.score)
             lineage.hits.append(h)
@@ -190,18 +228,11 @@ async def search_range(
             break
         fetch *= 4
     best = sorted(groups.items(), key=lambda kv: -kv[1].score)[:k]
-    members: dict[tuple[str, str], list[Record]] = {key: [] for key, _ in best}
-    seen: set[str] = set()
-    for rec in list(corpus.whole.values()) + list(corpus.records.values()):
-        if rec.window_of or rec.id in seen or not ok(rec):
-            continue
-        key = (rec.document_id, rec.order_key or rec.segment_id)
-        if key in members:
-            seen.add(rec.id)
-            members[key].append(rec)
+    index = _lineages(corpus)
     out = []
     for key, lineage in best:
-        lineage.records = sorted(members[key], key=lambda r: r.valid_from or date.min)
+        members = [r for r in index.get(key, []) if ok(r)]
+        lineage.records = sorted(members, key=lambda r: r.valid_from or date.min)
         out.append(lineage)
     return out
 

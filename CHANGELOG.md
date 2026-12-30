@@ -9,7 +9,7 @@ signatures added, changed or removed; "None" when there are none) and the full
 
 ## [0.5.0] - 2026-12-30
 
-> Phase 1, integrity and history: a hash chain over every version and each document's publish and withdraw events, bisect to find where an answer changed in valid or knowledge time, range queries, and one conformance suite every vector store adapter passes against live stores
+> Phase 1, integrity and history: a hash chain over every version and each document's publish and withdraw events, bisect to find where an answer changed in valid or knowledge time, range queries, and one conformance suite every vector store adapter passes against live stores; and Phase 3 begins, with connectors that keep folders, Git history, web pages, S3 and Notion in step with the ledger
 
 ### Why
 
@@ -21,6 +21,11 @@ and which version did it?", "how did this document change this year?")
 took a loop of point-in-time calls the caller had to write. And each
 vector store adapter was tested on its own, so the adapters could
 disagree on the same history; the shared suite found two such cases.
+
+Documents also had to be pushed in by hand: every host wrote its own loop
+to notice what changed upstream, choose an effective date, keep edits made
+in the ledger, and decide what a deleted file means. The connectors put
+those choices in one sync engine, the same for every source.
 
 ### API changes
 
@@ -39,6 +44,16 @@ disagree on the same history; the shared suite found two such cases.
 - Changed: `to_chroma` folds an empty `in` (never true) and `nin` (always
   true) instead of passing them on, which Chroma refuses; a filter that is
   always true becomes None.
+- Added: `recensio.connectors`. `SourceConnector` (list and fetch, with
+  retries), `SourceItem`, `SourceContent`, `Listing`; `Syncer(ledger,
+  connector, policy)` with `SyncPolicy` (`EffectiveFrom`, `OnDelete`,
+  `OnConflict`, `Publish`), `SyncReport`, `ItemResult` and `Outcome`.
+- Added: `FilesConnector`, `GitConnector`, `WebConnector`, `S3Connector` and
+  `NotionConnector` (each in its own module under `recensio.connectors`).
+- Added: `recensio.connectors.router.build_sync_router(syncers, *, prefix,
+  tags, auth_dependency, cursors)`: `POST /sync/{name}` and `GET /sync`.
+- Added: `python -m recensio.sync --config sync.toml --once | --every 10m`.
+- Added: `SpanKind.SOURCE`, the span kind for connector calls.
 
 ### Changes
 
@@ -88,9 +103,29 @@ disagree on the same history; the shared suite found two such cases.
 - Benchmarks: the 1M-version scale benchmark gains `history` (verify,
   ranges, bisect) and `seal` stages; the perf benchmark times
   `search_range`.
+- Sync engine: each listed item is skipped when its revision is unchanged,
+  created, or ingested against the last synced version with a three-way
+  merge, so edits made in the ledger survive the next sync. Sync state
+  lives in document and version metadata; nothing new is stored. A
+  deletion is seen only on a complete listing. By default a deleted item
+  is retired (an empty version from the day it went, history kept);
+  `withdraw` and `keep` are the alternatives. A clash with a ledger edit is
+  reported by default.
+- Files: a folder with glob patterns, content hashes as revisions, the
+  modified time as the date (front matter comes with Obsidian). Git: a repository replayed
+  commit by commit along the first-parent line, each version carrying its
+  commit, author and message, through the `git` command with fixed
+  arguments. Web: pages whose extracted text is hashed, so markup and
+  tracking ids make no version; 404 and 410 count as deleted. S3: latest
+  objects or a versioned bucket's history with delete markers, through the
+  client you pass. Notion: pages and databases over the REST API, each
+  block keyed by its id. Files, Git, web and Notion need no new
+  dependency; HTTP goes through `http.client` (HTTP and HTTPS only).
 - Docs: a "History and integrity" page that runs as a test, `bisect_answer`
   in the MCP and agent docs, a reference page for `recensio.chain` and
-  `recensio.timeline`, and Phase 1 marked shipped on the roadmap.
+  `recensio.timeline`, and Phase 1 marked shipped on the roadmap. A
+  "Syncing sources" guide, a reference page for the connectors, a Sources
+  section on the home page, and Phase 3 in progress on the roadmap.
 
 ## [0.4.1] - 2026-12-30
 

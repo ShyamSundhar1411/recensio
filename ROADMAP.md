@@ -34,14 +34,16 @@ Status: planned
 
 > Sync documents from where they live, with change detection.
 
-Status: planned
+Status: in progress
 
-- [ ] **Connector base and sync engine**: list and fetch per source; create, update, merge, delete and conflict rules in one place; incremental cursors
-- [ ] **Files and Obsidian**: folders and vaults, front matter as slots and dates, wikilinks as document links
-- [ ] **Git**: a repository's history, commit by commit
-- [ ] **Notion**: pages and databases, properties as slots
-- [ ] **S3**: object versions and their metadata
-- [ ] **Sync CLI and webhooks**: scheduled syncs from the command line, and an HTTP route a source can call
+- [x] **Connector base and sync engine**: list and fetch per source; create, update, merge, delete and conflict rules in one place; incremental cursors
+- [x] **Files**: a folder of text files, content hashes as revisions
+- [ ] **Obsidian**: vaults on top of files, front matter as slots and dates, wikilinks as document links (needs Phase 2)
+- [x] **Git**: a repository's history, commit by commit
+- [x] **Notion**: pages and databases, blocks as keyed units (properties as slots with Phase 2)
+- [x] **S3**: latest objects, or a versioned bucket's history
+- [x] **Web pages**: terms, SLA and pricing pages, recorded only when their text changes
+- [x] **Sync CLI and webhooks**: scheduled syncs from the command line, and an HTTP route a source can call
 
 ## Phase 4: Agents and safety
 
@@ -74,7 +76,6 @@ Status: planned
 - [ ] **API schema watcher**: OpenAPI and GraphQL schemas, with breaking changes and deprecations as slots and impact alerts
 - [ ] **Issues and decision records**: Linear and GitHub issues linked to the specs and decision records they changed
 - [ ] **Chat decisions**: pinned messages and decision channels from Slack and Discord
-- [ ] **Web and policy pages**: terms of service, SLA and pricing pages, ingested only when their text changes
 - [ ] **Confluence, Google Drive, SharePoint**
 
 ## Ideas inbox

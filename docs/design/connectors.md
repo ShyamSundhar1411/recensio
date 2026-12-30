@@ -4,7 +4,21 @@
 >
 > [← Home](../index.md)
 
-Status: proposal, nothing built. Roadmap: Phase 3 (Sources) and Phase 6
+Status: Part 1 built (see [Syncing sources](../sources.md)) except Obsidian,
+which waits for Phase 2. Where the build differs from this proposal:
+
+- `OnDelete.RETIRE` (a new, empty version from the deletion date, history
+  kept) is the default; `WITHDRAW` would make a deleted page look as if it
+  never applied.
+- Web pages moved up from Phase 6, built with the standard library.
+- No extras: S3 takes the caller's client (Recensio never imports boto3),
+  and Notion is called over `urllib` (it has no official Python client).
+- Not built yet: rename detection for path-based sources (a rename is a
+  deletion and a creation).
+- `SourceContent` gained `author` and `note`, so a commit's author and
+  subject become the version's.
+
+Roadmap: Phase 3 (Sources) and Phase 6
 (More sources), the adapter conformance suite in Phase 1, more vector stores
 in Phase 5. The other phases are in [next.md](next.md).
 

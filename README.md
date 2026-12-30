@@ -372,6 +372,7 @@ Using `impact()` and `attest()` from Python is covered in
 | [History and integrity](docs/history.md) | Verify the hash chain, bisect where an answer changed, changes over a date range |
 | [Concepts](docs/concepts.md) | Documents, segments, versions, the DAG, resolution, the metadata schema |
 | [Integrating with your RAG](docs/integration.md) | Filter, post-filter or wrap; change sets and sinks; stores; HTTP; LangChain; customising |
+| [Syncing sources](docs/sources.md) | Folders, Git history, web pages, S3 and Notion kept in step, with policies, a CLI and a webhook |
 | [Integrations](docs/integrations.md) | Qdrant, LanceDB, pgvector, LangChain and LlamaIndex: sinks, retrievers, filters |
 | [Performance](docs/performance.md) | Measured latency and ingest speed from 1k to 100k records; pushdown against post-filtering |
 | [Retrieval](docs/retrieval.md) | Channels, fusion, presets, entities and the graph |

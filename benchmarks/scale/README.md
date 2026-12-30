@@ -78,7 +78,7 @@ corpus.
   the publish moments decide), binary and `exhaustive`, with a check that
   flips once (the version in force is at most a random number). The binary
   flips are compared with the exhaustive ones.
-- **Seal** (`seal`, run last: it rewrites every version): clears every
+- **Seal** (`seal`, run last: it rewrites every version): removes every
   version's hash in SQL, as a ledger written before 0.5.0 has none, times
   `seal_history()` hashing all of them, and checks a sample of 200
   documents gets the same hashes back.

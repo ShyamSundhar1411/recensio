@@ -7,6 +7,91 @@ Each release has a one-line headline, **Why** it was made, its **API changes** (
 signatures added, changed or removed; "None" when there are none) and the full
 **Changes**. The docs site shows the same entries with a release timeline.
 
+## [0.5.0] - 2026-12-30
+
+> Phase 1, integrity and history: a hash chain over every version and each document's publish and withdraw events, bisect to find where an answer changed in valid or knowledge time, range queries, and one conformance suite every vector store adapter passes against live stores
+
+### Why
+
+An evidence bundle proved what an answer relied on, but not that the
+history behind it was never rewritten: anyone with write access to the
+store could edit a version's text, dates or status and nothing would
+notice. Questions about change over time ("when did this answer change,
+and which version did it?", "how did this document change this year?")
+took a loop of point-in-time calls the caller had to write. And each
+vector store adapter was tested on its own, so the adapters could
+disagree on the same history; the shared suite found two such cases.
+
+### API changes
+
+- Added: `recensio.chain`. `Version.hash` and `Version.events`;
+  `Tombstone.hashes` and `Tombstone.events`. `Ledger.verify_chain(document=None,
+  scope=None, archive=None) -> ChainReport` and `Ledger.seal_history() -> int`.
+- Added: `recensio.timeline`. `Ledger.history_range(document, start, end,
+  scope=None, known_at=None) -> RangeHistory`, `Ledger.search_range(query,
+  start, end, k=8, scope=None, known_at=None) -> list[Lineage]` and
+  `Ledger.bisect(check, *, document=None, query=None, over="valid", ...) ->
+  BisectResult`.
+- Added: `EvidenceSegment.version_hash` and `EvidenceBundle.chain`. Both are
+  left out of the payload while empty, so a bundle without them keeps the
+  first format and its digest.
+- Added: the MCP and agent tool `bisect_answer`.
+- Changed: `to_chroma` folds an empty `in` (never true) and `nin` (always
+  true) instead of passing them on, which Chroma refuses; a filter that is
+  always true becomes None.
+
+### Changes
+
+- Version hashes: sha256 over canonical JSON of the parents' hashes, the
+  document, number, scope, effective date, recorded time, author, note,
+  source, metadata, the ops and a sha256 of each added segment's text.
+  Status is not part of it: publishing and withdrawing are events, chained
+  per document (sequence number, previous event's hash, version and its
+  hash, time, reason and who). Every store keeps them without a change:
+  they ride on the version, and compaction moves them into the tombstone.
+- `verify_chain` recomputes both chains, checks each version's status and
+  times against its events, and names every break: version hash, missing
+  parent, event hash, event link, fork, event version, status, archive.
+  With the compaction archive it checks compacted versions too.
+- A ledger from before 0.5.0 has no hashes: `verify_chain` reports its
+  versions as unsealed until `seal_history()` hashes them. Events are
+  never invented for the past.
+- `publish` and `withdraw` take the ledger's write lock, so their events
+  chain in order. A cascading withdraw chains one event per version.
+- `attest` with a ledger records each version's hash and each document's
+  latest event; `verify_bundle` with a ledger reports a rewritten history
+  and runs `verify_chain` on every document in the bundle.
+- `history_range`: what was in force on the start date, then each change
+  (added, removed, changed) on the date it took effect, as known at any
+  time. `search_range`: everything in force at some point in a range,
+  grouped by lineage (a passage and what took its place), oldest first.
+- `bisect`: the first point where a check over an answer flips, over a
+  document's change dates (valid time) or its publish and withdraw
+  moments (knowledge time, which finds a late correction), for a
+  document's resolution or a query's hits. Binary search, or `exhaustive`
+  for every flip. A flip names the versions on each side and, for a
+  document, the diff.
+- `tests/test_conformance.py`: one suite every vector store adapter must
+  pass (dict, Qdrant, LanceDB, Chroma, pgvector): upserts, ranking,
+  metadata updates, deletes, 17 filter cases checked against `matches`,
+  and random histories with overlays, backdated corrections and
+  withdrawals mirrored through `MirrorSink` and checked against
+  `Ledger.resolve`.
+- CI: an `adapters` job runs the suite against live Postgres with pgvector
+  and Qdrant (pinned images) and Chroma (installed in the job only, not
+  locked), behind the sekisho gate (v2.0.0).
+- Tests: the hash chain (tampering with every hashed field, text, parents,
+  ops, events and knowledge time; forks; compaction, archive and restore;
+  SQL round trip; random histories), range queries, bisect against an
+  exhaustive scan on random histories, and `bisect_answer`. The
+  concurrency and crash tests also verify the chain.
+- Benchmarks: the 1M-version scale benchmark gains `history` (verify,
+  ranges, bisect) and `seal` stages; the perf benchmark times
+  `search_range`.
+- Docs: a "History and integrity" page that runs as a test, `bisect_answer`
+  in the MCP and agent docs, a reference page for `recensio.chain` and
+  `recensio.timeline`, and Phase 1 marked shipped on the roadmap.
+
 ## [0.4.1] - 2026-12-30
 
 > One sink implementation and the lifecycle enums used everywhere: `IndexSink` now handles removals like every other sink, and op, change and status kinds are no longer compared as strings

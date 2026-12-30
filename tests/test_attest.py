@@ -169,3 +169,33 @@ async def test_bundles_made_before_plans_still_verify():
     raw = canonical(old)
     assert EvidenceBundle.from_json(raw).compute_digest() == bundle.digest
     assert (await verify_bundle(raw)).ok
+
+
+async def test_a_bundle_carries_the_chain_and_catches_rewritten_history():
+    ledger, doc, v1, v2 = await contract_ledger()
+    bundle = await bundle_for(ledger)
+    assert bundle.chain and set(bundle.chain) == {doc.id}
+    assert {s.version_hash for s in bundle.segments} == {v2.hash}
+    assert (await verify_bundle(bundle.to_json(), ledger)).ok
+
+    # rewrite the version the answer came from, keeping its hash
+    stored = await ledger.store.get_version(v2.id)
+    await ledger.store.update_version(stored.model_copy(update={"note": "rewritten"}))
+    check = await verify_bundle(bundle.to_json(), ledger)
+    assert not check.ok
+    assert any("hash chain" in p for p in check.problems)
+
+    # or re-seal it with a new hash
+    await ledger.store.update_version(stored.model_copy(update={"hash": "0" * 64}))
+    check = await verify_bundle(bundle.to_json(), ledger)
+    assert any("history was rewritten" in p for p in check.problems)
+
+
+async def test_bundles_without_the_chain_keep_the_first_format():
+    ledger, _, _, _ = await contract_ledger()
+    hits = await ledger.search("notice period", k=2, as_of=D(2025, 7, 1))
+    bundle = await attest(hits, subject="case-1", created_at=WHEN)
+    payload = bundle.payload()
+    assert "chain" not in payload
+    assert all("version_hash" not in s for s in payload["segments"])
+    assert (await verify_bundle(bundle.to_json())).ok

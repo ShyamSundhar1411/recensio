@@ -21,7 +21,7 @@ from recensio import (
     to_qdrant,
     to_sql,
 )
-from recensio.filters import Cmp
+from recensio.filters import And, Cmp, Or
 from recensio.records import GLOBAL_TAG
 
 D = date
@@ -120,6 +120,19 @@ async def test_edges_travel_in_change_sets():
     )
     edges_2 = {e.relation for e in seen[1].edges_added}
     assert {"references", "supersedes"} <= edges_2
+
+
+def test_to_chroma_folds_empty_lists_chroma_refuses():
+    a, b = Cmp("a", "eq", 1), Cmp("b", "eq", 2)
+    assert to_chroma(Cmp("x", "nin", [])) is None
+    assert to_chroma(Cmp("x", "in", [])) == {"rc_valid_to": {"$lt": 0}}
+    assert to_chroma(And((a, Cmp("x", "nin", [])))) == {"a": {"$eq": 1}}
+    assert to_chroma(And((a, Cmp("x", "in", [])))) == {"rc_valid_to": {"$lt": 0}}
+    assert to_chroma(Or((a, Cmp("x", "in", [])))) == {"a": {"$eq": 1}}
+    assert to_chroma(Or((a, Cmp("x", "nin", [])))) is None
+    assert to_chroma(And((a, b))) == {"$and": [{"a": {"$eq": 1}}, {"b": {"$eq": 2}}]}
+    # the clause for "nothing" matches nothing that `matches` would keep
+    assert not matches(Cmp("rc_valid_to", "lt", 0), {"rc_valid_to": 0})
 
 
 def test_filter_translations():

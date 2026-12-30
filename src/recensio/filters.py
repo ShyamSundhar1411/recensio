@@ -140,15 +140,49 @@ def matches(f: Filter | None, md: Mapping[str, Any]) -> bool:
 # -- translators ---------------------------------------------------------------
 
 
+def _fold(f: Filter) -> Filter | bool:
+    """`f` with empty `in` (never true) and `nin` (always true) folded away:
+    a filter, or True or False when the whole filter is constant."""
+    if isinstance(f, Cmp):
+        if f.op in ("in", "nin") and not f.value:
+            return f.op == "nin"
+        return f
+    neutral = isinstance(f, And)  # True drops out of an And, False out of an Or
+    items = []
+    for i in f.items:
+        g = _fold(i)
+        if g is neutral:
+            continue
+        if isinstance(g, bool):
+            return g
+        items.append(g)
+    if not items:
+        return neutral
+    return items[0] if len(items) == 1 else type(f)(tuple(items))
+
+
+# Chroma has no literal false; no record mirrored by Recensio has a negative
+# `rc_valid_to`, and a comparison never matches a record without the field.
+_CHROMA_NOTHING = {"rc_valid_to": {"$lt": 0}}
+
+
 def to_chroma(f: Filter | None) -> dict | None:
-    """A Chroma `where` clause."""
+    """A Chroma `where` clause. Chroma refuses an empty `$in` or `$nin`, so
+    those are folded first: an always-true filter is None, a never-true one
+    a clause no record matches."""
     if f is None:
         return None
+    folded = _fold(f)
+    if folded is True:
+        return None
+    if folded is False:
+        return dict(_CHROMA_NOTHING)
+    return _chroma(folded)
+
+
+def _chroma(f: Filter) -> dict:
     if isinstance(f, (And, Or)):
-        items = [to_chroma(i) for i in f.items]
-        if len(items) == 1:
-            return items[0]
-        return {"$and" if isinstance(f, And) else "$or": items}
+        return {"$and" if isinstance(f, And) else "$or": [_chroma(i) for i in f.items]}
     return {f.field: {f"${f.op}": f.value}}
 
 

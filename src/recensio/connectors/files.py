@@ -16,6 +16,7 @@ from pathlib import Path, PurePosixPath
 from typing import Sequence
 
 from recensio.connectors.base import Listing, SourceConnector, SourceContent, SourceItem
+from recensio.connectors.paths import selected
 
 __all__ = ["FilesConnector"]
 
@@ -60,10 +61,9 @@ class FilesConnector(SourceConnector):
             for path in self.root.glob(pattern):
                 if not path.is_file():
                     continue
-                rel = PurePosixPath(path.relative_to(self.root).as_posix())
-                if self._excluded(rel, pattern):
-                    continue
-                found[str(rel)] = path
+                rel = path.relative_to(self.root).as_posix()
+                if selected(rel, [pattern], self.exclude):
+                    found[rel] = path
         items = []
         for rel, path in sorted(found.items()):
             data = path.read_bytes()
@@ -79,12 +79,6 @@ class FilesConnector(SourceConnector):
             )
         return items
 
-    def _excluded(self, rel: PurePosixPath, pattern: str) -> bool:
-        if any(rel.match(p) or _full_match(rel, p) for p in self.exclude):
-            return True
-        hidden = any(part.startswith(".") for part in rel.parts)
-        return hidden and not any(part.startswith(".") for part in Path(pattern).parts)
-
 
 class ChangedWhileSyncing(RuntimeError):
     """A file changed between being listed and being read. The item fails
@@ -93,11 +87,3 @@ class ChangedWhileSyncing(RuntimeError):
 
 def _digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
-
-
-def _full_match(rel: PurePosixPath, pattern: str) -> bool:
-    # PurePath.match anchors at the right; "drafts/**" should match below drafts/
-    if pattern.endswith("/**"):
-        prefix = pattern[: -len("/**")]
-        return rel.as_posix() == prefix or rel.as_posix().startswith(prefix + "/")
-    return False

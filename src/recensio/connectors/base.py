@@ -61,11 +61,15 @@ class SourceItem:
 class SourceContent:
     """An item's content: `text`, or `pieces` (text and key pairs, kept as the
     source's own units). `effective_from` is a date the source states (front
-    matter, a property); None leaves it to the sync policy."""
+    matter, a property); None leaves it to the sync policy. `author` and
+    `note`, when the source records who changed it and why (a commit's
+    author and subject), become the version's; None leaves the policy's."""
 
     text: str | None = None
     pieces: Sequence[Any] | None = None
     effective_from: date | None = None
+    author: str | None = None
+    note: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
     def __post_init__(self) -> None:

@@ -1,6 +1,8 @@
 """Source connectors: the sync engine's rules and the files connector."""
 
 import os
+import shutil
+import subprocess
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -330,3 +332,126 @@ async def test_files_a_file_changed_while_syncing_fails_this_time(tmp_path):
 async def test_files_ping_and_health(tmp_path):
     assert await FilesConnector(tmp_path).health()
     assert not await FilesConnector(tmp_path / "missing").health()
+
+
+# -- the git connector -----------------------------------------------------------
+
+GIT = shutil.which("git")
+needs_git = pytest.mark.skipif(GIT is None, reason="needs git")
+
+
+def git(repo, *args, when=None):
+    env = {
+        **os.environ,
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_AUTHOR_NAME": "Ada",
+        "GIT_AUTHOR_EMAIL": "ada@example.com",
+        "GIT_COMMITTER_NAME": "Ada",
+        "GIT_COMMITTER_EMAIL": "ada@example.com",
+    }
+    if when is not None:
+        stamp = at(when).isoformat()
+        env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = stamp
+    return subprocess.run(
+        ["git", "-C", str(repo), *args], env=env, check=True, capture_output=True
+    ).stdout.decode()
+
+
+def commit(repo, message, when, files=(), delete=()):
+    for name, text in files:
+        write(repo / name, text)
+        git(repo, "add", name)
+    for name in delete:
+        git(repo, "rm", "-q", name)
+    git(repo, "commit", "-q", "-m", message, when=when)
+
+
+@pytest.fixture
+def repo(tmp_path):
+    r = tmp_path / "repo"
+    r.mkdir()
+    git(r, "init", "-q", "-b", "main")
+    commit(r, "Add the refund policy", D(2025, 1, 1), [("docs/refunds.md", "30 days.")])
+    commit(
+        r,
+        "Add the FAQ\n\nWith the first questions.",
+        D(2025, 2, 1),
+        [("docs/faq.md", "Ask us."), ("src/app.py", "print(1)")],
+    )
+    commit(r, "Shorter refund window", D(2025, 3, 1), [("docs/refunds.md", "14 days.")])
+    commit(r, "Drop the FAQ", D(2025, 4, 1), delete=["docs/faq.md"])
+    return r
+
+
+@needs_git
+async def test_git_replays_the_history_commit_by_commit(repo):
+    from recensio.connectors.git import GitConnector
+
+    led = ledger()
+    sync = Syncer(led, GitConnector(repo, include=["docs/**/*.md"]))
+    r = await sync.sync()
+    assert r.ok and r.listings == 4
+    assert [(i.external_id, i.outcome) for i in r.items] == [
+        ("docs/refunds.md", "created"),
+        ("docs/faq.md", "created"),
+        ("docs/refunds.md", "updated"),
+        ("docs/faq.md", "deleted"),
+    ]
+    assert r.cursor == git(repo, "rev-parse", "HEAD").strip()
+    assert await text_of(led, "git/docs/refunds.md", as_of=D(2025, 2, 15)) == "30 days."
+    assert await text_of(led, "git/docs/refunds.md", as_of=D(2025, 3, 15)) == "14 days."
+    assert await text_of(led, "git/docs/faq.md", as_of=D(2025, 3, 15)) == "Ask us."
+    assert await text_of(led, "git/docs/faq.md", as_of=D(2025, 4, 15)) == ""
+    v = (await led.versions("git/docs/refunds.md"))[-1]
+    assert (v.author, v.note, v.effective_from) == (
+        "Ada",
+        "Shorter refund window",
+        D(2025, 3, 1),
+    )
+    src = v.metadata["source"]
+    assert src["metadata"]["commit"] == git(repo, "rev-parse", "HEAD~1").strip()
+    assert "ada@example.com" not in str(v.metadata)
+    assert (await led.verify_chain()).ok
+
+    # nothing new: nothing written; a new commit: only it is read
+    r = await sync.sync(r.cursor)
+    assert r.items == [] and r.listings == 1
+    commit(
+        repo,
+        "Refunds by post",
+        D(2025, 5, 1),
+        [("docs/refunds.md", "14 days, by post.")],
+    )
+    r = await sync.sync(r.cursor)
+    assert [(i.external_id, i.outcome) for i in r.items] == [
+        ("docs/refunds.md", "updated")
+    ]
+
+
+@needs_git
+async def test_git_bisect_names_the_commit(repo):
+    from recensio.connectors.git import GitConnector
+
+    led = ledger()
+    await Syncer(led, GitConnector(repo, include=["docs/**"])).sync()
+    result = await led.bisect(
+        lambda res: "30 days" in res.text, document="git/docs/refunds.md"
+    )
+    (after,) = result.flip.versions_after
+    assert (after.author, after.note) == ("Ada", "Shorter refund window")
+
+
+@needs_git
+async def test_git_refuses_option_like_input_and_reports_failures(repo, tmp_path):
+    from recensio.connectors.git import GitConnector, GitError
+
+    with pytest.raises(ValueError):
+        GitConnector(repo, ref="--output=/tmp/x")
+    src = GitConnector(repo)
+    with pytest.raises(ValueError):
+        await src.list("--all")
+    with pytest.raises(GitError):
+        await src.list("0" * 40)  # not on the history
+    assert not await GitConnector(tmp_path / "nope").health()
+    assert not await GitConnector(repo, git="no-such-git").health()

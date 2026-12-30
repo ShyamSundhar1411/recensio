@@ -20,7 +20,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Iterable, Literal, Mapping, Sequence
 
-from recensio import chain, tracing
+from recensio import chain, timeline, tracing
 from recensio.archive import ArchiveSink, read_archive
 from recensio.changes import ChangeSet, ChangeSink, apply_all
 from recensio.clock import Clock, as_clock
@@ -1994,6 +1994,102 @@ class Ledger:
         ids = {op.segment_id for v in versions for op in ops_all.get(v.id, ())}
         segs = await self._store.get_segments(ids)
         return [s.model_dump() for s in segs.values()]
+
+    # -- ranges and bisect ----------------------------------------------------------
+
+    @traced(
+        "recensio.history_range",
+        attrs=lambda self, document, start, end, **kw: {
+            "document": document,
+            "start": start,
+            "end": end,
+            "scope": kw.get("scope"),
+        },
+        result=lambda h: {"transitions": len(h.transitions)},
+    )
+    async def history_range(
+        self,
+        document: str,
+        start: date,
+        end: date,
+        scope: str | None = None,
+        known_at: datetime | None = None,
+    ) -> timeline.RangeHistory:
+        """How `document` changed from `start` to `end` (exclusive): what was
+        in force on `start`, then each transition (added, removed, changed)
+        on the date it took effect. See `recensio.timeline`."""
+        return await timeline.history_range(self, document, start, end, scope, known_at)
+
+    @traced(
+        "recensio.search_range",
+        attrs=lambda self, query, start, end, k=8, **kw: {
+            "start": start,
+            "end": end,
+            "k": k,
+            "scope": kw.get("scope"),
+        },
+        result=lambda out: {"lineages": len(out)},
+    )
+    async def search_range(
+        self,
+        query: str,
+        start: date,
+        end: date,
+        k: int = 8,
+        scope: str | None = None,
+        known_at: datetime | None = None,
+    ) -> list[timeline.Lineage]:
+        """Search everything in force at some point from `start` to `end`
+        (exclusive), grouped by lineage: a segment and what took its place,
+        oldest first. The `k` best lineages."""
+        return await timeline.search_range(self, query, start, end, k, scope, known_at)
+
+    @traced(
+        "recensio.bisect",
+        attrs=lambda self, check, **kw: {
+            "document": kw.get("document"),
+            "over": str(kw.get("over", "valid")),
+            "exhaustive": kw.get("exhaustive", False),
+        },
+        result=lambda r: {"points": r.points, "steps": r.steps, "flips": len(r.flips)},
+    )
+    async def bisect(
+        self,
+        check: timeline.Check,
+        *,
+        document: str | None = None,
+        query: str | None = None,
+        k: int = 8,
+        over: timeline.Axis | str = timeline.Axis.VALID,
+        start: timeline.Point | None = None,
+        end: timeline.Point | None = None,
+        scope: str | None = None,
+        known_at: datetime | None = None,
+        as_of: date | None = None,
+        exhaustive: bool = False,
+    ) -> timeline.BisectResult:
+        """The first point where `check(answer)` changes.
+
+        The answer is `resolve(document)` or `search(query, k)` at each
+        point. `over="valid"`: the dates the answer can change, as known at
+        `known_at`. `over="known"`: the moments versions were published or
+        withdrawn, as of `as_of`. Binary search assumes the result flips
+        once in the range; `exhaustive=True` checks every point and returns
+        every flip. See `recensio.timeline`."""
+        return await timeline.bisect(
+            self,
+            check,
+            document=document,
+            query=query,
+            k=k,
+            over=over,
+            start=start,
+            end=end,
+            scope=scope,
+            known_at=known_at,
+            as_of=as_of,
+            exhaustive=exhaustive,
+        )
 
     # -- the hash chain -------------------------------------------------------------
 

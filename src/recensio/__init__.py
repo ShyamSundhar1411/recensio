@@ -112,6 +112,6 @@ from recensio.segment import (
 )
 from recensio.store import LedgerStore, MemoryStore
 
-__version__ = "0.4.1"
+__version__ = "0.5.0"
 
 __all__ = [name for name in dir() if not name.startswith("_")]

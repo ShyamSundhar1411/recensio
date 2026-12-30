@@ -237,6 +237,58 @@ const GUARANTEES = [
   },
 ];
 
+const SOURCES = [
+  {
+    name: 'A folder',
+    body: 'Markdown or text files under a path. Content hashes as revisions, so a touched file is not read again.',
+    tag: 'no dependency',
+    icon: <path d="M2 4.5h4l1.5 1.5H14v6.5H2z" />,
+  },
+  {
+    name: 'Git',
+    body: 'A repository replayed commit by commit. Bisect names the commit that changed an answer.',
+    tag: 'the git command',
+    icon: (
+      <>
+        <circle cx="5" cy="3.5" r="1.5" />
+        <circle cx="5" cy="12.5" r="1.5" />
+        <circle cx="11" cy="5" r="1.5" />
+        <path d="M5 5v6 M11 6.5c0 2.5-6 2-6 4.5" />
+      </>
+    ),
+  },
+  {
+    name: 'Web pages',
+    body: 'Terms, SLA and pricing pages. A version only when the wording changes, never for markup or tracking ids.',
+    tag: 'no dependency',
+    icon: (
+      <>
+        <circle cx="8" cy="8" r="5.5" />
+        <path d="M2.5 8h11 M8 2.5c-2.2 2.2-2.2 8.8 0 11 M8 2.5c2.2 2.2 2.2 8.8 0 11" />
+      </>
+    ),
+  },
+  {
+    name: 'S3',
+    body: 'Latest objects, or a versioned bucket’s whole history with delete markers. Uses the client you pass.',
+    tag: 'your client',
+    icon: <path d="M3 4.5c0-1 2.2-1.8 5-1.8s5 .8 5 1.8-2.2 1.8-5 1.8-5-.8-5-1.8z M3 4.5l1.2 8c.2 1 1.8 1.6 3.8 1.6s3.6-.6 3.8-1.6l1.2-8" />,
+  },
+  {
+    name: 'Notion',
+    body: 'Pages and databases. Each block keeps its id, so an edited paragraph is an edit, not a rewrite.',
+    tag: 'no dependency',
+    icon: <path d="M3.5 2.5h9v11h-9z M5.5 5.5h5 M5.5 8h5 M5.5 10.5h3" />,
+  },
+];
+
+const SYNC_FACTS = [
+  'An unchanged item is skipped without being read',
+  'Edits made in the ledger survive the next sync',
+  'A deleted page is retired from that day, not erased',
+  'Once, every 10 minutes, or from a webhook',
+];
+
 const FACTS = [
   { n: 2, label: 'timelines on every version', note: 'when it applied, when it was learned' },
   { n: 4, label: 'retrieval channels', note: 'exact, BM25, dense and graph, fused with RRF' },
@@ -537,11 +589,58 @@ export default function HomePage() {
         </div>
       </section>
 
+      {/* sources: documents come in from where they live */}
+      <section id="sources" className={`${WRAP} pt-28 sm:pt-40`}>
+        <SectionHead
+          n="04"
+          eyebrow="Sources"
+          title={
+            <>
+              Documents come in
+              <br className="max-sm:hidden" /> <em>from where they live.</em>
+            </>
+          }
+          body="A connector lists and fetches; one sync engine decides what each change does to the ledger, the same way for every source. Each revision becomes a version, in force from the date the source gives it."
+          action={
+            <Link href="/docs/sources" className="rc-pill rc-pill-dark">
+              Syncing sources
+            </Link>
+          }
+        />
+        <div className="rc-guar rc-src mt-12 grid sm:mt-16 sm:grid-cols-2 lg:grid-cols-5">
+          {SOURCES.map((src, i) => (
+            <Reveal key={src.name} delay={i * 70} className="rc-guar-cell rc-src-cell flex flex-col px-1 py-8 sm:px-6">
+              <span className="rc-guar-icon grid size-9 place-items-center rounded-xl">
+                <svg viewBox="0 0 16 16" className="size-4" aria-hidden>
+                  <g fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
+                    {src.icon}
+                  </g>
+                </svg>
+              </span>
+              <h3 className="mt-5 text-[17px] tracking-tight">{src.name}</h3>
+              <p className="mt-2 text-[14px] leading-relaxed text-fd-muted-foreground">{src.body}</p>
+              <span className="mt-auto pt-5">
+                <span className="rc-tag">{src.tag}</span>
+              </span>
+            </Reveal>
+          ))}
+        </div>
+        <Reveal className="mt-10 grid gap-x-7 gap-y-3 text-[14px] text-fd-muted-foreground sm:grid-cols-2">
+          {SYNC_FACTS.map((f) => (
+            <span key={f} className="flex items-center gap-2">
+              <span className="text-fd-foreground">
+                <Check />
+              </span>
+              {f}
+            </span>
+          ))}
+        </Reveal>
+      </section>
 
       {/* MCP: the ledger in an assistant */}
       <section id="mcp" className={`${WRAP} pt-28 sm:pt-40`}>
         <SectionHead
-          n="04"
+          n="05"
           eyebrow="MCP"
           title={
             <>
@@ -605,7 +704,7 @@ export default function HomePage() {
       <section className="rc-ink mt-28 py-24 sm:mt-40 sm:py-32">
         <div className={WRAP}>
           <SectionHead
-            n="05"
+            n="06"
             eyebrow="Who it is for"
             invert
             title={
@@ -645,7 +744,7 @@ export default function HomePage() {
       {/* guarantees */}
       <section className={`${WRAP} pt-28 sm:pt-40`}>
         <SectionHead
-          n="06"
+          n="07"
           eyebrow="Guarantees"
           title={
             <>
@@ -691,7 +790,7 @@ export default function HomePage() {
       {/* benchmarks: a glimpse, the full page is in the docs */}
       <section id="benchmarks" className={`${WRAP} pt-28 sm:pt-40`}>
         <SectionHead
-          n="07"
+          n="08"
           eyebrow="Benchmarks"
           title={
             <>
@@ -733,7 +832,7 @@ export default function HomePage() {
       {/* the interactive scene, kept to one side */}
       {TOPPLE_SCENE_URL ? (
         <section className={`${WRAP} pt-28 sm:pt-40`}>
-          <Mark n="08" label="Walk-through" />
+          <Mark n="09" label="Walk-through" />
           <div className="mt-8 grid gap-8 sm:mt-10 lg:grid-cols-12 lg:items-center lg:gap-10">
             <Reveal className="lg:col-span-4">
               <h2 className="rc-serif rc-h2 text-[clamp(2.1rem,1.5rem+2vw,3.1rem)] leading-[1.04]">

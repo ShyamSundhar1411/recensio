@@ -1359,6 +1359,15 @@
   background: color-mix(in srgb, var(--rc-accent) 10%, transparent);
   transition: transform 0.4s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
+/* sources: five across on wide screens */
+@media (min-width: 1024px) {
+  .rc-src .rc-src-cell:not(:nth-child(5n)) {
+    border-right: 1px solid var(--rc-line);
+  }
+  .rc-src .rc-src-cell:nth-child(5n) {
+    border-right: 0;
+  }
+}
 .rc-guar-cell:hover .rc-guar-icon {
   transform: translateY(-2px) rotate(-4deg);
 }

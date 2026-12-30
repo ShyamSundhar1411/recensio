@@ -72,13 +72,17 @@ flowchart LR
 
 ## Phase 1: Integrity and history
 
+Shipped in 0.5.0 (`recensio.chain`, `recensio.timeline`). This section
+describes what was built; where it differs from the first design, it says so.
+
 ### Version hash chain
 
 Every version gets `hash`, computed once when it is written:
 
     hash = sha256(canonical({
-        parents: [parent hashes, in order],
-        document_id, number, scope, effective_from,
+        format, parents: [parent hashes, in order],
+        document_id, number, scope, effective_from, recorded_at,
+        author, note, source, metadata,
         ops: [(kind, segment_id, order_key) ...],
         text: {segment_id: sha256(text)} for every segment it adds,
         slots, links, expires_on            # once those exist
@@ -87,11 +91,14 @@ Every version gets `hash`, computed once when it is written:
 - It commits to text hashes, not text, so a redacted segment (Phase 4) keeps
   the chain valid.
 - Status changes (publish, withdraw) are events, not edits of the version:
-  a ledger-wide event chain `event_hash = sha256(prev_event_hash, kind,
-  version_hash, at)` records them in order. Knowledge time is then
-  tamper-evident too.
-- `ledger.verify_chain(document=None) -> ChainReport` recomputes both chains
-  and names the first broken link.
+  one event chain per document, `event_hash = sha256(document_id, seq,
+  prev, kind, version_id, version_hash, at, reason, by)`, records them in
+  order. Knowledge time is then tamper-evident too. Per document, not
+  ledger-wide, so writers to different documents never contend for one
+  chain head, and a document's chain can be checked on its own.
+- `ledger.verify_chain(document=None, scope=None, archive=None) ->
+  ChainReport` recomputes both chains, checks each version's status against
+  its events, and names every break (`BreakKind`), the first first.
 - Evidence bundles carry the version hash and the event-chain head; a
   ledger-backed `verify_bundle` checks them.
 - Versions from earlier releases are hashed by a one-off
@@ -101,9 +108,9 @@ Every version gets `hash`, computed once when it is written:
   tombstone with the hashes it replaced, so the chain stays checkable
   across it.
 
-Store: one new optional method, `get_events` / `add_event`, on the
-`LedgerStore` protocol; a store without it is reported as "events not
-chained", never silently passed.
+Store: no new methods. A version carries its own events
+(`Version.events`), and a tombstone carries the hashes and events of the
+versions it replaced, so every existing store chains without a change.
 
 ### Bisect
 
@@ -111,9 +118,9 @@ chained", never silently passed.
                         over=Axis.VALID, start=..., end=..., known_at=None,
                         as_of=None, exhaustive=False) -> BisectResult
 
-- `check` is a predicate over what a point returns: a `Resolution` for a
-  document, the hits for a query. A bad/good pair of example answers is
-  sugar for a predicate comparing against them.
+- `check` is a predicate over what a point returns: a `Resolution` (or
+  None) for a document, the hits for a query. (Not built: a bad/good pair
+  of example answers as sugar for a predicate.)
 - `over=Axis.VALID` searches the change dates in `[start, end]` from
   `resolve.boundaries()` at one `known_at`. One corpus serves every probe,
   so a query bisect costs one search per step.
@@ -123,8 +130,9 @@ chained", never silently passed.
 - Binary search assumes the answer flips once. `exhaustive=True` checks
   every change point instead (there are few) and returns every flip.
 - `BisectResult`: the flip point (date or moment), the versions on each
-  side, their authors, notes and pins, the diff between them, and the
-  steps taken. One `recensio.bisect` span with a child per probe.
+  side with their authors and notes, the diff between them for a document,
+  and the steps taken. One `recensio.bisect` span; each probe's resolve or
+  search is its own span under it. (Not built: the pins on each side.)
 - MCP tool `bisect_answer`.
 
 ### Range queries
@@ -132,12 +140,13 @@ chained", never silently passed.
     await ledger.history_range(document, start, end, scope=None, known_at=None)
     await ledger.search_range(query, start, end, k=8, scope=None, known_at=None)
 
-- For a document: the records whose interval overlaps `[start, end)`,
-  returned as transitions `(date, ChangeType, version, segment, before,
-  after)`, using the `supersedes` edges to pair an edit's old and new
-  segment.
-- For a query: hits whose interval overlaps the range, grouped by lineage
-  (a segment and what superseded it), each group as its transitions.
+- For a document: what was in force on `start`, then each transition
+  `(on, kind, version, before, after)` up to `end` (exclusive), kind one of
+  added, removed, changed. An edit's old and new segment are paired by
+  their position (`order_key`) in the document.
+- For a query: records whose interval overlaps the range, grouped by
+  lineage (a segment and what took its place, by position), each group
+  oldest first.
 - MCP `search` gains `start_date` and `end_date` (Phase 4).
 
 ### Adapter conformance suite

@@ -20,7 +20,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Iterable, Literal, Mapping, Sequence
 
-from recensio import tracing
+from recensio import chain, timeline, tracing
 from recensio.archive import ArchiveSink, read_archive
 from recensio.changes import ChangeSet, ChangeSink, apply_all
 from recensio.clock import Clock, as_clock
@@ -823,6 +823,16 @@ class Ledger:
                 )
                 if snapshot:
                     version.depth, version.ops_since_snapshot = 0, 0
+                version.hash = await self._version_hash(
+                    version, vmap, ops, {s.id: s.text for s in new}
+                )
+                if not draft:
+                    after = None if create else await self._chain_head(doc.id, vmap)
+                    version.events = [
+                        chain.next_event(
+                            doc.id, after, chain.EventKind.PUBLISH, version, now
+                        )
+                    ]
                 try:
                     if create:
                         await self._store.add_version(
@@ -865,13 +875,58 @@ class Ledger:
             await self._emit(doc, ChangeType.PUBLISH.value, version, now)
         return version
 
+    async def _version_hash(
+        self,
+        version: Version,
+        vmap: Mapping[str, Version],
+        ops: list[Op],
+        texts: Mapping[str, str],
+    ) -> str | None:
+        """`version`'s chain hash; None while a parent has none (history from
+        before the chain, until `seal_history`)."""
+        parents = [vmap[p].hash for p in version.parents]
+        if any(h is None for h in parents):
+            return None
+        added = {o.segment_id for o in ops if o.kind == OpType.ADD}
+        missing = added - texts.keys()
+        if missing:
+            stored = await self._store.get_segments(missing)
+            texts = {**texts, **{i: s.text for i, s in stored.items()}}
+        return chain.version_hash(version, parents, ops, texts)  # type: ignore[arg-type]
+
+    async def _chain_events(
+        self, document_id: str, vmap: Mapping[str, Version] | None = None
+    ) -> list[chain.ChainEvent]:
+        """Every event of the document's chain, compacted versions' included."""
+        if vmap is None:
+            vmap = await self._vmap(document_id)
+        events = [e for v in vmap.values() for e in v.events]
+        for t in await self._store.list_tombstones(document_id):
+            events += t.events
+        return events
+
+    async def _chain_head(
+        self, document_id: str, vmap: Mapping[str, Version]
+    ) -> chain.ChainEvent | None:
+        """The document's latest event."""
+        return chain.head(await self._chain_events(document_id, vmap))
+
     @tracing.traced_write("publish")
     async def publish(self, version_id: str) -> Version:
-        v = await self.get_version(version_id)
-        check_transition(status_of(v), VersionStatus.PUBLISHED)
-        now = self.now()
-        v = transition(v, VersionStatus.PUBLISHED, published_at=now)
-        await self._store.update_version(v)
+        async with self._lock:
+            v = await self.get_version(version_id)
+            check_transition(status_of(v), VersionStatus.PUBLISHED)
+            now = self.now()
+            after = await self._chain_head(
+                v.document_id, await self._vmap(v.document_id)
+            )
+            event = chain.next_event(
+                v.document_id, after, chain.EventKind.PUBLISH, v, now
+            )
+            v = transition(
+                v, VersionStatus.PUBLISHED, published_at=now, events=[*v.events, event]
+            )
+            await self._store.update_version(v)
         self._changed()
         await self._emit(
             await self.get_document_by_id(v.document_id),
@@ -904,6 +959,17 @@ class Ledger:
         withdraws them too. Withdrawal is bitemporal: asked "as known at" an
         earlier time, the version still answers.
         """
+        async with self._lock:
+            out, now = await self._withdraw(version_id, reason, by, cascade)
+        self._changed()
+        doc = await self.get_document_by_id(out[0].document_id)
+        for target in out:
+            await self._emit(doc, ChangeType.WITHDRAW.value, target, now)
+        return out
+
+    async def _withdraw(
+        self, version_id: str, reason: str, by: str, cascade: bool
+    ) -> tuple[list[Version], datetime]:
         v = await self.get_version(version_id)
         check_transition(status_of(v), VersionStatus.WITHDRAWN)
         vmap = await self._vmap(v.document_id)
@@ -917,22 +983,29 @@ class Ledger:
                 + " (withdraw with cascade)"
             )
         now = self.now()
+        after = await self._chain_head(v.document_id, vmap)
         out = []
         for target in [v, *live]:
+            after = chain.next_event(
+                v.document_id,
+                after,
+                chain.EventKind.WITHDRAW,
+                target,
+                now,
+                reason=reason,
+                by=by,
+            )
             updated = transition(
                 target,
                 VersionStatus.WITHDRAWN,
                 withdrawn_at=now,
                 withdrawn_reason=reason,
                 withdrawn_by=by,
+                events=[*target.events, after],
             )
             await self._store.update_version(updated)
             out.append(updated)
-        self._changed()
-        doc = await self.get_document_by_id(v.document_id)
-        for target in out:
-            await self._emit(doc, ChangeType.WITHDRAW.value, target, now)
-        return out
+        return out, now
 
     @traced(
         "recensio.pin",
@@ -1883,6 +1956,8 @@ class Ledger:
                 recorded_from=min(recorded),
                 recorded_to=max(recorded),
                 reason="squashed",
+                hashes={v.id: v.hash for v in absorbed},
+                events=[e for v in absorbed for e in v.events],
             )
         )
 
@@ -1908,6 +1983,8 @@ class Ledger:
                 recorded_from=start,
                 recorded_to=leaf.withdrawn_at or start,
                 reason=leaf.status,
+                hashes={leaf.id: leaf.hash},
+                events=list(leaf.events),
             )
         )
 
@@ -1917,6 +1994,180 @@ class Ledger:
         ids = {op.segment_id for v in versions for op in ops_all.get(v.id, ())}
         segs = await self._store.get_segments(ids)
         return [s.model_dump() for s in segs.values()]
+
+    # -- ranges and bisect ----------------------------------------------------------
+
+    @traced(
+        "recensio.history_range",
+        attrs=lambda self, document, start, end, **kw: {
+            "document": document,
+            "start": start,
+            "end": end,
+            "scope": kw.get("scope"),
+        },
+        result=lambda h: {"transitions": len(h.transitions)},
+    )
+    async def history_range(
+        self,
+        document: str,
+        start: date,
+        end: date,
+        scope: str | None = None,
+        known_at: datetime | None = None,
+    ) -> timeline.RangeHistory:
+        """How `document` changed from `start` to `end` (exclusive): what was
+        in force on `start`, then each transition (added, removed, changed)
+        on the date it took effect. See `recensio.timeline`."""
+        return await timeline.history_range(self, document, start, end, scope, known_at)
+
+    @traced(
+        "recensio.search_range",
+        attrs=lambda self, query, start, end, k=8, **kw: {
+            "start": start,
+            "end": end,
+            "k": k,
+            "scope": kw.get("scope"),
+        },
+        result=lambda out: {"lineages": len(out)},
+    )
+    async def search_range(
+        self,
+        query: str,
+        start: date,
+        end: date,
+        k: int = 8,
+        scope: str | None = None,
+        known_at: datetime | None = None,
+    ) -> list[timeline.Lineage]:
+        """Search everything in force at some point from `start` to `end`
+        (exclusive), grouped by lineage: a segment and what took its place,
+        oldest first. The `k` best lineages."""
+        return await timeline.search_range(self, query, start, end, k, scope, known_at)
+
+    @traced(
+        "recensio.bisect",
+        attrs=lambda self, check, **kw: {
+            "document": kw.get("document"),
+            "over": str(kw.get("over", "valid")),
+            "exhaustive": kw.get("exhaustive", False),
+        },
+        result=lambda r: {"points": r.points, "steps": r.steps, "flips": len(r.flips)},
+    )
+    async def bisect(
+        self,
+        check: timeline.Check,
+        *,
+        document: str | None = None,
+        query: str | None = None,
+        k: int = 8,
+        over: timeline.Axis | str = timeline.Axis.VALID,
+        start: timeline.Point | None = None,
+        end: timeline.Point | None = None,
+        scope: str | None = None,
+        known_at: datetime | None = None,
+        as_of: date | None = None,
+        exhaustive: bool = False,
+    ) -> timeline.BisectResult:
+        """The first point where `check(answer)` changes.
+
+        The answer is `resolve(document)` or `search(query, k)` at each
+        point. `over="valid"`: the dates the answer can change, as known at
+        `known_at`. `over="known"`: the moments versions were published or
+        withdrawn, as of `as_of`. Binary search assumes the result flips
+        once in the range; `exhaustive=True` checks every point and returns
+        every flip. See `recensio.timeline`."""
+        return await timeline.bisect(
+            self,
+            check,
+            document=document,
+            query=query,
+            k=k,
+            over=over,
+            start=start,
+            end=end,
+            scope=scope,
+            known_at=known_at,
+            as_of=as_of,
+            exhaustive=exhaustive,
+        )
+
+    # -- the hash chain -------------------------------------------------------------
+
+    @traced("recensio.seal_history", result=lambda n: {"sealed": n})
+    async def seal_history(self) -> int:
+        """Hash every version that has no hash yet (history written before the
+        chain, or since, on top of it), parents first. Returns how many.
+
+        Events are never invented for the past: versions published before a
+        document's first event are counted as `before_chain` by
+        `verify_chain`, not given events now."""
+        sealed = 0
+        async with self._lock:
+            for doc in await self._store.list_documents():
+                vmap = await self._vmap(doc.id)
+                todo = sorted(
+                    (v for v in vmap.values() if v.hash is None),
+                    key=lambda v: v.number,
+                )
+                if not todo:
+                    continue
+                ops = await self._store.get_ops([v.id for v in todo])
+                texts = await self._added_texts(ops)
+                for v in todo:
+                    if any(p not in vmap for p in v.parents):
+                        continue
+                    h = await self._version_hash(v, vmap, ops.get(v.id, []), texts)
+                    if h is None:
+                        continue
+                    vmap[v.id] = v.model_copy(update={"hash": h})
+                    await self._store.update_version(vmap[v.id])
+                    sealed += 1
+        logger.debug("history sealed", extra=log_extra(versions=sealed))
+        return sealed
+
+    async def _added_texts(self, ops: Mapping[str, list[Op]]) -> dict[str, str]:
+        added = {
+            o.segment_id for vops in ops.values() for o in vops if o.kind == OpType.ADD
+        }
+        stored = await self._store.get_segments(added)
+        return {i: s.text for i, s in stored.items()}
+
+    @traced(
+        "recensio.verify_chain",
+        result=lambda r: {"ok": r.ok, "breaks": len(r.breaks)},
+    )
+    async def verify_chain(
+        self,
+        document: str | None = None,
+        scope: str | None = None,
+        archive: str | Path | None = None,
+    ) -> chain.ChainReport:
+        """Recompute the hash chain: every version's hash and every
+        document's event chain. `document` (a key or id) checks one;
+        `archive`, the compaction archive, lets compacted versions be checked
+        too. The report names every break; `report.ok` is True when none."""
+        index = _archive_index(archive) if archive is not None else None
+        docs = (
+            [await self.get_document(document, scope)]
+            if document is not None
+            else await self._store.list_documents()
+        )
+        report = chain.ChainReport()
+        for doc in docs:
+            versions = await self._store.list_versions(doc.id)
+            ops = await self._store.get_ops([v.id for v in versions])
+            report.documents.append(
+                chain.check_document(
+                    doc.id,
+                    versions,
+                    ops,
+                    await self._added_texts(ops),
+                    await self._store.list_tombstones(doc.id),
+                    index,
+                    key=doc.key,
+                )
+            )
+        return report
 
     @traced("recensio.restore", result=lambda n: {"versions": n})
     async def restore(self, archive: str | Path) -> int:
@@ -1942,6 +2193,12 @@ class Ledger:
                         restored += 1
                 if entry.get("into"):
                     into = Version(**entry["into"]["version"])
+                    # keep the events it gained after the squash: the chain
+                    # runs on from them
+                    now_into = await self._store.get_version(into.id)
+                    if now_into is not None:
+                        seen = {e.seq for e in into.events}
+                        into.events += [e for e in now_into.events if e.seq not in seen]
                     await self._store.update_version(into)
                     await self._store.replace_ops(
                         into.id, [Op(**o) for o in entry["into"]["ops"]]
@@ -1953,6 +2210,24 @@ class Ledger:
             self._changed()
         logger.debug("archive restored", extra=log_extra(versions=restored))
         return restored
+
+
+def _archive_index(path: str | Path) -> chain.ArchiveIndex:
+    """A compaction archive's versions (each as first archived) and texts."""
+    index = chain.ArchiveIndex()
+    for line in read_archive(path):
+        entry = line["entry"]
+        for seg in entry.get("segments", []):
+            index.texts.setdefault(seg["id"], seg["text"])
+        items = list(entry.get("versions", []))
+        if entry.get("into"):
+            items.append(entry["into"])
+        for item in items:
+            v = Version(**item["version"])
+            index.versions.setdefault(
+                v.id, chain.Archived(v, [Op(**o) for o in item["ops"]])
+            )
+    return index
 
 
 def _resolution_attrs(res: "Resolution | None") -> dict[str, Any]:

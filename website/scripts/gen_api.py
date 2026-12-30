@@ -117,6 +117,26 @@ PAGES: list[tuple[str, str, list[str]]] = [
     ),
     ("retention", "Retention and archive", ["recensio.retention", "recensio.archive"]),
     (
+        "history",
+        "Hash chain, ranges and bisect",
+        ["recensio.chain", "recensio.timeline"],
+    ),
+    (
+        "connectors",
+        "Source connectors",
+        [
+            "recensio.connectors.base",
+            "recensio.connectors.sync",
+            "recensio.connectors.files",
+            "recensio.connectors.git",
+            "recensio.connectors.web",
+            "recensio.connectors.s3",
+            "recensio.connectors.notion",
+            "recensio.connectors.router",
+            "recensio.sync",
+        ],
+    ),
+    (
         "agents",
         "Impact, evidence and MCP",
         [

@@ -15,26 +15,29 @@ bundle was made. Its canonical JSON (sorted keys, no whitespace, UTF-8) has a
 sha256 `digest`; with a caller-provided key it also carries an HMAC-SHA256
 `signature` over that digest. No key is ever stored.
 
-`verify_bundle` re-checks the digest and the signature, and, given a ledger,
-that every segment's text still matches the stored segment and that the
-document still resolves the same way on the bundle's date.
+Made with a ledger, a bundle also records each segment's version hash and
+each document's latest chain event (`recensio.chain`).
 
-Scope of the guarantee: the bundle is tamper-evident on its own. The ledger's
-stored history is not yet: a hash chain across versions (each version
-committing to its parent's hash and its ops), so that a verified bundle also
-proves the history it was resolved from was not rewritten, is a planned core
-change. Until then, a ledger-backed verify proves the stored text and the
-resolution still agree with the bundle, not that the store was never altered.
+`verify_bundle` re-checks the digest and the signature, and, given a ledger,
+that every segment's text still matches the stored segment, that the
+document still resolves the same way on the bundle's date, that each version
+still has the hash the bundle recorded, and that each document's hash chain
+still verifies and still contains the event the bundle saw. A verified
+bundle then also shows the history it was resolved from was not rewritten
+since (history from before the chain is covered once `seal_history` has
+hashed it).
 """
 
 import hashlib
 import hmac
-import json
 from datetime import date, datetime
 from typing import Any, Literal, Mapping, Sequence
 
 from pydantic import BaseModel, Field
 
+from recensio.chain import canonical
+from recensio.chain import head as chain_head
+from recensio.chain import sha256_text
 from recensio.clock import SYSTEM_CLOCK
 from recensio.filters import AsOf
 from recensio.ledger import Ledger, NotFound
@@ -45,21 +48,6 @@ from recensio.retrieval.hit import Hit
 FORMAT = "recensio.evidence/1"
 SIGNATURE_ALG = "hmac-sha256"
 UNSIGNED = {"digest", "signature", "signature_alg"}
-
-
-def sha256_text(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-def canonical(value: Any) -> str:
-    """Canonical JSON: sorted keys, no whitespace, UTF-8 kept as is."""
-    return json.dumps(
-        value,
-        sort_keys=True,
-        separators=(",", ":"),
-        ensure_ascii=False,
-        allow_nan=False,
-    )
 
 
 def _key(key: bytes | str) -> bytes:
@@ -84,6 +72,9 @@ class EvidenceSegment(BaseModel):
         default_factory=list,
         description="ids of repeats collapsed into this segment (audit-exact keeps them)",
     )
+    version_hash: str | None = Field(
+        None, description="The version's chain hash when the bundle was made"
+    )
 
 
 class EvidenceBundle(BaseModel):
@@ -100,6 +91,10 @@ class EvidenceBundle(BaseModel):
         None,
         description="the search plan (Plan.to_dict()), when the search was planned",
     )
+    chain: dict[str, str] = Field(
+        default_factory=dict,
+        description="document id -> the hash of its latest chain event then",
+    )
     digest: str = ""
     signature: str | None = None
     signature_alg: str | None = None
@@ -107,14 +102,17 @@ class EvidenceBundle(BaseModel):
     def payload(self) -> dict[str, Any]:
         """What the digest covers: everything but the digest and signature.
 
-        Fields added after the first format (`plan`, a segment's `duplicates`)
-        are left out while empty, so bundles made before them still verify."""
+        Fields added after the first format (`plan`, `chain`, a segment's
+        `duplicates` and `version_hash`) are left out while empty, so bundles
+        made before them still verify."""
         d = self.model_dump(mode="json", exclude=UNSIGNED)
-        if d.get("plan") is None:
-            d.pop("plan", None)
+        for name in ("plan", "chain"):
+            if not d.get(name):
+                d.pop(name, None)
         for seg in d["segments"]:
-            if not seg.get("duplicates"):
-                seg.pop("duplicates", None)
+            for name in ("duplicates", "version_hash"):
+                if not seg.get(name):
+                    seg.pop(name, None)
         return d
 
     def compute_digest(self) -> str:
@@ -208,6 +206,27 @@ async def _from_resolution(
     ]
 
 
+async def _chained(
+    segments: list[EvidenceSegment], ledger: Ledger
+) -> tuple[list[EvidenceSegment], dict[str, str]]:
+    """The segments with their versions' hashes, and each document's chain head."""
+    hashes: dict[str, str | None] = {}
+    for vid in {s.version_id for s in segments}:
+        try:
+            hashes[vid] = (await ledger.get_version(vid)).hash
+        except NotFound:
+            hashes[vid] = None
+    heads = {}
+    for doc_id in dict.fromkeys(s.document_id for s in segments):
+        head = chain_head(await ledger._chain_events(doc_id))
+        if head is not None:
+            heads[doc_id] = head.hash
+    out = [
+        s.model_copy(update={"version_hash": hashes[s.version_id]}) for s in segments
+    ]
+    return out, heads
+
+
 async def attest(
     source: Sequence[Hit] | Resolution,
     ledger: Ledger | None = None,
@@ -246,6 +265,9 @@ async def attest(
     else:
         kind = "hits"
         segments = [_from_hit(h) for h in source]
+    heads: dict[str, str] = {}
+    if ledger is not None:
+        segments, heads = await _chained(segments, ledger)
     now = created_at or (ledger.clock() if ledger else SYSTEM_CLOCK.now())
     bundle = EvidenceBundle(
         kind=kind,
@@ -257,6 +279,7 @@ async def attest(
         created_at=now,
         segments=segments,
         plan=plan,
+        chain=heads,
     )
     if key is not None:
         return bundle.sign(key)
@@ -289,6 +312,11 @@ async def _ledger_problems(bundle: EvidenceBundle, ledger: Ledger) -> list[str]:
         except NotFound:
             problems.append(f"version {s.version_id[:12]} is no longer stored")
             continue
+        if s.version_hash is not None and v.hash != s.version_hash:
+            problems.append(
+                f"{s.document_key or s.document_id} v{v.number}'s chain hash "
+                "differs from the bundle's: its history was rewritten"
+            )
         if v.withdrawn_at is not None:
             problems.append(
                 f"{s.document_key or s.document_id} v{v.number} was withdrawn"
@@ -319,6 +347,7 @@ async def _ledger_problems(bundle: EvidenceBundle, ledger: Ledger) -> list[str]:
             problems.append(
                 f"{label} on {when} no longer has segment {s.segment_id[:12]}"
             )
+    problems += await _chain_problems(bundle, ledger)
     if bundle.kind == "resolution":
         for (doc_id, on), r in resolved.items():
             if r is None:
@@ -331,6 +360,24 @@ async def _ledger_problems(bundle: EvidenceBundle, ledger: Ledger) -> list[str]:
                     f"now has {len(extra)} segment(s) the bundle lacks"
                 )
     return list(dict.fromkeys(problems))
+
+
+async def _chain_problems(bundle: EvidenceBundle, ledger: Ledger) -> list[str]:
+    """The chain the bundle saw must still be there, and still verify."""
+    problems = []
+    for doc_id, head in bundle.chain.items():
+        try:
+            report = await ledger.verify_chain(doc_id)
+        except NotFound:
+            problems.append(f"document {doc_id[:12]} is no longer stored")
+            continue
+        label = report.documents[0].key or doc_id
+        problems += [f"{label}: hash chain: {b.detail}" for b in report.breaks]
+        if head not in {e.hash for e in await ledger._chain_events(doc_id)}:
+            problems.append(
+                f"{label}: the event chain the bundle saw is no longer in the ledger"
+            )
+    return problems
 
 
 async def verify_bundle(

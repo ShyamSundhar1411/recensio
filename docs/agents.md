@@ -58,9 +58,11 @@ ledger, that each segment's text still matches the store and that the
 document still resolves the same way (it reports a withdrawn version or a
 backdated correction).
 
-The bundle is tamper-evident; the stored history is not yet. A hash chain
-across versions, so a verified bundle also proves the history it came from
-was not rewritten, is a planned core change.
+Every version is hashed over its parents' hashes, its text and what was
+recorded about it, and publishing and withdrawing are chained per document.
+A bundle made with a ledger records each version's hash and the document's
+latest event, so `verify_bundle` also reports a history that was rewritten
+after the bundle was made. See [History and integrity](history.md).
 
 ## Use from agents (MCP)
 
@@ -86,6 +88,7 @@ server.run()   # stdio
 | `document_history(document)` | list versions, dates, statuses and pins |
 | `diff_versions(document, from_version, to_version)` | see what changed between two versions (ids or numbers) |
 | `what_changed(since_date, until_date?, scope?, by?)` | list changes in force (or published) in a date range |
+| `bisect_answer(contains, document? or query?, over?, since?, until?)` | find when an answer started or stopped containing a text, and which version did it |
 | `impact(document, version, saved_queries?)` | analyse a draft before publishing it |
 | `attest(query, as_of?, ...)` | search and return a signed-if-keyed evidence bundle |
 | `ingest`, `publish_ops`, `withdraw` | write tools, only with `read_only=False` |

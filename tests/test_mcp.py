@@ -33,6 +33,40 @@ async def manual_ledger():
 # -- handlers, no MCP dependency ---------------------------------------------------
 
 
+async def test_bisect_answer_over_valid_and_known_time():
+    ledger, doc, v1, v2 = await manual_ledger()
+    tools = RecensioTools(ledger)
+    out = await tools.bisect_answer("nightly", document="manual")
+    assert out["contains_at_start"] is True
+    (flip,) = out["flips"]
+    assert (flip["before"], flip["after"]) == ("2025-01-01", "2025-06-01")
+    assert flip["contains_after"] is False
+    assert flip["versions_after"][0]["note"] == "tighter RPO"
+    assert [s["text"] for s in flip["added"]] == ["Backups run hourly."]
+
+    hits = await tools.bisect_answer("hourly", query="backups", k=1)
+    assert hits["flips"][0]["after"] == "2025-06-01"
+
+    # a late correction to January, found over knowledge time
+    fix = await ledger.ingest(
+        doc.id,
+        "Backups run every 4 hours.\nRestore tests run monthly.",
+        effective_from=D(2025, 1, 1),
+        parent=v1.id,
+        branch=True,
+        note="January was wrong",
+    )
+    late = await tools.bisect_answer(
+        "nightly", document="manual", over="known", as_of="2025-03-01"
+    )
+    (flip,) = late["flips"]
+    assert flip["after"] == fix.published_at.isoformat()
+    assert flip["versions_after"][0]["note"] == "January was wrong"
+
+    with pytest.raises(ToolInputError):
+        await tools.bisect_answer("x")
+
+
 async def test_handlers_answer_by_date():
     ledger, doc, _, _ = await manual_ledger()
     tools = RecensioTools(ledger)

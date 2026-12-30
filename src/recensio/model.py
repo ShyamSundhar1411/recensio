@@ -13,6 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from recensio.chain import ChainEvent
 from recensio.clock import utcnow as _clock_utcnow
 from recensio.lifecycle import OpType, VersionStatus, is_draft, is_live, is_withdrawn
 
@@ -92,6 +93,10 @@ class Version(BaseModel):
     ops_since_snapshot: int = 0
     # Set on a version that absorbed squashed predecessors during compaction.
     compacted: dict[str, Any] | None = None
+    # The hash chain (recensio.chain): this version's hash, None until its
+    # history is sealed, and the publish and withdraw events about it.
+    hash: str | None = None
+    events: list[ChainEvent] = Field(default_factory=list)
 
     # Lifecycle predicates (see recensio.lifecycle).
     @property
@@ -131,6 +136,9 @@ class Tombstone(BaseModel):
     recorded_to: datetime
     reason: str
     created_at: datetime = Field(default_factory=utcnow)
+    # What the removed versions carried of the hash chain, so it stays checkable.
+    hashes: dict[str, str | None] = Field(default_factory=dict)
+    events: list[ChainEvent] = Field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)

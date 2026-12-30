@@ -316,23 +316,30 @@ async def random_history(seed: int, sink: MirrorSink) -> tuple[Ledger, list[str]
     """Documents, revisions in and out of order, scope overlays, withdrawals."""
     rnd = random.Random(seed)
     ledger = Ledger(MemoryStore(), segmenter=Lines(), sinks=[sink])
-    ids, versions = [], []
+    ids, versions, firsts = [], [], []
     for key in DOCS:
         doc, v = await ledger.create_document(
             key, key, body(rnd, key), effective_from=day(rnd.randint(0, 3))
         )
         ids.append(doc.id)
         versions.append(v.id)
+        firsts.append(v)
     for _ in range(10):
         pick = rnd.randrange(len(DOCS))
         try:
             roll = rnd.random()
             if roll < 0.6:
+                # overlays and backdated corrections branch from the first
+                # version, as the recipes do; the rest go on the head
+                first = firsts[pick]
+                branch = rnd.random() < 0.4
                 v = await ledger.ingest(
                     ids[pick],
                     body(rnd, DOCS[pick]),
-                    effective_from=day(rnd.randint(0, 12)),
-                    scope=SCOPE if rnd.random() < 0.25 else None,
+                    effective_from=max(day(rnd.randint(0, 12)), first.effective_from),
+                    scope=SCOPE if branch and rnd.random() < 0.5 else None,
+                    parent=first.id if branch else None,
+                    branch=branch,
                 )
                 if v is not None:
                     versions.append(v.id)

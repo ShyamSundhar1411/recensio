@@ -3,6 +3,8 @@
     python benchmarks/scale/run.py build    --backend sqlite   --work DIR
     python benchmarks/scale/run.py measure  --backend sqlite   --work DIR
     python benchmarks/scale/run.py pushdown --pg-url URL       --work DIR
+    python benchmarks/scale/run.py history  --backend sqlite   --work DIR
+    python benchmarks/scale/run.py seal     --backend sqlite   --work DIR
 
 A seeded synthetic corpus: `--docs` documents (default 100,000) with
 `--versions` versions each (default 10), so 1,000,000 versions. A first
@@ -24,6 +26,15 @@ from Recensio's `HashingEmbedder` at 64 dimensions, a cheap deterministic
 hash of the words, so the numbers measure Recensio and Postgres, not an
 embedding model. It then times `PgVectorIndex.query` with and without the
 point-in-time filter pushed into SQL.
+
+`history` times the hash chain and the history reads: `verify_chain` over
+the whole ledger and per document, `history_range` over two years, and
+`bisect` over valid and knowledge time, binary and exhaustive.
+
+`seal` measures upgrading a ledger written before the hash chain: it removes
+every version's hash in SQL (a pre-0.5.0 ledger has none), times
+`seal_history()` hashing them all again, and checks the chain verifies with
+the same hashes as before.
 
 Results are merged into benchmarks/scale/results/results.json.
 """
@@ -436,6 +447,147 @@ async def pushdown(args) -> None:
     log("pushdown: measured")
 
 
+# -- history (hash chain, ranges, bisect) -----------------------------------------
+
+
+async def history_reads(args) -> None:
+    work = Path(args.work)
+    progress = load_json(work / f"{args.backend}-progress.json")
+    store, ledger = await open_ledger(url_for(args))
+    rng = random.Random(args.seed + 3)
+    n = args.queries + args.warmup
+    nv = progress["versions"]
+    docs = [key(rng.randrange(progress["docs"])) for _ in range(n)]
+    starts = [D2015 + timedelta(days=rng.randrange(0, 14 * 365)) for _ in range(n)]
+    # a check that flips once: the version in force is at most number m
+    limits = [rng.randint(1, nv - 1) for _ in range(n)]
+    out: dict = {}
+
+    log(f"{args.backend}: verify_chain over the ledger")
+    t0 = time.perf_counter()
+    report = await ledger.verify_chain()
+    out["verify_chain_all"] = {
+        "seconds": round(time.perf_counter() - t0, 1),
+        "documents": len(report.documents),
+        "versions_checked": report.total("checked"),
+        "events": report.total("events"),
+        "breaks": len(report.breaks),
+    }
+    assert report.ok, report.summary()
+    del report
+    log(f"{args.backend}: {out['verify_chain_all']}")
+
+    async def verify_one(i):
+        r = await ledger.verify_chain(docs[i])
+        assert r.ok
+
+    transitions = []
+
+    async def history_range(i):
+        h = await ledger.history_range(
+            docs[i], starts[i], starts[i] + timedelta(days=730)
+        )
+        transitions.append(len(h.transitions))
+
+    def check(i):
+        return lambda res: res is not None and res.version.number <= limits[i]
+
+    steps: dict[str, list[int]] = {}
+    flips: dict[str, list] = {}
+
+    def bisect(name, exhaustive, **kw):
+        async def run(i):
+            r = await ledger.bisect(
+                check(i), document=docs[i], exhaustive=exhaustive, **kw
+            )
+            steps.setdefault(name, []).append(r.steps)
+            flips.setdefault(name, []).append(r.flip.after if r.flip else None)
+
+        return run
+
+    far = date(2040, 1, 1)  # every version in force: knowledge time decides
+    runs = {
+        "verify_chain_document": verify_one,
+        "history_range_2y": history_range,
+        "bisect_valid": bisect("bisect_valid", False),
+        "bisect_valid_exhaustive": bisect("bisect_valid_exhaustive", True),
+        "bisect_known": bisect("bisect_known", False, over="known", as_of=far),
+        "bisect_known_exhaustive": bisect(
+            "bisect_known_exhaustive", True, over="known", as_of=far
+        ),
+    }
+    idx = list(range(n))
+    for name, fn in runs.items():
+        log(f"{args.backend}: {name}")
+        out[name] = summary_ms(await timed(fn, idx, args.warmup))
+        if name in steps:
+            got = steps[name][args.warmup :]
+            out[name]["mean_steps"] = round(statistics.fmean(got), 2)
+    out["history_range_2y"]["mean_transitions"] = round(
+        statistics.fmean(transitions[args.warmup :]), 2
+    )
+    for axis in ("valid", "known"):
+        a = flips[f"bisect_{axis}"][args.warmup :]
+        b = flips[f"bisect_{axis}_exhaustive"][args.warmup :]
+        out[f"bisect_{axis}"]["agrees_with_exhaustive"] = sum(
+            x == y for x, y in zip(a, b)
+        )
+    await store.engine.dispose()
+    await record(f"{args.backend}-history", out, args, progress)
+    log(f"{args.backend}: history measured")
+
+
+async def seal(args) -> None:
+    from sqlalchemy import JSON, String, cast, func, literal, update
+    from sqlalchemy.dialects.postgresql import JSONB
+
+    work = Path(args.work)
+    progress = load_json(work / f"{args.backend}-progress.json")
+    store, ledger = await open_ledger(url_for(args))
+    payload = store.versions.c.payload
+    rng = random.Random(args.seed + 4)
+    sample = sorted({key(rng.randrange(progress["docs"])) for _ in range(200)})
+    before = {}
+    for k in sample:
+        for v in await ledger.versions(k):
+            before[v.id] = v.hash
+    assert all(before.values()), "the ledger is not sealed: build it with 0.5.0"
+    log(f"{args.backend}: clearing every version's hash")
+    t0 = time.perf_counter()
+    async with store.engine.begin() as conn:
+        # drop the key: a version from before the chain has no hash field
+        if args.backend == "sqlite":
+            cleared_payload = func.json_remove(payload, "$.hash")
+        else:
+            no_hash = cast(payload, JSONB).op("-")(literal("hash", String))
+            cleared_payload = cast(no_hash, JSON)
+        stmt = update(store.versions).values(payload=cleared_payload)
+        cleared = (await conn.execute(stmt)).rowcount
+    clear_seconds = time.perf_counter() - t0
+    unsealed = (await ledger.verify_chain(sample[0])).total("unsealed")
+    assert unsealed == len(await ledger.versions(sample[0])), unsealed
+    log(f"{args.backend}: seal_history over {cleared:,} versions")
+    t0 = time.perf_counter()
+    sealed = await ledger.seal_history()
+    seconds = time.perf_counter() - t0
+    same = 0
+    for k in sample:
+        for v in await ledger.versions(k):
+            same += v.hash == before[v.id]
+    assert same == len(before), f"{same} of {len(before)} hashes match"
+    out = {
+        "cleared": cleared,
+        "clear_seconds": round(clear_seconds, 1),
+        "sealed": sealed,
+        "seconds": round(seconds, 1),
+        "versions_per_second": round(sealed / seconds, 1),
+        "sample_hashes_identical": same,
+    }
+    await store.engine.dispose()
+    await record(f"{args.backend}-seal", out, args, progress)
+    log(f"{args.backend}: sealed {out}")
+
+
 # -- results -----------------------------------------------------------------------
 
 
@@ -520,7 +672,9 @@ async def record(name: str, out: dict, args, progress: dict) -> None:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=["build", "measure", "pushdown"])
+    ap.add_argument(
+        "stage", choices=["build", "measure", "pushdown", "history", "seal"]
+    )
     ap.add_argument("--backend", choices=["sqlite", "postgres"], default="sqlite")
     ap.add_argument("--pg-url", default=os.environ.get("RECENSIO_SCALE_PG_URL"))
     ap.add_argument("--work", required=True, help="scratch directory for the DB")
@@ -537,7 +691,13 @@ def main() -> None:
     if args.backend == "postgres" and not args.pg_url:
         ap.error("Postgres needs --pg-url or RECENSIO_SCALE_PG_URL")
     asyncio.run(
-        {"build": build, "measure": measure, "pushdown": pushdown}[args.stage](args)
+        {
+            "build": build,
+            "measure": measure,
+            "pushdown": pushdown,
+            "history": history_reads,
+            "seal": seal,
+        }[args.stage](args)
     )
 
 

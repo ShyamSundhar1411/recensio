@@ -488,6 +488,10 @@ async def run_size(args) -> dict[str, Any]:
             "ledger.search+known_at": lambda q, d: ledger.search(
                 q, k, as_of=d, known_at=known_at, track=False
             ),
+            # everything in force in the year either side of d, by lineage
+            "ledger.search_range": lambda q, d: ledger.search_range(
+                q, d - timedelta(days=365), d + timedelta(days=365), k
+            ),
         }
         for name, fn in slow.items():
             if args.size > args.ledger_search_max:
@@ -595,6 +599,7 @@ SEARCH_ROWS = [
     ("wrap.fusion+known_at", "wrap: fusion, + known_at"),
     ("ledger.search", "Ledger.search"),
     ("ledger.search+known_at", "Ledger.search, + known_at"),
+    ("ledger.search_range", "Ledger.search_range, two years"),
 ]
 
 

@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 DOCS = Path(__file__).resolve().parent.parent / "docs"
-PAGES = ["quickstart.md", "recipes.md"]
+PAGES = ["quickstart.md", "recipes.md", "history.md"]
 OPTIONAL = ["chromadb"]
 FENCE = re.compile(r"^```(\w*)\n(.*?)^```", re.M | re.S)
 

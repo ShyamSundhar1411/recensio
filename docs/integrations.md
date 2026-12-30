@@ -27,7 +27,9 @@ Every store adapter has the same four parts as the Chroma one (see
   delete. Sinks are idempotent, and `await ledger.replay(sink)` backfills a
   store from the whole history.
 - **An index** (`...Index`) implements the `VectorIndex` port, so it can
-  serve a `Dense(embedder, index=...)` channel in a Recensio pipeline.
+  serve a `Dense(embedder, index=...)` channel in a Recensio pipeline. Every
+  index is a `VectorStoreAdapter` (see
+  [Writing your own adapter](#writing-your-own-adapter)).
 - **A retriever** (`...Retriever`) has `async search(query, k, where=None)`,
   the shape `ledger.wrap` expects. `where` can be a `recensio.filters` tree
   or a filter already in the store's dialect. The retriever names its
@@ -42,6 +44,83 @@ Sinks and retrievers need an embedder for your model: any object with
 `async embed(texts) -> list[list[float]]`, or a plain function
 `texts -> vectors` (sync or async). The examples use the offline
 `HashingEmbedder` so they run as they are; use your real model instead.
+
+## Writing your own adapter
+
+Every store adapter above is built on two base classes in
+`recensio.adapters.base`, so a new backend is one subclass:
+
+- `VectorStoreAdapter` (a `Connection`): implement `_upsert`,
+  `_update_metadata`, `_delete`, `_delete_where_segment`, `_search` and
+  `_count`, and set `system` (its `db.system.name` on spans) and
+  `translate` (a `recensio.filters` tree to your store's filter dialect).
+  The base class supplies the public `upsert`, `update_metadata`,
+  `delete`, `delete_where_segment`, `search_native`, `query` and `count`;
+  it skips empty calls, splits writes into batches of `batch_size`, and
+  puts a `recensio.index.<operation>` span and a debug log record around
+  each call. `connect()`, `close()`, `ping()`, `health()` and
+  `async with` cover the connection's lifecycle (they do nothing by
+  default, since a client you pass in is yours to open and close).
+- `MirrorSink(index, embedder)` keeps any such index in step with the
+  ledger, and `StoreRetriever(index, embedder)` searches it for
+  `ledger.wrap`. Both accept an `Embedder` or a plain function as the
+  embedder.
+
+```python
+from recensio.adapters.base import MirrorSink, StoreRetriever, VectorStoreAdapter
+from recensio.filters import matches
+from recensio.retrieval.embed import cosine
+from recensio.retrieval.index import IndexHit
+
+
+class DictIndex(VectorStoreAdapter):
+    system = "dict"
+    batch_size = 500
+    # recensio.filters tree -> this store's "dialect": a predicate on metadata
+    translate = staticmethod(lambda f: (lambda md: matches(f, md)))
+
+    def __init__(self):
+        self.rows = {}
+
+    async def _upsert(self, ids, vectors, texts, metadatas):
+        for i, v, t, m in zip(ids, vectors, texts, metadatas):
+            self.rows[i] = (list(v), t, dict(m))
+
+    async def _update_metadata(self, ids, metadatas):
+        for i, m in zip(ids, metadatas):
+            if i in self.rows:
+                v, t, old = self.rows[i]
+                self.rows[i] = (v, t, {**old, **m})
+
+    async def _delete(self, ids):
+        for i in ids:
+            self.rows.pop(i, None)
+
+    async def _delete_where_segment(self, segment_ids):
+        drop = set(segment_ids)
+        self.rows = {i: r for i, r in self.rows.items() if r[2].get("rc_segment") not in drop}
+
+    async def _search(self, vector, k, where):
+        keep = where or (lambda md: True)
+        hits = [IndexHit(i, cosine(vector, v), t, m) for i, (v, t, m) in self.rows.items() if keep(m)]
+        return sorted(hits, key=lambda h: -h.score)[:k]
+
+    async def _count(self):
+        return len(self.rows)
+
+
+index = DictIndex()
+ledger.add_sink(MirrorSink(index, embedder))
+retriever = StoreRetriever(index, embedder)
+retriever.translate = DictIndex.translate
+wrapped = ledger.wrap(retriever, pushdown=True, translate=retriever.translate)
+```
+
+`QdrantIndex`, `LanceDBIndex`, `PgVectorIndex` and `ChromaIndex` are
+written exactly this way; read one of them for a store with a real client.
+The typing contracts are the runtime-checkable Protocols `VectorIndex`
+(what a `Dense` channel queries) and `MirrorIndex` (what a `MirrorSink`
+needs), so an index that does not subclass the base still works.
 
 ## Qdrant
 

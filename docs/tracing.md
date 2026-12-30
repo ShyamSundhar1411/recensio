@@ -1,17 +1,24 @@
-# Tracing with LangSmith and Langfuse
+# Tracing with OpenTelemetry, LangSmith and Langfuse
 
-> OpenTelemetry spans for search, resolve, writes, query parsing and evaluation, shown in Langfuse, LangSmith or any OTLP backend.
+> OpenTelemetry spans for search, resolve, writes, storage, adapters, MCP and evaluation, with OpenTelemetry semantic conventions, shown in Langfuse, LangSmith or any OTLP backend. No document text leaves the process unless you ask for it.
 >
 > [← Home](index.md)
 
 `recensio.tracing` emits OpenTelemetry spans for search, resolve, writes,
+storage calls, vector store adapters, MCP tool calls, FastAPI endpoints,
 query parsing and evaluation runs. Langfuse and LangSmith both ingest
 OpenTelemetry, so one setup serves either (or any other OTLP backend), and
 Recensio's spans nest under whatever span your application has open: an
 agent turn, a request, a LangGraph node.
 
 Tracing is off until you call `tracing.instrument()`. Without the extra
-installed nothing is imported and every hook is a single check.
+installed nothing is imported and every hook is a single check. Recensio
+never sets a global tracer provider: it asks the provider you pass (or the
+global one) for the tracer `recensio` at the package's version. Spans that
+a sampler drops cost no attribute work.
+
+For logs, see [Logging](logging.md); log records carry the `trace_id` and
+`span_id` of the span they were written in.
 
 ```bash
 pip install "recensio[otel]"
@@ -35,13 +42,30 @@ provider = TracerProvider()
 provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))  # reads OTEL_EXPORTER_OTLP_*
 trace.set_tracer_provider(provider)
 
-tracing.instrument()                     # or tracing.instrument(provider, capture_content="none")
+tracing.instrument()                     # or tracing.instrument(provider, capture_content="retrieval")
 ```
 
 `instrument(tracer_provider=None, *, capture_content=None, max_chars=1000, backends=None)`
 uses the global provider unless you pass one. `backends` picks whose
 attributes are written (see [one backend only](#one-backend-only)). `uninstrument()` stops it, and
 `enabled()` reports whether it is on.
+
+### One ledger, its own tracing
+
+`instrument()` configures the process. To trace one ledger only, or two
+ledgers differently, give a ledger its own `Telemetry`:
+
+```python
+from recensio import Ledger, tracing
+
+telemetry = tracing.Telemetry.create(provider, capture_content="none", backends=["otel"])
+ledger = Ledger(store, telemetry=telemetry)
+```
+
+Its writes, searches, resolves, store calls and the MCP tools and FastAPI
+endpoints built on it use that configuration; other ledgers keep the
+process-wide one. `with tracing.use(telemetry):` does the same for a block
+of your own code.
 
 ### Langfuse
 
@@ -88,9 +112,13 @@ OTLP at `https://<host>/api/v1/otel`.
 
 | Value | Recorded |
 |---|---|
-| `"retrieval"` (default) | The query, and each retrieved passage cut to `max_chars`, on search spans. Writes and resolve carry ids, version numbers, dates and counts only. |
-| `"all"` | Also the text given to `create_document`, `ingest` and `edit`, and the text a `resolve` returns. |
-| `"none"` | No query or document text anywhere: ids, dates, scores and counts. |
+| `"none"` (default) | No query or document text anywhere: ids, dates, scores and counts. |
+| `"retrieval"` | The query, and each retrieved passage cut to `max_chars`, on search spans (also as `gen_ai.retrieval.query.text`). Writes and resolve carry ids, version numbers, dates and counts only. |
+| `"all"` | Also the text given to `create_document`, `ingest` and `edit`, the text a `resolve` returns, and MCP tool arguments. |
+
+Earlier releases defaulted to `"retrieval"`; pass `capture_content="retrieval"`
+(or set `RECENSIO_TRACE_CONTENT=retrieval`) to keep the passages in your
+traces. The modes are also `recensio.telemetry.ContentCapture` values.
 
 `True` means `"all"` and `False` means `"none"`. The environment variable
 `RECENSIO_TRACE_CONTENT` sets the default when `instrument()` is not given
@@ -113,6 +141,14 @@ recorded under `"retrieval"`; use `"none"` if those are sensitive too.
 | `recensio.query.parse` | span | Intent, confidence and its source, entity, time-expression, expansion and sub-query counts, the `as_of` found; output the time expressions (and, under `"retrieval"`, the entities, expansions and sub-queries). |
 | `recensio.query.search` | retriever | `ExpandingRetriever.search`: parse and the inner searches as children; output its documents. |
 | `recensio.eval.run`, `recensio.eval.query` | span | `evaluate()`: the run's recall, MRR, nDCG and hit rate; per query its recall, reciprocal rank, nDCG, hits and any error. Searches nest under their query. |
+| `recensio.withdraw`, `.pin`, `.diff`, `.stats`, `.compact`, `.restore`, `.replay`, `.explain`, `.impact` | span | The ids asked about and counts of what came back (versions withdrawn, segments changed, bytes freed, change sets replayed, ...). |
+| `recensio.segment`, `recensio.extract` | span | Inside a write: the segmenter or extractor's class, and how many segments or mentions it produced. |
+| `recensio.embed` | embedding | An embedder call: its name, the number of texts, the vector dimensions (`gen_ai.embeddings.dimension.count`), latency. |
+| `recensio.sinks` | span | One change set applied to the ledger's sinks: its kind, version id, counts, sinks that failed. |
+| `recensio.store.<operation>` | store | Every call to the storage backend (any `LedgerStore`, through `TracedStore`): `db.system.name` (`memory`, `sqlite`, `postgresql`, ...), `db.operation.name`, rows returned. No ids, no text. |
+| `recensio.index.<operation>` | store | A vector store adapter call (Qdrant, LanceDB, pgvector, Chroma, your own): `db.system.name`, `db.collection.name`, `db.operation.batch.size`, rows returned. |
+| `execute_tool <tool>` | tool | An MCP tool call: `gen_ai.operation.name = execute_tool`, `gen_ai.tool.name`, `mcp.method.name = tools/call`. |
+| `recensio.http.<endpoint>` | span | A FastAPI endpoint of `build_router` (your HTTP instrumentation, if any, makes the server span above it). |
 
 A search's documents are
 `{"documents": [{"page_content": ..., "metadata": {...}}]}`, the metadata
@@ -126,8 +162,9 @@ well and you get both. Tracing changes no results.
 
 ## How the backends read them
 
-Every span carries each backend's own attributes, and the OpenInference ones
-that other tools read:
+Every span carries each backend's own attributes, the OpenTelemetry
+semantic conventions (`otel`), and the OpenInference ones that other tools
+read:
 
 | | Langfuse | LangSmith | OpenInference |
 |---|---|---|---|
@@ -136,20 +173,70 @@ that other tools read:
 | Output | `langfuse.observation.output` (JSON) | `output.value`; for a retriever also `retrieval.documents.<n>.document.content` and `.metadata` | `output.value`, `retrieval.documents.<n>.document.*` |
 | Metadata | `langfuse.observation.metadata.<key>` | `langsmith.metadata.<key>` | |
 
-The same values are also set as `recensio.<key>` for any other backend.
+The same values are also set as `recensio.<key>` for any other backend
+(`generic`). The `otel` backend writes the
+[OpenTelemetry semantic conventions](https://opentelemetry.io/docs/specs/semconv/):
+`gen_ai.operation.name` (`retrieval`, `embeddings`, `execute_tool`),
+`gen_ai.request.top_k`, `gen_ai.retrieval.documents` (ids and scores only),
+`gen_ai.tool.name`, `db.system.name`, `db.operation.name`,
+`db.collection.name`, `db.operation.batch.size`,
+`db.response.returned_rows`, `mcp.method.name`, and `error.type` when a
+span ends with an exception.
 A mapping value, such as `as_of` given per date basis, is flattened to
 `as_of.<basis>` keys rather than sent as one JSON string.
 
 ### One backend only
 
-By default all four sets are written: `langfuse`, `langsmith`,
-`openinference` and `generic` (`recensio.*`). Choose fewer with
+By default all five sets are written: `langfuse`, `langsmith`,
+`openinference`, `generic` (`recensio.*`) and `otel`. Choose fewer with
 `instrument(provider, backends=("langfuse",))`, or set
 `RECENSIO_TRACE_BACKENDS=langfuse` (comma separated). LangSmith and
 OpenInference share `input.value`, `output.value` and the
 `retrieval.documents.*` attributes, so either one keeps them.
 Errors are recorded by OpenTelemetry as the span's status and an `exception`
 event, which both backends turn into an error.
+
+## Telemetry backends
+
+Each attribute set is a `recensio.telemetry.TelemetryBackend`:
+`OTelBackend`, `GenericBackend`, `LangfuseBackend`, `LangSmithBackend` and
+`OpenInferenceBackend`. Recensio's span code only reports neutral events (a
+span's kind, metadata, input, output, retrieved documents, an error); a
+backend spells them for one tool. To support another tool, subclass it:
+
+```python
+from recensio import tracing
+from recensio.telemetry import TelemetryBackend, register_backend
+
+
+class AcmeBackend(TelemetryBackend):
+    name = "acme"
+
+    def on_start(self, span, kind, name):
+        span.set_attribute("acme.kind", kind.value)  # a SpanKind: retriever, tool, store, ...
+
+    def set_metadata(self, span, key, value):
+        span.set_attribute(f"acme.meta.{key}", value)
+
+    def set_io(self, span, which, value, text, mime):
+        span.set_attribute(f"acme.{which}", text)  # only what capture_content allows
+
+    def set_documents(self, span, documents):  # optional
+        span.set_attribute("acme.documents", len(documents))
+
+    def set_error(self, span, error):  # optional
+        span.set_attribute("acme.error", type(error).__name__)
+
+
+tracing.instrument(provider, backends=[AcmeBackend(), "otel"])  # an instance...
+register_backend(AcmeBackend)
+tracing.instrument(provider, backends=["acme", "otel"])           # ...or a registered name
+```
+
+`register_backend(cls_or_instance, name=None, *, replace=False)` refuses a
+name already taken unless `replace=True`; `backend_names()` lists them and
+`get_backend(name)` returns one. Unknown names in `backends=` or
+`RECENSIO_TRACE_BACKENDS` raise `ValueError`.
 
 ## With LangChain or LangGraph
 

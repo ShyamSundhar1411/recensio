@@ -379,7 +379,9 @@ Using `impact()` and `attest()` from Python is covered in
 | [Evaluating retrieval](docs/evaluation.md) | Golden sets, temporal probes, metrics, the CI regression gate |
 | [Query understanding](docs/query.md) | Dates, entities, intent and expansions parsed from a question |
 | [Studio](docs/studio.md) | A web console: version graphs, as-of views, the retrieval playground |
-| [Tracing](docs/tracing.md) | OpenTelemetry spans for LangSmith and Langfuse: search, channels, resolve, writes |
+| [Tracing](docs/tracing.md) | OpenTelemetry spans with semantic conventions, for any OTLP backend, LangSmith and Langfuse; pluggable telemetry backends |
+| [Logging](docs/logging.md) | Structured, silent-by-default library logging, trace correlation, Sentry and custom log sinks |
+| [Extending Recensio](docs/extending.md) | The seams: clock and timer, the version lifecycle, defaults, adapters |
 | [API reference](https://shyamsundhar1411.github.io/recensio/docs/reference/ledger/) | Generated from the code's docstrings |
 | [Optimizers and EXPLAIN](docs/optimizers.md) | Planned searches: rule, cost, tuned, presets, EXPLAIN ANALYZE |
 | [Development](docs/development.md) | Tests, tooling, releases |

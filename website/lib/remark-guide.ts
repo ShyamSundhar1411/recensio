@@ -1,3 +1,4 @@
+import { posix, relative, resolve } from 'node:path';
 import type { Root, RootContent } from 'mdast';
 import 'mdast-util-mdx-jsx';
 import { toString } from 'mdast-util-to-string';
@@ -41,8 +42,10 @@ export function remarkGuide({
     // a page whose Markdown has no summary line (the overview opens with the banner) gets one here
     if (descriptions[name]) frontmatter.description ??= descriptions[name];
 
+    // where the file sits under docs/ (design/next.md, say), so relative links resolve from there
+    const filePath = relative(GUIDES, resolve(file.path)).split('\\').join('/');
     visit(tree, 'link', (node) => {
-      node.url = rewriteLink(node.url);
+      node.url = rewriteLink(node.url, filePath);
     });
 
     // Raw HTML is not rendered in .md pages; an embedded scene becomes the ToppleEmbed component
@@ -64,6 +67,9 @@ export function remarkGuide({
     });
 
     tree.children = tree.children.map((node) => {
+      // `<!-- roadmap:board -->` in the generated Roadmap page is the board
+      if (node.type === 'html' && /^<!--\s*roadmap:board\s*-->$/.test(node.value.trim()))
+        return { type: 'mdxJsxFlowElement', name: 'RoadmapBoard', attributes: [], children: [] } as unknown as RootContent;
       // `<!-- benchmark:answers -->`, invisible on GitHub, is a chart on the site
       const chart = node.type === 'html' ? /^<!--\s*benchmark:([\w-]+)\s*-->$/.exec(node.value.trim())?.[1] : undefined;
       if (chart)
@@ -100,11 +106,24 @@ function isHomeLink(node: RootContent): boolean {
   );
 }
 
-/** Links that point outside the guides: the old reference stubs, and files elsewhere in the repo. */
-function rewriteLink(url: string): string {
+/** The guides' folder (docs/), as the build sees it from website/. */
+const GUIDES = resolve(process.cwd(), '..', 'docs');
+
+/**
+ * Links that point outside the guides: the old reference stubs, and files elsewhere in the repo.
+ * `at` is the linking file's path under docs/. A relative link that stays inside docs/ is left for
+ * the page's relative-link resolver (createRelativeLink), written from the linking file and starting
+ * with ./ or ../, the only form it resolves; one that leaves docs/ goes to the file on GitHub.
+ */
+function rewriteLink(url: string, at: string): string {
   if (/^[a-z]+:|^#|^\//i.test(url)) return url;
   const reference = /^(?:\.\/)?reference\/([\w-]+)\.md(#.*)?$/.exec(url);
   if (reference) return `/docs/reference/${reference[1]}${reference[2] ?? ''}`;
-  if (url.startsWith('../')) return `${repoUrl}/blob/${gitConfig.branch}/${url.replace(/^(\.\.\/)+/, '')}`;
-  return url;
+  const [path, hash = ''] = url.split(/(?=#)/);
+  const dir = posix.dirname(at);
+  const target = posix.normalize(posix.join(dir, path));
+  if (target.startsWith('../')) return `${repoUrl}/blob/${gitConfig.branch}/${target.replace(/^(\.\.\/)+/, '')}${hash}`;
+  // the resolver only takes links that start with ./ or ../
+  const rel = posix.relative(dir, target) || posix.basename(target);
+  return `${rel.startsWith('../') ? rel : `./${rel}`}${hash}`;
 }

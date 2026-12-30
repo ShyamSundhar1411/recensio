@@ -8,13 +8,13 @@ import { remarkGuide } from './remark-guide';
 import { docsRoute } from './shared';
 
 /**
- * The guides: docs/*.md, the same files GitHub renders. Synchronous, so the title and summary
+ * The guides: docs/*.md and the design notes in docs/design/, the same files GitHub renders. Synchronous, so the title and summary
  * that remarkGuide lifts out of each file are in its frontmatter when the sidebar is built.
  */
 const guides = defineDocs({
   dir: '../docs',
   docs: {
-    files: ['*.md'],
+    files: ['*.md', 'design/*.md'],
     async: false,
     schema: pageSchema.extend({ source: z.string().optional() }),
     // no Markdown copy of each page; it imports from a package that ../docs cannot resolve
@@ -24,7 +24,12 @@ const guides = defineDocs({
         [
           remarkGuide,
           {
-            titles: { 'index.md': 'Overview' },
+            titles: {
+              'index.md': 'Overview',
+              'next.md': 'The next phases',
+              'connectors.md': 'Connectors and adapters',
+              'planner.md': 'Query planner',
+            },
             descriptions: {
               'index.md':
                 'Recensio is an MIT-licensed Python library that keeps every version of your documents and answers RAG queries as of any date, and as known at any past moment, on top of the vector store you already have.',
@@ -85,12 +90,21 @@ const rootMeta: VirtualFile = {
       'performance',
       '...',
       'development',
-      'roadmap',
       'changelog',
+      "---What's next---",
+      'roadmap',
+      '...design',
       '---API reference---',
       '...reference',
     ],
   },
+};
+
+/** The design notes, in reading order: the plan, then the designs it points to. */
+const designMeta: VirtualFile = {
+  type: 'meta',
+  path: 'design/meta.json',
+  data: { title: 'Design', pages: ['next', 'connectors', 'planner'] },
 };
 
 const guideFiles = guides.toFumadocsSource().files;
@@ -99,7 +113,14 @@ const referenceFiles = reference
   .files.map((file) => ({ ...file, path: `reference/${file.path}` }));
 
 export const source = loader(
-  { files: [rootMeta as unknown as (typeof guideFiles)[number], ...guideFiles, ...referenceFiles] },
+  {
+    files: [
+      rootMeta as unknown as (typeof guideFiles)[number],
+      designMeta as unknown as (typeof guideFiles)[number],
+      ...guideFiles,
+      ...referenceFiles,
+    ],
+  },
   { baseUrl: docsRoute },
 );
 
@@ -112,6 +133,12 @@ export function sourceUrlOf(page: InferPageType<typeof source>): { url: string; 
     return {
       url: 'https://github.com/ShyamSundhar1411/recensio/blob/master/CHANGELOG.md',
       label: 'View on GitHub',
+    };
+  // docs/roadmap.md is drawn from the repository's ROADMAP.md
+  if (page.path === 'roadmap.md')
+    return {
+      url: 'https://github.com/ShyamSundhar1411/recensio/edit/master/ROADMAP.md',
+      label: 'Edit on GitHub',
     };
   return {
     url: `https://github.com/ShyamSundhar1411/recensio/edit/master/docs/${page.path}`,

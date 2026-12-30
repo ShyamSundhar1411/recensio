@@ -10,7 +10,7 @@ nothing; a change of wording records a version. Every listing is complete:
 a page that answers 404 or 410 was deleted. Other failures fail that page
 only.
 
-`http` and `https` only. Standard library only (`urllib`, `html.parser`):
+`http` and `https` only. Standard library only (`http.client`, `html.parser`):
 pass `fetch` to use your own HTTP client (an async callable from a URL to
 `(status, headers, body bytes)`).
 """
@@ -18,8 +18,6 @@ pass `fetch` to use your own HTTP client (an async callable from a URL to
 import asyncio
 import hashlib
 import re
-import urllib.error
-import urllib.request
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
@@ -27,6 +25,7 @@ from typing import Awaitable, Callable, Mapping, Sequence
 from urllib.parse import urlsplit
 
 from recensio.connectors.base import Listing, SourceConnector, SourceContent, SourceItem
+from recensio.connectors.http import HTTPFailure, request
 
 __all__ = ["WebConnector", "WebError", "html_text"]
 
@@ -145,7 +144,7 @@ class WebConnector(SourceConnector):
         self.timeout = timeout
         self.max_bytes = max_bytes
         self.user_agent = user_agent
-        self._get = fetch or self._urllib
+        self._get = fetch or self._http
         self._pages: dict[tuple[str, str], SourceContent] = {}
 
     def retryable(self, exc: BaseException) -> bool:
@@ -223,24 +222,18 @@ class WebConnector(SourceConnector):
         )
         return item, SourceContent(text=text, metadata={"url": url})
 
-    async def _urllib(self, url: str) -> tuple[int, Mapping[str, str], bytes]:
-        def get() -> tuple[int, Mapping[str, str], bytes]:
-            req = urllib.request.Request(url, headers={"User-Agent": self.user_agent})
-            try:
-                # the scheme was checked in __init__: http or https only
-                with urllib.request.urlopen(
-                    req, timeout=self.timeout
-                ) as r:  # nosec B310
-                    body = r.read(self.max_bytes + 1)
-                    if len(body) > self.max_bytes:
-                        raise WebError(url, r.status, f"over {self.max_bytes} bytes")
-                    return r.status, dict(r.headers.items()), body
-            except urllib.error.HTTPError as e:
-                return e.code, dict(e.headers.items()), b""
-            except (urllib.error.URLError, TimeoutError) as e:
-                raise WebError(url, None, str(getattr(e, "reason", e))) from e
-
-        return await asyncio.to_thread(get)
+    async def _http(self, url: str) -> tuple[int, Mapping[str, str], bytes]:
+        try:
+            return await asyncio.to_thread(
+                request,
+                "GET",
+                url,
+                headers={"User-Agent": self.user_agent},
+                timeout=self.timeout,
+                max_bytes=self.max_bytes,
+            )
+        except HTTPFailure as e:
+            raise WebError(url, None, str(e)) from e
 
 
 def _header(headers: Mapping[str, str], name: str) -> str | None:

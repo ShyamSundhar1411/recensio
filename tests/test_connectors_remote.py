@@ -412,3 +412,42 @@ def test_sync_command_intervals():
     )
     with pytest.raises(Exception):  # noqa: B017
         parse_every("soon")
+
+
+def test_http_follows_redirects_and_refuses_other_schemes():
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from recensio.connectors.http import HTTPFailure, request
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802 - the stdlib's name
+            if self.path == "/old":
+                self.send_response(301)
+                self.send_header("Location", "/new?x=1")
+                self.end_headers()
+                return
+            body = f"at {self.path}".encode()
+            self.send_response(200 if self.path.startswith("/new") else 404)
+            self.send_header("Content-Type", "text/plain")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{server.server_port}"
+    try:
+        status, headers, body = request("GET", base + "/old")
+        assert (status, body) == (200, b"at /new?x=1")
+        assert request("GET", base + "/missing")[0] == 404
+        with pytest.raises(HTTPFailure):
+            request("GET", base + "/new", max_bytes=3)
+        with pytest.raises(HTTPFailure):
+            request("GET", base + "/old", redirects=0)
+        with pytest.raises(HTTPFailure):
+            request("GET", "file:///etc/hosts")
+    finally:
+        server.shutdown()

@@ -18,7 +18,7 @@ is gone was deleted. The cursor is the latest `last_edited_time` seen; an
 incremental sync asks databases only for pages edited since and re-reads
 the listed pages.
 
-Standard library only: requests go through `urllib` (Notion has no official
+Standard library only: requests go through `http.client` (Notion has no official
 Python client). Pass `client`, any object with `async request(method, path,
 body=None) -> dict`, to use your own. The token is held by the client and
 never logged.
@@ -26,12 +26,12 @@ never logged.
 
 import asyncio
 import json
-import urllib.error
-import urllib.request
 from datetime import datetime
 from typing import Any, Protocol, Sequence
 
 from recensio.connectors.base import Listing, SourceConnector, SourceContent, SourceItem
+from recensio.connectors.http import HTTPFailure
+from recensio.connectors.http import request as http_request
 
 __all__ = ["NotionClient", "NotionConnector", "NotionError", "NotionHTTP"]
 
@@ -53,7 +53,7 @@ class NotionClient(Protocol):
 
 
 class NotionHTTP:
-    """Notion's REST API over `urllib`."""
+    """Notion's REST API over `http.client`."""
 
     def __init__(self, token: str, *, timeout: float = 30.0) -> None:
         self._token = token
@@ -67,30 +67,31 @@ class NotionHTTP:
     ) -> dict[str, Any]:
         def call() -> dict[str, Any]:
             data = json.dumps(body).encode() if body is not None else None
-            req = urllib.request.Request(
-                API + path,
-                data=data,
-                method=method,
-                headers={
-                    "Authorization": f"Bearer {self._token}",
-                    "Notion-Version": VERSION,
-                    "Content-Type": "application/json",
-                },
-            )
             try:
-                # a fixed https:// base: never a file or other scheme
-                with urllib.request.urlopen(
-                    req, timeout=self.timeout
-                ) as r:  # nosec B310
-                    return json.loads(r.read())
-            except urllib.error.HTTPError as e:
-                try:
-                    message = json.loads(e.read()).get("message", "")
-                except ValueError:
-                    message = ""
-                raise NotionError(e.code, message or str(e.reason)) from None
-            except (urllib.error.URLError, TimeoutError) as e:
-                raise NotionError(None, str(getattr(e, "reason", e))) from None
+                status, _, raw = http_request(
+                    method,
+                    API + path,
+                    body=data,
+                    timeout=self.timeout,
+                    max_bytes=50_000_000,
+                    redirects=0,
+                    headers={
+                        "Authorization": f"Bearer {self._token}",
+                        "Notion-Version": VERSION,
+                        "Content-Type": "application/json",
+                    },
+                )
+            except HTTPFailure as e:
+                raise NotionError(None, str(e)) from None
+            try:
+                payload = json.loads(raw) if raw else {}
+            except ValueError:
+                payload = {}
+            if status >= 400:
+                raise NotionError(
+                    status, payload.get("message", "") or "request failed"
+                )
+            return payload
 
         return await asyncio.to_thread(call)
 

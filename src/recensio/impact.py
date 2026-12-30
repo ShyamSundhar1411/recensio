@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field
 
 from recensio import tracing
 from recensio.ledger import Ledger, NotFound
+from recensio.lifecycle import VersionStatus
 from recensio.model import Document, SegmentRecord, SegmentView, Version
 from recensio.records import Record, record_id
 from recensio.resolve import choose, visible
@@ -234,11 +235,15 @@ def _timelines(
 ) -> tuple[dict[str, Version], dict[str, Version]]:
     """The document without the target, and with it published."""
     hidden = target.model_copy(
-        update={"status": "draft", "published_at": None, "withdrawn_at": None}
+        update={
+            "status": VersionStatus.DRAFT.value,
+            "published_at": None,
+            "withdrawn_at": None,
+        }
     )
     shown = target.model_copy(
         update={
-            "status": "published",
+            "status": VersionStatus.PUBLISHED.value,
             "published_at": target.published_at or now,
             "withdrawn_at": None,
         }

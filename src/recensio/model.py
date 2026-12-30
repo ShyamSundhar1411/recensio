@@ -87,6 +87,26 @@ class Version(BaseModel):
     # Set on a version that absorbed squashed predecessors during compaction.
     compacted: dict[str, Any] | None = None
 
+    # Lifecycle predicates (see recensio.lifecycle).
+    @property
+    def is_live(self) -> bool:
+        """Published and not withdrawn."""
+        from recensio.lifecycle import is_live
+
+        return is_live(self)
+
+    @property
+    def is_draft(self) -> bool:
+        from recensio.lifecycle import is_draft
+
+        return is_draft(self)
+
+    @property
+    def is_withdrawn(self) -> bool:
+        from recensio.lifecycle import is_withdrawn
+
+        return is_withdrawn(self)
+
 
 class Pin(BaseModel):
     """A decision relied on a version: it is never compacted or purged."""

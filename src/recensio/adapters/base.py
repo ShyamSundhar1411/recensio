@@ -36,6 +36,7 @@ from recensio import tracing
 from recensio.changes import ChangeSet
 from recensio.clock import Timer
 from recensio.filters import And, Cmp, Filter, Or
+from recensio.lifecycle import ChangeType
 from recensio.logging import log_extra
 from recensio.records import OPEN_END, date_int
 from recensio.retrieval.index import IndexHit
@@ -294,7 +295,7 @@ class MirrorSink:
                 [{"rc_valid_to": date_int(d, OPEN_END)} for _, d in change.updated],
             )
         if change.removed:
-            if change.kind in ("purge", "evict"):
+            if ChangeType(change.kind).deletes:
                 await self.index.delete(change.removed)
             else:
                 # A rewritten interval: close it to nothing rather than delete.

@@ -22,6 +22,7 @@ from datetime import date, timedelta
 from typing import Any, Iterable
 
 from recensio.eval.golden import GoldenQuery, Target
+from recensio.lifecycle import is_published
 from recensio.records import Record
 
 
@@ -73,7 +74,7 @@ async def temporal_probes(
         if wanted is not None and doc.key not in wanted and doc.id not in wanted:
             continue
         for v in await ledger.versions(doc.id, scope):
-            if v.status != "published":
+            if not is_published(v):
                 continue
             resolved = await ledger.resolve(doc.id, v.effective_from, scope)
             if resolved is None or resolved.version.id != v.id:

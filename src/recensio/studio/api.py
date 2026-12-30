@@ -28,6 +28,7 @@ from recensio.fastapi import build_router
 from recensio.filters import And, Cmp, Filter, Or, point_in_time
 from recensio.graph import Edge, KnowledgeGraph
 from recensio.ledger import Ledger, NotFound
+from recensio.lifecycle import is_draft, is_published, is_withdrawn
 from recensio.model import Document, Version
 from recensio.records import GLOBAL_TAG, OPEN_END, int_date
 from recensio.resolve import choose
@@ -455,7 +456,7 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
                 }
                 if v.published_at:
                     events.append({**base, "kind": "publish", "at": v.published_at})
-                elif v.status == "draft":
+                elif is_draft(v):
                     events.append({**base, "kind": "draft", "at": v.recorded_at})
                 if v.withdrawn_at:
                     events.append(
@@ -499,8 +500,8 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
                 "edges": edge_count,
                 "edge_source": edge_source,
                 "pins": len(pins),
-                "drafts": sum(v.status == "draft" for v in versions),
-                "withdrawn": sum(v.withdrawn_at is not None for v in versions),
+                "drafts": sum(is_draft(v) for v in versions),
+                "withdrawn": sum(is_withdrawn(v) for v in versions),
                 "future": sum(
                     v.effective_from > ledger.clock.today() for v in versions
                 ),
@@ -570,8 +571,8 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
                     "scope": d.scope,
                     "metadata": d.metadata,
                     "versions": len(vs),
-                    "drafts": sum(v.status == "draft" for v in vs),
-                    "withdrawn": sum(v.withdrawn_at is not None for v in vs),
+                    "drafts": sum(is_draft(v) for v in vs),
+                    "withdrawn": sum(is_withdrawn(v) for v in vs),
                     "overlays": sum(v.scope is not None for v in vs),
                     "pins": pin_count.get(d.id, 0),
                     "head": (
@@ -596,7 +597,7 @@ def build_studio_router(ledger: Ledger, settings: StudioSettings) -> APIRouter:
                         (v.effective_from for v in vs), default=None
                     ),
                     "future": any(
-                        v.effective_from > today and v.status == "published" for v in vs
+                        v.effective_from > today and is_published(v) for v in vs
                     ),
                     "attention": bool(flagged),
                     "updated_at": max(

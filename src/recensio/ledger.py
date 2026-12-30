@@ -42,6 +42,18 @@ from recensio.extract import EntityExtractor, Extraction, RegexExtractor
 from recensio.filters import AsOf, Filter, point_in_time
 from recensio.graph import Edge, edges_for, supersedes_edges
 from recensio.keys import key_between
+from recensio.lifecycle import (
+    ChangeType,
+    OpType,
+    VersionStatus,
+    check_transition,
+    initial_status,
+    is_draft,
+    is_live,
+    is_published,
+    status_of,
+    transition,
+)
 from recensio.logging import log_extra
 from recensio.model import (
     Diff,
@@ -331,9 +343,7 @@ class Ledger:
         """The latest published version with no published child in its line."""
 
         def line(s: str | None) -> list[Version]:
-            live = [
-                v for v in vmap.values() if v.scope == s and v.status == "published"
-            ]
+            live = [v for v in vmap.values() if v.scope == s and is_published(v)]
             parents = {p for v in live for p in v.parents}
             return [v for v in live if v.id not in parents]
 
@@ -794,11 +804,11 @@ class Ledger:
                     author=author,
                     note=note,
                     source=source,
-                    status="draft" if draft else "published",
+                    status=initial_status(draft).value,
                     scope=scope,
-                    added=sum(op.kind == "add" for op in ops),
-                    removed=sum(op.kind == "remove" for op in ops),
-                    moved=sum(op.kind == "move" for op in ops),
+                    added=sum(op.kind == OpType.ADD for op in ops),
+                    removed=sum(op.kind == OpType.REMOVE for op in ops),
+                    moved=sum(op.kind == OpType.MOVE for op in ops),
                     metadata=dict(metadata or {}),
                     depth=(first.depth + 1) if first else 1,
                     ops_since_snapshot=(first.ops_since_snapshot if first else 0)
@@ -849,20 +859,22 @@ class Ledger:
             ),
         )
         if not draft:
-            await self._emit(doc, "publish", version, now)
+            await self._emit(doc, ChangeType.PUBLISH.value, version, now)
         return version
 
     @tracing.traced_write("publish")
     async def publish(self, version_id: str) -> Version:
         v = await self.get_version(version_id)
-        if v.status != "draft":
-            raise InvalidOps("only a draft can be published")
+        check_transition(status_of(v), VersionStatus.PUBLISHED)
         now = self.now()
-        v = v.model_copy(update={"status": "published", "published_at": now})
+        v = transition(v, VersionStatus.PUBLISHED, published_at=now)
         await self._store.update_version(v)
         self._changed()
         await self._emit(
-            await self.get_document_by_id(v.document_id), "publish", v, now
+            await self.get_document_by_id(v.document_id),
+            ChangeType.PUBLISH.value,
+            v,
+            now,
         )
         return v
 
@@ -890,14 +902,9 @@ class Ledger:
         earlier time, the version still answers.
         """
         v = await self.get_version(version_id)
-        if v.withdrawn_at is not None:
-            raise InvalidOps("already withdrawn")
+        check_transition(status_of(v), VersionStatus.WITHDRAWN)
         vmap = await self._vmap(v.document_id)
-        live = [
-            vmap[d]
-            for d in descendants(vmap, v.id)
-            if vmap[d].withdrawn_at is None and vmap[d].status != "draft"
-        ]
+        live = [vmap[d] for d in descendants(vmap, v.id) if is_live(vmap[d])]
         if live and not cascade:
             raise InvalidOps(
                 "later versions build on it: "
@@ -909,20 +916,19 @@ class Ledger:
         now = self.now()
         out = []
         for target in [v, *live]:
-            updated = target.model_copy(
-                update={
-                    "status": "withdrawn",
-                    "withdrawn_at": now,
-                    "withdrawn_reason": reason,
-                    "withdrawn_by": by,
-                }
+            updated = transition(
+                target,
+                VersionStatus.WITHDRAWN,
+                withdrawn_at=now,
+                withdrawn_reason=reason,
+                withdrawn_by=by,
             )
             await self._store.update_version(updated)
             out.append(updated)
         self._changed()
         doc = await self.get_document_by_id(v.document_id)
         for target in out:
-            await self._emit(doc, "withdraw", target, now)
+            await self._emit(doc, ChangeType.WITHDRAW.value, target, now)
         return out
 
     @traced(
@@ -1385,16 +1391,16 @@ class Ledger:
         events: list[tuple[datetime, str, Version]] = []
         for v in await self._store.list_all_versions():
             if v.published_at is not None:
-                events.append((v.published_at, "publish", v))
+                events.append((v.published_at, ChangeType.PUBLISH.value, v))
             if v.withdrawn_at is not None:
-                events.append((v.withdrawn_at, "withdraw", v))
+                events.append((v.withdrawn_at, ChangeType.WITHDRAW.value, v))
         events.sort(key=lambda e: (e[0], e[1]))
         if since is not None:
             idx = next(
                 (
                     i
                     for i, e in enumerate(events)
-                    if e[2].id == since and e[1] == "publish"
+                    if e[2].id == since and e[1] == ChangeType.PUBLISH
                 ),
                 None,
             )
@@ -1556,7 +1562,7 @@ class Ledger:
         draft_cut = now - timedelta(days=policy.drafts_after_days)
 
         def stale_invisible(v: Version) -> bool:
-            if v.status == "draft":
+            if is_draft(v):
                 return v.recorded_at <= draft_cut
             return v.withdrawn_at is not None and v.withdrawn_at <= withdrawn_cut
 
@@ -1567,14 +1573,10 @@ class Ledger:
             c = vmap[kids[0]]
             if c.parents != [p.id] or c.scope != p.scope or stale_invisible(c):
                 return None
-            if stale_invisible(p) and c.status != "draft":
+            if stale_invisible(p) and not is_draft(c):
                 return c
             same_date = p.effective_from == c.effective_from
-            live = (
-                p.status == c.status == "published"
-                and p.withdrawn_at is None
-                and c.withdrawn_at is None
-            )
+            live = is_live(p) and is_live(c)
             settled = (p.published_at or now) <= squash_cut and (
                 c.published_at or now
             ) <= squash_cut
@@ -1644,10 +1646,7 @@ class Ledger:
                     into_id=into.id,
                     reason=(
                         "squashed into a later version"
-                        if all(
-                            v.status == "published" and v.withdrawn_at is None
-                            for v in absorbed
-                        )
+                        if all(is_live(v) for v in absorbed)
                         else "stale draft or withdrawn version absorbed"
                     ),
                 )
@@ -1660,7 +1659,7 @@ class Ledger:
                         document_key=doc.key,
                         versions=[leaf.number],
                         version_ids=[leaf.id],
-                        reason="stale draft" if leaf.status == "draft" else "withdrawn",
+                        reason="stale draft" if is_draft(leaf) else "withdrawn",
                     )
                 )
             if groups or leaves:
@@ -1745,7 +1744,7 @@ class Ledger:
                 [
                     ChangeSet(
                         id=f"purge:{now.isoformat()}",
-                        kind="purge",
+                        kind=ChangeType.PURGE.value,
                         purged_segments=sorted(orphans),
                     )
                 ],
@@ -1753,7 +1752,13 @@ class Ledger:
         if evict and self.sinks:
             await apply_all(
                 self.sinks,
-                [ChangeSet(id=f"evict:{now.isoformat()}", kind="evict", removed=evict)],
+                [
+                    ChangeSet(
+                        id=f"evict:{now.isoformat()}",
+                        kind=ChangeType.EVICT.value,
+                        removed=evict,
+                    )
+                ],
             )
         plan.applied = True
         logger.debug(

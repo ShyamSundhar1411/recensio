@@ -2,8 +2,9 @@
 
 Ingest throughput, database size and read latency of a `Ledger` on
 `SqlAlchemyStore` with 1,000,000 versions (100,000 documents with 10 versions
-each), on SQLite and Postgres, and pgvector query latency with the
-point-in-time filter pushed down into SQL. Results:
+each), on SQLite and Postgres, pgvector query latency with the
+point-in-time filter pushed down into SQL, and the hash chain and history
+reads (verify, ranges, bisect, sealing an older ledger). Results:
 [`results/results.json`](results/results.json), summarised in
 [docs/performance.md](../../docs/performance.md#scale-and-durability).
 
@@ -33,8 +34,12 @@ docker run --rm -d --name recensio-scale-pg -p 127.0.0.1:55432:5432 \
 R="nice -n 15 uv run python benchmarks/scale/run.py"
 $R build    --backend sqlite   --work $WORK
 $R measure  --backend sqlite   --work $WORK
+$R history  --backend sqlite   --work $WORK
+$R seal     --backend sqlite   --work $WORK
 $R build    --backend postgres --work $WORK --pg-url $PG
 $R measure  --backend postgres --work $WORK --pg-url $PG
+$R history  --backend postgres --work $WORK --pg-url $PG
+$R seal     --backend postgres --work $WORK --pg-url $PG
 $R pushdown                    --work $WORK --pg-url $PG
 
 docker stop recensio-scale-pg
@@ -65,6 +70,18 @@ corpus.
   are Recensio's `HashingEmbedder` at 64 dimensions: a deterministic hash of
   the words, not a model, so the numbers measure Recensio and Postgres. Add
   your model's query latency to every row.
+
+- **History** (`history`), 1,000 timed after 50 warm-up, random document:
+  `verify_chain()` over the whole ledger once, then `verify_chain(document)`,
+  `history_range` over two years from a random date, and `bisect` over valid
+  time and over knowledge time (as of 2040, so every version is in force and
+  the publish moments decide), binary and `exhaustive`, with a check that
+  flips once (the version in force is at most a random number). The binary
+  flips are compared with the exhaustive ones.
+- **Seal** (`seal`, run last: it rewrites every version): clears every
+  version's hash in SQL, as a ledger written before 0.5.0 has none, times
+  `seal_history()` hashing all of them, and checks a sample of 200
+  documents gets the same hashes back.
 
 Postgres runs in Docker with its default configuration (`shared_buffers`
 128 MB) inside the Docker Desktop VM; SQLite uses Recensio's defaults

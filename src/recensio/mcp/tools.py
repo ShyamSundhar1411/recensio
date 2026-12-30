@@ -8,7 +8,7 @@ end of that day, UTC) for transaction time (`known_at`).
 """
 
 import inspect
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Annotated, Any, Awaitable, Callable, Literal
 
 from pydantic import Field
@@ -18,7 +18,9 @@ from recensio.dag import LedgerError
 from recensio.impact import SavedQuery, impact
 from recensio.ledger import Edit, Ledger, NotFound
 from recensio.lifecycle import is_live
+from recensio.lint import Finding, LintRule, Severity, rule_names
 from recensio.model import Document, Resolution, SegmentView, Version
+from recensio.records import Record
 from recensio.retrieval.embed import Embedder, HashingEmbedder, cosine
 from recensio.retrieval.hit import Hit
 from recensio.retrieval.pipeline import Pipeline
@@ -141,6 +143,20 @@ def hit_json(h: Hit) -> dict[str, Any]:
         "scope": h.scope,
         "why": list(h.why),
         "paths": [list(p) for p in h.paths],
+    }
+
+
+def record_json(r: Record) -> dict[str, Any]:
+    return {
+        "id": r.id,
+        "text": r.text,
+        "document_key": r.document_key,
+        "segment_id": r.segment_id,
+        "version_id": r.version_id,
+        "version_number": r.version_number,
+        "valid_from": _iso(r.valid_from),
+        "valid_to": _iso(r.valid_to),
+        "scope": r.scope,
     }
 
 
@@ -284,7 +300,26 @@ class RecensioTools:
         known_at: KnownAtArg = None,
         k: Annotated[int, Field(ge=1, le=50, description="How many hits")] = 8,
         scope: ScopeArg = None,
+        start_date: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "YYYY-MM-DD: search everything in force at some point from this "
+                    "date to end_date (give both, and no as_of). Results come as "
+                    "lineages instead of hits: a passage and what took its place, "
+                    "oldest first, each with its validity dates."
+                )
+            ),
+        ] = None,
+        end_date: Annotated[
+            str | None,
+            Field(description="YYYY-MM-DD, inclusive end of the start_date range"),
+        ] = None,
     ) -> dict[str, Any]:
+        if start_date or end_date:
+            return await self._search_range(
+                query, as_of, known_at, k, scope, start_date, end_date
+            )
         on = parse_date(as_of, "as_of") or self.today()
         known = parse_datetime(known_at, "known_at")
         use = await self.scope(scope)
@@ -304,6 +339,47 @@ class RecensioTools:
                 out.update(searched)
                 return out
         return await self._hinted(out, not hits, use)
+
+    async def _search_range(
+        self,
+        query: str,
+        as_of: str | None,
+        known_at: str | None,
+        k: int,
+        scope: str | None,
+        start_date: str | None,
+        end_date: str | None,
+    ) -> dict[str, Any]:
+        start = parse_date(start_date, "start_date")
+        end = parse_date(end_date, "end_date")
+        if start is None or end is None:
+            raise ToolInputError("a date range needs both start_date and end_date")
+        if end < start:
+            raise ToolInputError("end_date is before start_date")
+        if as_of:
+            raise ToolInputError("give as_of or a start_date/end_date range, not both")
+        known = parse_datetime(known_at, "known_at")
+        use = await self.scope(scope)
+        lineages = await self.ledger.search_range(
+            query, start, end + timedelta(days=1), k, scope=use, known_at=known
+        )
+        out: dict[str, Any] = {
+            "query": query,
+            "start_date": start.isoformat(),
+            "end_date": end.isoformat(),
+            "known_at": _iso(known),
+            "scope": use,
+            "lineages": [
+                {
+                    "document_id": li.document_id,
+                    "document_key": li.document_key,
+                    "score": round(li.score, 6),
+                    "records": [record_json(r) for r in li.records],
+                }
+                for li in lineages
+            ],
+        }
+        return await self._hinted(out, not lineages, use)
 
     async def _every_scope(
         self, query: str, k: int, on: date, known: datetime | None
@@ -672,6 +748,58 @@ class RecensioTools:
         }
         return await self._hinted(out, not result.points, use)
 
+    async def lint_timeline(
+        self,
+        document: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Document id or key to check. Omitted: every document the "
+                    "scope sees."
+                )
+            ),
+        ] = None,
+        scope: ScopeArg = None,
+        rules: Annotated[
+            list[str] | None,
+            Field(
+                description=(
+                    "Rules to run, by name. Omitted: all. Built in: "
+                    + ", ".join(r.value for r in LintRule)
+                    + ". Each finding has a severity (error, warning, info), the "
+                    "versions involved, what it does to answers and a fix hint."
+                )
+            ),
+        ] = None,
+    ) -> dict[str, Any]:
+        use = await self.scope(scope)
+        doc = await self.document(document, use) if document is not None else None
+        findings = await self.ledger.lint(
+            use, document=doc.id if doc else None, rules=rules
+        )
+        counts = {s.value: 0 for s in Severity}
+        for f in findings:
+            counts[f.severity.value] += 1
+        out = {
+            "document": document_json(doc) if doc else None,
+            "scope": use,
+            "rules": list(rules) if rules is not None else list(rule_names()),
+            "counts": counts,
+            "findings": [await self._finding_json(f) for f in findings],
+        }
+        return await self._hinted(out, not findings, use)
+
+    async def _finding_json(self, f: Finding) -> dict[str, Any]:
+        versions = [await self.ledger.get_version(v) for v in f.versions]
+        return {
+            "rule": str(f.rule),
+            "severity": f.severity.value,
+            "documents": list(f.documents),
+            "versions": [{"id": v.id, "number": v.number} for v in versions],
+            "message": f.message,
+            "hint": f.hint,
+        }
+
     @staticmethod
     def _events(v: Version, by: str, start: date, end: date) -> list[tuple[str, date]]:
         if by == "effective":
@@ -996,6 +1124,12 @@ DESCRIPTIONS = {
         "with their authors and notes, and for a document the text added and "
         "removed."
     ),
+    "lint_timeline": (
+        "Check documents' timelines for problems resolve hides: same-date versions "
+        "where neither corrects the other, versions that never applied, pins on "
+        "withdrawn versions, stale drafts. Each finding has a severity and a fix "
+        "hint."
+    ),
     "impact": (
         "Before publishing a draft (or to review a version), analyse what it "
         "would affect: segments changed, entities whose definitions change, "
@@ -1040,6 +1174,7 @@ READ_TOOLS = (
     "diff_versions",
     "what_changed",
     "bisect_answer",
+    "lint_timeline",
     "impact",
     "attest",
 )

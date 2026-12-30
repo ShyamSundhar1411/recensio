@@ -58,6 +58,7 @@ class SpanKind(str, Enum):
     EMBEDDING = "embedding"  # an embedder call
     TOOL = "tool"  # an agent tool call (MCP)
     STORE = "store"  # a storage backend call
+    SOURCE = "source"  # a source connector call (list, fetch)
 
     def __str__(self) -> str:
         return self.value

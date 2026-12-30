@@ -13,7 +13,7 @@ predicates here (`is_live`, `is_draft`, ...), also available as
 `Version.is_live` and friends.
 
 The enums are `str` subclasses, so `VersionStatus.PUBLISHED == "published"`
-and the `Literal` values stored on models keep working.
+and the models, which store their plain string values, compare equal to them.
 """
 
 from enum import Enum

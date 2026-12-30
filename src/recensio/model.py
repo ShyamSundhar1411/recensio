@@ -9,14 +9,16 @@ as known at a time".
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Any
 
 from pydantic import BaseModel, Field
 
 from recensio.clock import utcnow as _clock_utcnow
+from recensio.lifecycle import OpType, VersionStatus, is_draft, is_live, is_withdrawn
 
-Status = Literal["draft", "published", "withdrawn"]
-OpKind = Literal["add", "remove", "move"]
+# Kept for compatibility; the values are the lifecycle enums'.
+Status = VersionStatus
+OpKind = OpType
 
 
 # Kept here for compatibility; time comes from recensio.clock.
@@ -43,9 +45,10 @@ class Document(BaseModel):
 class Op(BaseModel):
     """One change a version makes to its first parent's segments."""
 
-    model_config = {"frozen": True}
+    # use_enum_values: `kind` is stored as the plain string ("add" ...).
+    model_config = {"frozen": True, "use_enum_values": True}
 
-    kind: OpKind
+    kind: OpType
     segment_id: str
     order_key: str = ""
 
@@ -59,6 +62,9 @@ class SegmentRecord(BaseModel):
 
 
 class Version(BaseModel):
+    # use_enum_values: `status` is stored as the plain string ("published" ...).
+    model_config = {"use_enum_values": True}
+
     id: str = Field(default_factory=new_id)
     document_id: str
     number: int
@@ -70,7 +76,7 @@ class Version(BaseModel):
     author: str = "system"
     note: str = ""
     source: str = ""
-    status: Status = "published"
+    status: VersionStatus = VersionStatus.PUBLISHED.value
     # None: global. Otherwise an overlay that applies only to this scope.
     scope: str | None = None
     added: int = 0
@@ -91,20 +97,14 @@ class Version(BaseModel):
     @property
     def is_live(self) -> bool:
         """Published and not withdrawn."""
-        from recensio.lifecycle import is_live
-
         return is_live(self)
 
     @property
     def is_draft(self) -> bool:
-        from recensio.lifecycle import is_draft
-
         return is_draft(self)
 
     @property
     def is_withdrawn(self) -> bool:
-        from recensio.lifecycle import is_withdrawn
-
         return is_withdrawn(self)
 
 

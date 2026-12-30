@@ -35,6 +35,7 @@ from typing import Any, Literal, Mapping, Sequence
 
 from pydantic import BaseModel, Field
 
+from recensio.clock import SYSTEM_CLOCK
 from recensio.filters import AsOf
 from recensio.ledger import Ledger, NotFound
 from recensio.model import Resolution, Version
@@ -245,7 +246,7 @@ async def attest(
     else:
         kind = "hits"
         segments = [_from_hit(h) for h in source]
-    now = created_at or (ledger.clock() if ledger else datetime.now().astimezone())
+    now = created_at or (ledger.clock() if ledger else SYSTEM_CLOCK.now())
     bundle = EvidenceBundle(
         kind=kind,
         subject=subject,

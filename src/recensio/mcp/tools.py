@@ -214,7 +214,7 @@ class RecensioTools:
         return out
 
     def today(self) -> date:
-        return self.ledger.clock().date()
+        return self.ledger.clock.today()
 
     async def version(
         self, ref: str, document: str | None = None, scope: str | None = None

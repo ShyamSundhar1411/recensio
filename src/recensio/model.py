@@ -8,17 +8,19 @@ as known at a time".
 
 import uuid
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+
+from recensio.clock import utcnow as _clock_utcnow
 
 Status = Literal["draft", "published", "withdrawn"]
 OpKind = Literal["add", "remove", "move"]
 
 
-def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+# Kept here for compatibility; time comes from recensio.clock.
+utcnow = _clock_utcnow
 
 
 def new_id() -> str:

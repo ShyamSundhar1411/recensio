@@ -24,12 +24,12 @@ so neither the filter nor collapsing repeats starves the results.
 """
 
 import asyncio
-import time
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Awaitable, Callable, Iterable, Mapping, Sequence, Sized
 
 from recensio import tracing
+from recensio.clock import Timer
 from recensio.filters import AsOf, matches, point_in_time
 from recensio.records import Record
 from recensio.retrieval.channels import (
@@ -387,7 +387,7 @@ class Pipeline:
         trace: SearchTrace,
     ) -> list[Hit]:
         """`search` with debug collection: the same steps, observed."""
-        started = time.perf_counter()
+        wall = Timer.started()
         overlaid = (
             frozenset(corpus.overlaid.get(scope, ()))
             if corpus and scope
@@ -407,9 +407,9 @@ class Pipeline:
                 **((self.plan_est or {}).get(c.name) or {}),
             }
             with tracing.span(f"recensio.channel.{c.name}", "span", attrs) as s:
-                t0 = time.perf_counter()
+                timer = Timer.started()
                 hits = await c.retrieve(self._query_for(c, query, q), ctx)
-                run = ChannelRun(c.name, hits, (time.perf_counter() - t0) * 1000)
+                run = ChannelRun(c.name, hits, timer.stop())
                 _channel_out(s, run)
             return run
 
@@ -445,9 +445,9 @@ class Pipeline:
             if self.dedupe is not None:
                 attrs = {"round": len(trace.rounds), **_dedupe_attrs(self.dedupe)}
                 with tracing.span("recensio.dedupe", "span", attrs) as s:
-                    t0 = time.perf_counter()
+                    timer = Timer.started()
                     kept, rnd.collapsed = self.dedupe(kept, as_of is not None)
-                    trace.stages_ms["dedupe"] = (time.perf_counter() - t0) * 1000
+                    trace.stages_ms["dedupe"] = timer.stop()
                     _dedupe_out(s, rnd, kept)
             rnd.kept = [h.id for h in kept]
             saturated = self._saturated(first + later, results, limit)
@@ -459,31 +459,31 @@ class Pipeline:
             trace.stages_ms[f"channel:{run.name}"] = run.ms
         if self.rerank is not None:
             with tracing.span("recensio.rerank", "span", {"candidates": len(kept)}):
-                t0 = time.perf_counter()
+                timer = Timer.started()
                 reranked = self.rerank(query, kept)
                 kept = await reranked if asyncio.iscoroutine(reranked) else reranked
                 trace.reranked = True
-                trace.stages_ms["rerank"] = (time.perf_counter() - t0) * 1000
-        trace.stages_ms["total"] = (time.perf_counter() - started) * 1000
+                trace.stages_ms["rerank"] = timer.stop()
+        trace.stages_ms["total"] = wall.ms
         return kept[:k]
 
     def _fused_then_filtered(self, results, ctx, rnd, trace) -> list[Hit]:
         """Before 0.2: fuse every channel's list, then filter the fused list."""
         with tracing.span("recensio.fuse", "span", _fuse_attrs(self.fuse)) as s:
-            t0 = time.perf_counter()
+            timer = Timer.started()
             fused = self.fuse(results)
-            trace.stages_ms["fuse"] = (time.perf_counter() - t0) * 1000
+            trace.stages_ms["fuse"] = timer.stop()
             tracing.set_attrs(s, {"round": len(trace.rounds), "fused": len(fused)})
         rnd.fused = fused
         kept: list[Hit] = []
         with tracing.span("recensio.filter", "span", {"round": len(trace.rounds)}) as s:
-            t0 = time.perf_counter()
+            timer = Timer.started()
             for h in fused:
                 if self.filter.keep(h, ctx):
                     kept.append(h)
                 else:
                     rnd.dropped.append(Dropped(h, drop_reason(h, ctx)))
-            trace.stages_ms["filter"] = (time.perf_counter() - t0) * 1000
+            trace.stages_ms["filter"] = timer.stop()
             _filter_out(s, rnd, kept)
         return kept
 
@@ -491,7 +491,7 @@ class Pipeline:
         self, query, results, ctx, rnd, trace, corpus, limit
     ) -> list[Hit]:
         with tracing.span("recensio.filter", "span", {"round": len(trace.rounds)}) as s:
-            t0 = time.perf_counter()
+            timer = Timer.started()
             valid = self._valid(results, ctx)
             kept_ids = {h.id for _, hits in valid for h in hits}
             seen: set[str] = set()
@@ -513,12 +513,12 @@ class Pipeline:
                     if not self.filter.keep(h, ctx):
                         seen.add(i)
                         rnd.dropped.append(Dropped(h, drop_reason(h, ctx), "pushdown"))
-            trace.stages_ms["filter"] = (time.perf_counter() - t0) * 1000
+            trace.stages_ms["filter"] = timer.stop()
             _filter_out(s, rnd, kept_ids)
         with tracing.span("recensio.fuse", "span", _fuse_attrs(self.fuse)) as s:
-            t0 = time.perf_counter()
+            timer = Timer.started()
             fused = self.fuse(valid)
-            trace.stages_ms["fuse"] = (time.perf_counter() - t0) * 1000
+            trace.stages_ms["fuse"] = timer.stop()
             tracing.set_attrs(s, {"round": len(trace.rounds), "fused": len(fused)})
         rnd.fused = fused
         return list(fused)

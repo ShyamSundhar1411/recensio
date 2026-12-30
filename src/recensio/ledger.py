@@ -22,6 +22,7 @@ from typing import Any, Callable, Iterable, Literal, Mapping, Sequence
 from recensio import tracing
 from recensio.archive import ArchiveSink, read_archive
 from recensio.changes import ChangeSet, ChangeSink, apply_all
+from recensio.clock import SYSTEM_CLOCK, Clock, as_clock
 from recensio.dag import (
     InvalidOps,
     LedgerError,
@@ -52,7 +53,6 @@ from recensio.model import (
     State,
     Tombstone,
     Version,
-    utcnow,
 )
 from recensio.plan import CacheUse, Identity, Plan, PlanContext, execute, make_plan
 from recensio.plan import resolve as resolve_optimizer
@@ -147,7 +147,7 @@ class Ledger:
         basis_field: str = "basis",
         thresholds: StorageThresholds | None = None,
         on_alert: AlertHook | None = None,
-        clock: Callable[[], datetime] = utcnow,
+        clock: Clock | Callable[[], datetime] = SYSTEM_CLOCK,
         usage_batch: int = 500,
         windows: Windows | None = DEFAULT_WINDOWS,
         optimizer: Any = None,
@@ -163,7 +163,7 @@ class Ledger:
         self.basis_field = basis_field
         self.thresholds = thresholds or StorageThresholds()
         self.on_alert = on_alert
-        self.clock = clock
+        self.clock = clock  # a Clock; a callable is wrapped (see the property)
         self.usage_batch = usage_batch
         self.windows = windows
         # default optimizer for search(); None runs the pipeline as given
@@ -177,6 +177,16 @@ class Ledger:
         self._lock = asyncio.Lock()
 
     # -- time ------------------------------------------------------------------
+
+    @property
+    def clock(self) -> Clock:
+        """Where the ledger reads time (`recensio.clock`). Assigning a plain
+        `Callable[[], datetime]` wraps it in a `Clock`."""
+        return self._clock
+
+    @clock.setter
+    def clock(self, value: Clock | Callable[[], datetime] | None) -> None:
+        self._clock = as_clock(value)
 
     def now(self) -> datetime:
         """Strictly increasing transaction time, so every event is ordered."""
@@ -540,7 +550,8 @@ class Ledger:
             [p.id] if p else [],
             ops,
             new,
-            effective_from=effective_from or (p.effective_from if p else date.today()),
+            effective_from=effective_from
+            or (p.effective_from if p else self.clock.today()),
             scope=scope,
             author=author,
             note=note,
@@ -624,7 +635,8 @@ class Ledger:
             [p.id] if p else [],
             ops,
             new,
-            effective_from=effective_from or (p.effective_from if p else date.today()),
+            effective_from=effective_from
+            or (p.effective_from if p else self.clock.today()),
             scope=scope,
             author=author,
             note=note,

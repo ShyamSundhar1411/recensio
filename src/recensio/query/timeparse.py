@@ -29,6 +29,8 @@ from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
 from typing import Literal
 
+from recensio.clock import SYSTEM_CLOCK
+
 Kind = Literal[
     "point", "range", "before", "after", "latest", "before_change", "after_change"
 ]
@@ -402,7 +404,7 @@ class TimeParser:
     # -- all ----------------------------------------------------------------------
 
     def parse(self, text: str) -> list[TimeExpr]:
-        today = self.today or date.today()
+        today = self.today or SYSTEM_CLOCK.today()
         exprs: list[TimeExpr] = []
         used: list[tuple[int, int]] = []
 

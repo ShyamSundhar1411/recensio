@@ -23,16 +23,16 @@ import inspect
 import json
 import logging
 import random
-import time
 import unicodedata
 import uuid
 from collections import deque
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Callable, Mapping, Protocol, Sequence
 
 from pydantic import BaseModel, Field
 
+from recensio.clock import Timer, utcnow
 from recensio.retrieval.channels import to_hit
 from recensio.retrieval.hit import Hit
 
@@ -54,7 +54,7 @@ class TracedHit(BaseModel):
 
 class TraceEvent(BaseModel):
     id: str = Field(default_factory=lambda: uuid.uuid4().hex)
-    at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    at: datetime = Field(default_factory=utcnow)
     query: str
     normalised: str
     as_of: date | dict[str, date] | None = None
@@ -232,7 +232,7 @@ class TracedRetriever:
         trace_context: Mapping[str, Any] | None = None,
         **kwargs: Any,
     ) -> Any:
-        t0 = time.perf_counter()
+        timer = Timer.started()
         error = None
         raw: Any = []
         try:
@@ -245,7 +245,7 @@ class TracedRetriever:
             error = f"{type(exc).__name__}: {exc}"
             raise
         finally:
-            ms = (time.perf_counter() - t0) * 1000
+            ms = timer.stop()
             hits = getattr(raw, "hits", raw) or []
             stages = getattr(raw, "stages", None)
             event = self.tracer.event(

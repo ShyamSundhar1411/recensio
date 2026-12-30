@@ -18,12 +18,12 @@ contention.
 import asyncio
 import contextlib
 import inspect
-import time
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any, Awaitable, Callable, Iterable, Mapping, Sequence
 
 from recensio import tracing
+from recensio.clock import SYSTEM_CLOCK, Timer
 from recensio.eval.golden import GoldenQuery
 from recensio.eval.metrics import aggregate, by_tag, score_query
 from recensio.eval.report import Report
@@ -94,35 +94,31 @@ class LedgerRetriever:
         scope: str | None = None,
         known_at: datetime | None = None,
     ) -> Retrieved:
-        t0 = time.perf_counter()
+        timer = Timer.started()
         if self.optimizer is not None:
-            return await self._planned(query, k, as_of, scope, known_at, t0)
+            return await self._planned(query, k, as_of, scope, known_at, timer)
         corpus = await self._corpus(scope, known_at)
-        t1 = time.perf_counter()
+        corpus_ms = timer.lap()
         hits = await self.pipeline.search(
             query, k, corpus=corpus, as_of=as_of, scope=scope, known_at=known_at
         )
-        t2 = time.perf_counter()
-        return Retrieved(
-            hits, {"corpus": (t1 - t0) * 1000, "pipeline": (t2 - t1) * 1000}
-        )
+        return Retrieved(hits, {"corpus": corpus_ms, "pipeline": timer.lap()})
 
-    async def _planned(self, query, k, as_of, scope, known_at, t0) -> Retrieved:
+    async def _planned(self, query, k, as_of, scope, known_at, timer) -> Retrieved:
         from recensio.plan import execute, make_plan, resolve
 
         opt = resolve(self.optimizer)
         ctx = await self.ledger.plan_context(self.pipeline, as_of, scope, known_at)
-        t1 = time.perf_counter()
+        corpus_ms = timer.lap()
         plan = await make_plan(opt, query, k, ctx)
-        t2 = time.perf_counter()
+        plan_ms = timer.lap()
         hits = await execute(plan, ctx, observe=getattr(opt, "observe", None))
-        t3 = time.perf_counter()
         return Retrieved(
             hits,
             {
-                "corpus": (t1 - t0) * 1000,
-                "plan": (t2 - t1) * 1000,
-                "pipeline": (t3 - t2) * 1000,
+                "corpus": corpus_ms,
+                "plan": plan_ms,
+                "pipeline": timer.lap(),
             },
             plan.fingerprint,
         )
@@ -330,18 +326,18 @@ async def _evaluate(
         with contextlib.suppress(Exception):
             await search(q, q.k or k)
     results = []
-    started = time.perf_counter()
+    wall = Timer.started()
     for q in queries:
         kq = q.k or k
         with tracing.span("recensio.eval.query", "span", {"query_id": q.id}) as s:
-            t0 = time.perf_counter()
+            timer = Timer.started()
             error = None
             plan = None
             try:
                 hits, stages, plan = _hits(await search(q, kq))
             except Exception as exc:  # noqa: BLE001 - one bad query is reported
                 hits, stages, error = [], {}, f"{type(exc).__name__}: {exc}"
-            ms = (time.perf_counter() - t0) * 1000
+            ms = timer.stop()
             result = score_query(
                 q,
                 hits,
@@ -367,10 +363,10 @@ async def _evaluate(
         results.append(result)
     return Report(
         name=name or type(target).__name__,
-        created_at=datetime.now(timezone.utc),
+        created_at=SYSTEM_CLOCK.now(),
         k=k,
         config={**describe(target, optimizer), **dict(metadata or {})},
-        wall_s=round(time.perf_counter() - started, 3),
+        wall_s=round(wall.seconds, 3),
         overall=aggregate(results),
         by_tag=by_tag(results),
         queries=results,

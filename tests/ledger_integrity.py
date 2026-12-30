@@ -153,7 +153,8 @@ async def check_storage(store) -> list[str]:
 async def check_readable(
     ledger, version_ids=None, document_ids=None, key: str = "test-key"
 ) -> list[str]:
-    """Materialise versions, and attest and verify each document's head."""
+    """Materialise versions, attest and verify each document's head, and
+    verify the hash chain."""
     from recensio.attest import attest, verify_bundle
 
     problems: list[str] = []
@@ -175,6 +176,8 @@ async def check_readable(
         check = await verify_bundle(bundle.to_json(), ledger, key=key)
         if not check.ok:
             problems.append(f"document {doc.key}: verify failed {check.problems}")
+    chain = await ledger.verify_chain()
+    problems += [f"hash chain: {b.kind.value}: {b.detail}" for b in chain.breaks]
     return problems
 
 

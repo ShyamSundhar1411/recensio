@@ -18,6 +18,7 @@ import inspect
 import sys
 from typing import Any
 
+from recensio.cli import add_log_args, setup_logging
 from recensio.eval.golden import load_golden
 from recensio.eval.report import (
     DIRECTION,
@@ -108,6 +109,7 @@ async def _tune(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m recensio.eval")
+    add_log_args(parser)
     sub = parser.add_subparsers(dest="cmd", required=True)
     run = sub.add_parser("run", help="run a golden set against a retriever")
     run.add_argument("--golden", required=True)
@@ -145,6 +147,7 @@ def main(argv: list[str] | None = None) -> int:
     d.add_argument("--only-changed", action="store_true")
     d.add_argument("--no-tags", action="store_true")
     args = parser.parse_args(argv)
+    setup_logging(args.log_level)
     if args.cmd == "run":
         return asyncio.run(_run(args))
     if args.cmd == "tune":

@@ -8,14 +8,17 @@ Or from a shell: `python -m recensio.mcp --store sqlite:///kb.sqlite`.
 """
 
 import functools
+import logging
 from typing import Any, Callable, Mapping
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
+from recensio.clock import Timer
 from recensio.dag import LedgerError
 from recensio.ledger import Ledger
+from recensio.logging import log_extra
 from recensio.mcp.tools import (
     DESCRIPTIONS,
     INSTRUCTIONS,
@@ -26,6 +29,8 @@ from recensio.mcp.tools import (
 )
 from recensio.retrieval.embed import Embedder
 from recensio.retrieval.pipeline import Pipeline
+
+logger = logging.getLogger(__name__)
 
 __all__ = ["DESCRIPTIONS", "INSTRUCTIONS", "build_server", "scopes_note"]
 
@@ -49,12 +54,33 @@ def scopes_note(counts: Mapping[str | None, int]) -> str:
 def _guard(fn: Callable[..., Any]) -> Callable[..., Any]:
     """Turn ledger errors into tool errors the agent can read and correct."""
 
+    name = getattr(fn, "__name__", "tool")
+
     @functools.wraps(fn)
     async def call(*args: Any, **kwargs: Any) -> Any:
+        timer = Timer.started()
         try:
-            return await fn(*args, **kwargs)
+            out = await fn(*args, **kwargs)
         except (LedgerError, ValueError) as e:
+            logger.debug(
+                "tool call refused",
+                extra=log_extra(
+                    tool=name, error_type=type(e).__name__, duration_ms=timer.ms
+                ),
+            )
             raise ToolError(f"{type(e).__name__}: {e}") from e
+        except Exception as e:
+            logger.exception(
+                "tool call failed",
+                extra=log_extra(
+                    tool=name, error_type=type(e).__name__, duration_ms=timer.ms
+                ),
+            )
+            raise
+        logger.debug(
+            "tool call", extra=log_extra(tool=name, duration_ms=round(timer.ms, 3))
+        )
+        return out
 
     return call
 

@@ -38,6 +38,7 @@ mcp = [
     "mcp>=2.4.1",
 ]
 otel = ["opentelemetry-api>=1.20"]
+sentry = ["sentry-sdk>=2.0"]
 studio = ["fastapi>=0.110", "uvicorn>=0.30", "sqlalchemy[asyncio]>=2.0", "aiosqlite>=0.20"]
 qdrant = ["qdrant-client>=1.10"]
 lancedb = ["lancedb>=0.13"]

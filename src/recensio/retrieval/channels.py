@@ -6,6 +6,7 @@ with `seeded = True` run after the others and see their fused hits in
 """
 
 import inspect
+import logging
 import warnings
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -13,11 +14,14 @@ from typing import Any, Mapping, Protocol, Sequence
 
 from recensio.filters import AsOf, Filter, matches, translator
 from recensio.graph import Edge
+from recensio.logging import log_extra
 from recensio.records import Record
 from recensio.retrieval.corpus import Corpus
 from recensio.retrieval.embed import Embedder
 from recensio.retrieval.hit import Hit
 from recensio.retrieval.index import VectorIndex
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -372,6 +376,10 @@ class External:
                 # "auto" never does worse than post-filtering: a store that
                 # refuses the filter is searched without it from now on.
                 self._refused = True
+                logger.warning(
+                    "store refused the pushed-down filter; post-filtering instead",
+                    extra=log_extra(channel=self.name, error_type=type(exc).__name__),
+                )
                 warnings.warn(
                     f"{self.name}: the store refused the pushed-down filter "
                     f"({type(exc).__name__}: {exc}); post-filtering instead",

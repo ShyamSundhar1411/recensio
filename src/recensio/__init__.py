@@ -4,6 +4,12 @@ Revisions are stored as differences, every answer is pinned to the version in
 force on its date, and it runs on top of any RAG.
 """
 
+import logging as _logging
+
+# A library adds no handlers of its own: records go nowhere until the
+# application configures logging (or `recensio.logging.attach`es a sink).
+_logging.getLogger("recensio").addHandler(_logging.NullHandler())
+
 from recensio.archive import ArchiveError, ArchiveSink, read_archive
 from recensio.changes import CallbackSink, ChangeSet, ChangeSink, IndexSink
 from recensio.dag import (

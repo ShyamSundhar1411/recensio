@@ -33,6 +33,7 @@ from typing import Any, Callable, Mapping, Protocol, Sequence
 from pydantic import BaseModel, Field
 
 from recensio.clock import Timer, utcnow
+from recensio.logging import log_extra
 from recensio.retrieval.channels import to_hit
 from recensio.retrieval.hit import Hit
 
@@ -202,7 +203,10 @@ class RetrievalTracer:
             if inspect.isawaitable(out):
                 await out
         except Exception:  # noqa: BLE001 - telemetry never breaks retrieval
-            logger.exception("retrieval trace sink failed")
+            logger.exception(
+                "retrieval trace sink failed",
+                extra=log_extra(sink=type(self.sink).__name__),
+            )
 
     def wrap(
         self, retriever: Any, plan: Mapping[str, Any] | None = None

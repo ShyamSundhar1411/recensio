@@ -13,6 +13,7 @@ Read side: `resolve`, `search`, `corpus`, and for retrievers you already run,
 """
 
 import asyncio
+import logging
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -41,6 +42,7 @@ from recensio.extract import EntityExtractor, Extraction, RegexExtractor
 from recensio.filters import AsOf, Filter, point_in_time
 from recensio.graph import Edge, edges_for, supersedes_edges
 from recensio.keys import key_between
+from recensio.logging import log_extra
 from recensio.model import (
     Diff,
     Document,
@@ -87,6 +89,7 @@ from recensio.segment import (
 from recensio.store.base import LedgerStore, WriteConflict
 
 EPSILON = timedelta(microseconds=1)
+logger = logging.getLogger(__name__)
 
 
 class NotFound(LedgerError):
@@ -790,6 +793,12 @@ class Ledger:
                 except WriteConflict:
                     if create:
                         raise DocumentExists(f"document {doc.key!r} exists")
+                    logger.debug(
+                        "write conflict, re-reading the document",
+                        extra=log_extra(
+                            document_id=doc.id, version_number=version.number
+                        ),
+                    )
                     continue
                 vmap = {**vmap, version.id: version}
                 if snapshot:
@@ -799,6 +808,19 @@ class Ledger:
                 break
         else:
             raise HeadConflict(self._head(await self._vmap(doc.id), scope))
+        logger.debug(
+            "version written",
+            extra=log_extra(
+                document_id=doc.id,
+                version_id=version.id,
+                version_number=version.number,
+                status=version.status,
+                scope=scope,
+                added=version.added,
+                removed=version.removed,
+                moved=version.moved,
+            ),
+        )
         if not draft:
             await self._emit(doc, "publish", version, now)
         return version
@@ -1322,6 +1344,9 @@ class Ledger:
                 if not cs.is_empty():
                     await sink.apply(cs)
                     applied += 1
+        logger.debug(
+            "sink replayed", extra=log_extra(sink=type(sink).__name__, changes=applied)
+        )
         return applied
 
     # -- usage -------------------------------------------------------------------
@@ -1414,6 +1439,12 @@ class Ledger:
                     kind="growth",
                     detail=f"{growth} bytes a week (limit {t.max_growth_per_week})",
                 )
+            )
+        for a in alerts:
+            logger.warning(
+                "storage alert: %s",
+                a.kind,
+                extra=log_extra(alert=a.kind, bytes=total, documents=len(docs)),
             )
         if self.on_alert:
             for a in alerts:
@@ -1638,6 +1669,15 @@ class Ledger:
                 [ChangeSet(id=f"evict:{now.isoformat()}", kind="evict", removed=evict)],
             )
         plan.applied = True
+        logger.debug(
+            "compaction applied",
+            extra=log_extra(
+                squashed=len(plan.squash),
+                evicted=len(plan.evict),
+                bytes_freed=plan.bytes_freed,
+                rows_freed=plan.rows_freed,
+            ),
+        )
         return plan
 
     async def _stale_records(
@@ -1815,6 +1855,7 @@ class Ledger:
                     if set(t.version_ids) == set(ids):
                         await self.store.delete_tombstone(t.id)
             self._changed()
+        logger.debug("archive restored", extra=log_extra(versions=restored))
         return restored
 
 

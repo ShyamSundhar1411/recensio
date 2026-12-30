@@ -12,6 +12,12 @@ one descends from the other the newer wins; otherwise the scope's changes are
 carried forward onto the newer global text with a three-way merge, so a
 global revision never silently drops a scope's overlay (and an overlay never
 hides a later global revision).
+
+Expiry: a version with `expires_on` is in force on `[effective_from,
+expires_on)`. From its expiry on, its `on_expiry` decides: PREVIOUS lets the
+best version from a strictly earlier effective date show through (corrections
+sharing its date were replaced by it, so they don't), NONE leaves nothing in
+force on that line. With no date (`as_of=None`) expiry does not apply.
 """
 
 from dataclasses import dataclass
@@ -19,6 +25,7 @@ from datetime import date, datetime
 from typing import Iterable, Mapping
 
 from recensio.dag import ancestors
+from recensio.lifecycle import ExpiryFallback
 from recensio.model import Tombstone, Version
 
 
@@ -38,9 +45,20 @@ def precedence(v: Version) -> tuple:
     return (v.effective_from, v.published_at or v.recorded_at, v.number)
 
 
+def expired(v: Version, as_of: date | None) -> bool:
+    return as_of is not None and v.expires_on is not None and v.expires_on <= as_of
+
+
 def _best(candidates: Iterable[Version], as_of: date | None) -> Version | None:
-    eligible = [v for v in candidates if as_of is None or v.effective_from <= as_of]
-    return max(eligible, key=precedence, default=None)
+    pool = [v for v in candidates if as_of is None or v.effective_from <= as_of]
+    while pool:
+        top = max(pool, key=precedence)
+        if not expired(top, as_of):
+            return top
+        if top.on_expiry == ExpiryFallback.NONE:
+            return None
+        pool = [v for v in pool if v.effective_from < top.effective_from]
+    return None
 
 
 @dataclass(frozen=True)
@@ -77,8 +95,10 @@ def boundaries(
     known_at: datetime | None = None,
 ) -> list[date]:
     """Every date on which the answer for this scope can change."""
+    seen = [v for v in versions.values() if visible(v, scope, known_at)]
     return sorted(
-        {v.effective_from for v in versions.values() if visible(v, scope, known_at)}
+        {v.effective_from for v in seen}
+        | {v.expires_on for v in seen if v.expires_on is not None}
     )
 
 

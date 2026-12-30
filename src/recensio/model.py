@@ -15,7 +15,14 @@ from pydantic import BaseModel, Field
 
 from recensio.chain import ChainEvent
 from recensio.clock import utcnow as _clock_utcnow
-from recensio.lifecycle import OpType, VersionStatus, is_draft, is_live, is_withdrawn
+from recensio.lifecycle import (
+    ExpiryFallback,
+    OpType,
+    VersionStatus,
+    is_draft,
+    is_live,
+    is_withdrawn,
+)
 
 # Kept for compatibility; the values are the lifecycle enums'.
 Status = VersionStatus
@@ -71,6 +78,10 @@ class Version(BaseModel):
     number: int
     parents: list[str] = Field(default_factory=list)
     effective_from: date
+    # In force on [effective_from, expires_on); None: until superseded.
+    # `on_expiry` says what shows from the expiry on (recensio.resolve).
+    expires_on: date | None = None
+    on_expiry: ExpiryFallback = ExpiryFallback.PREVIOUS.value
     recorded_at: datetime = Field(default_factory=utcnow)
     # Transaction time: when the version became visible. None while a draft.
     published_at: datetime | None = None

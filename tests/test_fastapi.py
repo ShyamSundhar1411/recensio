@@ -102,3 +102,31 @@ def test_router_round_trip(tmp_path):
         headers=w,
     )
     assert len(wd.json()) == 2
+
+
+def test_router_expiry(tmp_path):
+    c = make_client(tmp_path)
+    w = {"X-User": "ana"}
+    c.post(
+        "/kb/documents",
+        json={
+            "key": "promo",
+            "title": "Promo",
+            "effective_from": "2025-03-01",
+            "text": "ten percent off",
+            "expires_on": "2025-04-01",
+            "on_expiry": "none",
+        },
+        headers=w,
+    )
+    assert c.get("/kb/documents/promo", params={"as_of": "2025-04-01"}).status_code == (
+        404
+    )
+    v = c.post(
+        "/kb/documents/promo/expiry", json={"expires_on": None}, headers=w
+    ).json()
+    assert (v["expires_on"], v["note"]) == (None, "no expiry")
+    again = c.post("/kb/documents/promo/expiry", json={"expires_on": None}, headers=w)
+    assert again.json() == {"unchanged": True}
+    res = c.get("/kb/documents/promo", params={"as_of": "2025-09-01"}).json()
+    assert [s["text"] for s in res["segments"]] == ["ten percent off"]

@@ -55,6 +55,7 @@ from recensio.ledger import (
     NotFound,
     WrappedRetriever,
 )
+from recensio.lifecycle import ExpiryFallback
 from recensio.model import (
     Diff,
     Document,

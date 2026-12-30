@@ -1,7 +1,7 @@
 """Property-based tests of the bitemporal guarantees.
 
 Random histories (documents, revisions with effective dates, backdated
-corrections recorded later, withdrawals) are checked against the oracle,
+corrections recorded later, withdrawals, expiries) are checked against the oracle,
 `Ledger.resolve(doc, as_of=..., known_at=...)`: every hit a search returns
 comes from the version in force at `as_of` as known at `known_at`, nothing
 recorded after `known_at` is returned, and a wrapped store that returns
@@ -43,6 +43,14 @@ ops = st.one_of(
     st.tuples(st.just("ingest"), st.sampled_from(DOCS), contents, st.integers(0, 12)),
     st.tuples(
         st.just("withdraw"), st.sampled_from(DOCS), st.integers(0, 5), st.booleans()
+    ),
+    # set or clear the head's expiry: days after its effective date (None:
+    # clear), and whether nothing (True) or the previous version shows after
+    st.tuples(
+        st.just("expire"),
+        st.sampled_from(DOCS),
+        st.one_of(st.none(), st.integers(1, 10)),
+        st.booleans(),
     ),
 )
 histories = st.tuples(
@@ -152,6 +160,22 @@ async def build(history):
                 if day(op[3]) < latest[key]:
                     event("backdated correction")
                 latest[key] = max(latest[key], day(op[3]))
+                versions[key].append(v.id)
+            elif op[0] == "expire":
+                head = await ledger.head(ids[key])
+                if head is None:
+                    continue
+                until = (
+                    None
+                    if op[2] is None
+                    else head.effective_from + timedelta(days=5 * op[2])
+                )
+                v = await ledger.set_expiry(
+                    ids[key], until, on_expiry="none" if op[3] else "previous"
+                )
+                if v is None:
+                    continue
+                event("expiry set" if until else "expiry cleared")
                 versions[key].append(v.id)
             else:
                 vs = versions[key]

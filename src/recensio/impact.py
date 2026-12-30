@@ -30,7 +30,7 @@ from recensio.ledger import Ledger, NotFound
 from recensio.lifecycle import VersionStatus
 from recensio.model import Document, SegmentRecord, SegmentView, Version
 from recensio.records import Record, record_id
-from recensio.resolve import choose, visible
+from recensio.resolve import boundaries, choose
 from recensio.retrieval.corpus import Corpus
 from recensio.retrieval.pipeline import Pipeline, hybrid_graph
 
@@ -252,14 +252,7 @@ def _timelines(
 
 
 def _boundaries(vmaps: Iterable[Mapping[str, Version]], scope: str | None) -> list:
-    return sorted(
-        {
-            v.effective_from
-            for vmap in vmaps
-            for v in vmap.values()
-            if visible(v, scope, None)
-        }
-    )
+    return sorted({d for vmap in vmaps for d in boundaries(vmap, scope)})
 
 
 def _pins_superseded(

@@ -116,23 +116,28 @@ def version_hash(
     missing = added - texts.keys()
     if missing:
         raise KeyError(f"no text for segments {sorted(missing)[:3]}")
-    return _digest(
-        {
-            "format": FORMAT,
-            "document_id": version.document_id,
-            "number": version.number,
-            "parents": list(parent_hashes),
-            "scope": version.scope,
-            "effective_from": version.effective_from.isoformat(),
-            "recorded_at": _instant(version.recorded_at),
-            "author": version.author,
-            "note": version.note,
-            "source": version.source,
-            "metadata": to_jsonable_python(version.metadata),
-            "ops": [[_plain(o.kind), o.segment_id, o.order_key] for o in ops],
-            "text": {sid: sha256_text(texts[sid]) for sid in sorted(added)},
-        }
-    )
+    body = {
+        "format": FORMAT,
+        "document_id": version.document_id,
+        "number": version.number,
+        "parents": list(parent_hashes),
+        "scope": version.scope,
+        "effective_from": version.effective_from.isoformat(),
+        "recorded_at": _instant(version.recorded_at),
+        "author": version.author,
+        "note": version.note,
+        "source": version.source,
+        "metadata": to_jsonable_python(version.metadata),
+        "ops": [[_plain(o.kind), o.segment_id, o.order_key] for o in ops],
+        "text": {sid: sha256_text(texts[sid]) for sid in sorted(added)},
+    }
+    # Fields added after the first format are hashed only when set, so every
+    # hash computed before them stays valid.
+    expires_on = getattr(version, "expires_on", None)
+    if expires_on is not None:
+        body["expires_on"] = expires_on.isoformat()
+        body["on_expiry"] = _plain(version.on_expiry)
+    return _digest(body)
 
 
 def event_hash(

@@ -45,6 +45,7 @@ from recensio.graph import Edge, edges_for, supersedes_edges
 from recensio.keys import key_between
 from recensio.lifecycle import (
     ChangeType,
+    ExpiryFallback,
     OpType,
     VersionStatus,
     check_transition,
@@ -279,6 +280,8 @@ class Ledger:
         source: str = "",
         draft: bool = False,
         version_metadata: Mapping[str, Any] | None = None,
+        expires_on: date | None = None,
+        on_expiry: ExpiryFallback | str | None = None,
     ) -> tuple[Document, Version]:
         await self._check_new_key(key, scope)
         doc = Document(
@@ -299,6 +302,8 @@ class Ledger:
             draft=draft,
             metadata=version_metadata,
             create=True,
+            expires_on=expires_on,
+            on_expiry=on_expiry,
         )
         return doc, version
 
@@ -557,10 +562,15 @@ class Ledger:
         source: str = "",
         draft: bool = False,
         metadata: Mapping[str, Any] | None = None,
+        expires_on: date | None = None,
+        on_expiry: ExpiryFallback | str | None = None,
     ) -> Version | None:
         """Store only the set difference between the head and a revised text.
 
-        Returns None when nothing changed (after normalisation). With `since`
+        Returns None when nothing changed (after normalisation). Without
+        `expires_on` the version keeps its parent's expiry if that is still
+        ahead of it (a fix to a promotion ends with the promotion); use
+        `set_expiry` to change or remove one. With `since`
         (a version the text was revised from, e.g. the last one synced from
         an upstream file), the change is the text against `since`, applied
         onto the head with a three-way merge: edits made in the ledger since
@@ -602,6 +612,8 @@ class Ledger:
             draft=draft,
             metadata=metadata,
             expect_head=not branch,
+            expires_on=expires_on,
+            on_expiry=on_expiry,
         )
 
     async def _keys(self, state: State) -> dict[str, str | None]:
@@ -623,6 +635,8 @@ class Ledger:
         source: str = "",
         draft: bool = False,
         metadata: Mapping[str, Any] | None = None,
+        expires_on: date | None = None,
+        on_expiry: ExpiryFallback | str | None = None,
     ) -> Version:
         doc = await self.get_document(document, scope)
         vmap = await self._vmap(doc.id)
@@ -687,6 +701,8 @@ class Ledger:
             draft=draft,
             metadata=metadata,
             expect_head=not branch,
+            expires_on=expires_on,
+            on_expiry=on_expiry,
         )
 
     @tracing.traced_write("merge")
@@ -756,8 +772,15 @@ class Ledger:
         metadata: Mapping[str, Any] | None,
         expect_head: bool = False,
         create: bool = False,
+        expires_on: date | None = None,
+        on_expiry: ExpiryFallback | str | None = None,
+        set_expiry: bool = False,
     ) -> Version:
         """Write a version under the lock, from a fresh read of the document.
+
+        Expiry: `expires_on` and `on_expiry` as given; when no date is given
+        the first parent's expiry carries over if it is after
+        `effective_from`, unless `set_expiry` (a date of None then clears it).
 
         `vmap` is what the caller computed the ops against. With
         `expect_head`, the first parent must still be the head of its line,
@@ -791,6 +814,9 @@ class Ledger:
                     raise InvalidOps("a scope's own document takes only its versions")
                 now = self.now()
                 first = vmap[parents[0]] if parents else None
+                expiry = _expiry(
+                    first, effective_from, expires_on, on_expiry, explicit=set_expiry
+                )
                 needed = {op.segment_id for op in ops if op.kind == OpType.ADD}
                 records = [
                     SegmentRecord(id=s.id, text=s.text, key=s.key)
@@ -802,6 +828,8 @@ class Ledger:
                     number=max((v.number for v in vmap.values()), default=0) + 1,
                     parents=list(parents),
                     effective_from=effective_from,
+                    expires_on=expiry[0],
+                    on_expiry=expiry[1],
                     recorded_at=now,
                     published_at=None if draft else now,
                     author=author,
@@ -950,6 +978,56 @@ class Ledger:
         },
         result=lambda out: {"withdrawn": len(out)},
     )
+    async def set_expiry(
+        self,
+        document: str,
+        expires_on: date | None,
+        *,
+        on_expiry: ExpiryFallback | str | None = None,
+        scope: str | None = None,
+        author: str = "system",
+        note: str = "",
+        source: str = "",
+    ) -> Version | None:
+        """End the head version on `expires_on` (None: never), as a new version.
+
+        The new version has the head's text and effective date and is known
+        from now, so what was known about the expiry before stays readable
+        with `known_at`. `on_expiry` (default PREVIOUS) says what is in force
+        once it ends. Returns None when the expiry is already that.
+        """
+        doc = await self.get_document(document, scope)
+        vmap = await self._vmap(doc.id)
+        head = self._head(vmap, scope)
+        if head is None:
+            raise NotFound(f"no published version of {document!r}")
+        fallback = ExpiryFallback(on_expiry or ExpiryFallback.PREVIOUS)
+        if head.expires_on == expires_on and (
+            expires_on is None or head.on_expiry == fallback
+        ):
+            return None
+        default_note = (
+            f"expires on {expires_on.isoformat()}" if expires_on else "no expiry"
+        )
+        return await self._write(
+            doc,
+            vmap,
+            [head.id],
+            [],
+            [],
+            effective_from=head.effective_from,
+            scope=scope,
+            author=author,
+            note=note or default_note,
+            source=source,
+            draft=False,
+            metadata=None,
+            expect_head=True,
+            expires_on=expires_on,
+            on_expiry=fallback,
+            set_expiry=True,
+        )
+
     async def withdraw(
         self, version_id: str, reason: str, by: str = "system", cascade: bool = False
     ) -> list[Version]:
@@ -1060,10 +1138,14 @@ class Ledger:
         if cached is not None:
             return cached
         bounds = boundaries(vmap, scope, known_at)
-        intervals: list[tuple[date, Version, State]] = []
+        intervals: list[tuple[date, Version | None, State]] = []
         for d in bounds:
             choice = choose(vmap, d, scope, known_at)
             if choice is None:
+                # nothing in force (before the first version, or after an
+                # expiry with nothing to fall back to): every run ends here
+                if intervals:
+                    intervals.append((d, None, {}))
                 continue
             state, _ = await self._choice_state(doc.id, vmap, choice)
             intervals.append((d, choice.primary, state))
@@ -1097,8 +1179,8 @@ class Ledger:
             ended = {sid: close(sid, d) for sid in list(open_runs) if sid not in state}
             started_ids = [sid for sid in state if sid not in open_runs]
             for sid in started_ids:
-                open_runs[sid] = (d, version, state[sid])
-            if ended:
+                open_runs[sid] = (d, version, state[sid])  # type: ignore[assignment]
+            if ended and started_ids:
                 started = {
                     sid: Record(
                         id=record_id(doc.id, scope, sid, d),
@@ -2294,3 +2376,31 @@ class WrappedRetriever:
         return await self.pipeline.search(
             query, k, corpus=corpus, as_of=as_of, scope=scope, known_at=known_at
         )
+
+
+def _expiry(
+    first: Version | None,
+    effective_from: date,
+    expires_on: date | None,
+    on_expiry: ExpiryFallback | str | None,
+    *,
+    explicit: bool,
+) -> tuple[date | None, str]:
+    """(expires_on, on_expiry) for a new version; see `Ledger._write`."""
+    fallback = ExpiryFallback(on_expiry) if on_expiry is not None else None
+    inherits = (
+        expires_on is None
+        and not explicit
+        and first is not None
+        and first.expires_on is not None
+        and first.expires_on > effective_from
+    )
+    if inherits:
+        expires_on = first.expires_on  # type: ignore[union-attr]
+        fallback = fallback or ExpiryFallback(first.on_expiry)  # type: ignore[union-attr]
+    if expires_on is not None and expires_on <= effective_from:
+        raise InvalidOps(
+            f"expires_on ({expires_on.isoformat()}) must be after effective_from "
+            f"({effective_from.isoformat()})"
+        )
+    return expires_on, (fallback or ExpiryFallback.PREVIOUS).value

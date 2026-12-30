@@ -538,12 +538,13 @@ async def history_reads(args) -> None:
 
 
 async def seal(args) -> None:
-    from sqlalchemy import text
+    from sqlalchemy import JSON, cast, func, update
+    from sqlalchemy.dialects.postgresql import JSONB, array
 
     work = Path(args.work)
     progress = load_json(work / f"{args.backend}-progress.json")
     store, ledger = await open_ledger(url_for(args))
-    table = PREFIX + "versions"
+    payload = store.versions.c.payload
     rng = random.Random(args.seed + 4)
     sample = sorted({key(rng.randrange(progress["docs"])) for _ in range(200)})
     before = {}
@@ -555,13 +556,16 @@ async def seal(args) -> None:
     t0 = time.perf_counter()
     async with store.engine.begin() as conn:
         if args.backend == "sqlite":
-            sql = f"UPDATE {table} SET payload = json_set(payload, '$.hash', json('null'))"
+            cleared_payload = func.json_set(payload, "$.hash", func.json("null"))
         else:
-            sql = (
-                f"UPDATE {table} SET payload ="
-                " jsonb_set(payload::jsonb, '{hash}', 'null'::jsonb)::json"
+            cleared_payload = cast(
+                func.jsonb_set(
+                    cast(payload, JSONB), array(["hash"]), cast("null", JSONB)
+                ),
+                JSON,
             )
-        cleared = (await conn.execute(text(sql))).rowcount
+        stmt = update(store.versions).values(payload=cleared_payload)
+        cleared = (await conn.execute(stmt)).rowcount
     clear_seconds = time.perf_counter() - t0
     unsealed = (await ledger.verify_chain(sample[0])).total("unsealed")
     assert unsealed == len(await ledger.versions(sample[0])), unsealed

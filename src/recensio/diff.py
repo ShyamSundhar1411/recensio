@@ -12,6 +12,7 @@ from bisect import bisect_left
 from typing import Mapping, Sequence
 
 from recensio.keys import spread
+from recensio.lifecycle import OpType
 from recensio.model import Op, Placed
 from recensio.segment import Segment
 
@@ -70,7 +71,7 @@ def set_difference(
     gaps.append((lo_key, None, pending, removed))
 
     for lo, hi, items, removed in gaps:
-        ops.extend(Op(kind="remove", segment_id=p.segment_id) for p in removed)
+        ops.extend(Op(kind=OpType.REMOVE, segment_id=p.segment_id) for p in removed)
         ops.extend(_place(lo, hi, items, removed, head_pos, keys))
     return ops
 
@@ -131,6 +132,6 @@ def _place(
     flush(hi)
     ops: list[Op] = []
     for seg in items:
-        kind = "move" if seg.id in head_pos else "add"
+        kind = OpType.MOVE if seg.id in head_pos else OpType.ADD
         ops.append(Op(kind=kind, segment_id=seg.id, order_key=assigned[seg.id]))
     return ops

@@ -651,12 +651,12 @@ class Ledger:
                 if e.segment_id not in state:
                     raise InvalidOps(f"no segment {e.segment_id} in the parent")
                 old = state.pop(e.segment_id)
-                ops.append(Op(kind="remove", segment_id=old.segment_id))
+                ops.append(Op(kind=OpType.REMOVE, segment_id=old.segment_id))
                 if e.op == "edit":
                     seg = fresh(e.text or "", e.key)
                     state[seg.id] = Placed(seg.id, old.order_key, "_")
                     ops.append(
-                        Op(kind="add", segment_id=seg.id, order_key=old.order_key)
+                        Op(kind=OpType.ADD, segment_id=seg.id, order_key=old.order_key)
                     )
                     new.append(seg)
             elif e.op == "add":
@@ -668,7 +668,7 @@ class Ledger:
                 later = [o.order_key for o in order if lo is None or o.order_key > lo]
                 key = key_between(lo, later[0] if later else None)
                 state[seg.id] = Placed(seg.id, key, "_")
-                ops.append(Op(kind="add", segment_id=seg.id, order_key=key))
+                ops.append(Op(kind=OpType.ADD, segment_id=seg.id, order_key=key))
                 new.append(seg)
             else:
                 raise InvalidOps(f"unknown op {e.op!r}")
@@ -791,7 +791,7 @@ class Ledger:
                     raise InvalidOps("a scope's own document takes only its versions")
                 now = self.now()
                 first = vmap[parents[0]] if parents else None
-                needed = {op.segment_id for op in ops if op.kind == "add"}
+                needed = {op.segment_id for op in ops if op.kind == OpType.ADD}
                 records = [
                     SegmentRecord(id=s.id, text=s.text, key=s.key)
                     for s in new
@@ -1496,7 +1496,7 @@ class Ledger:
                 + sum(
                     seg_bytes.get(op.segment_id, 0)
                     for op in ops.get(v.id, ())
-                    if op.kind == "add"
+                    if op.kind == OpType.ADD
                 )
                 for v in recent
             )
@@ -1863,9 +1863,9 @@ class Ledger:
             update={
                 "parents": list(absorbed[0].parents),
                 "compacted": info,
-                "added": sum(o.kind == "add" for o in ops),
-                "removed": sum(o.kind == "remove" for o in ops),
-                "moved": sum(o.kind == "move" for o in ops),
+                "added": sum(o.kind == OpType.ADD for o in ops),
+                "removed": sum(o.kind == OpType.REMOVE for o in ops),
+                "moved": sum(o.kind == OpType.MOVE for o in ops),
                 "depth": 0,
                 "ops_since_snapshot": 0,
             }

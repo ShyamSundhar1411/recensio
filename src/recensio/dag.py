@@ -24,15 +24,24 @@ When two common ancestors are both lowest (a criss-cross), the most recent
 from dataclasses import dataclass, field
 from typing import Iterable, Mapping, Sequence
 
+from recensio.errors import InvalidOps, LedgerError
+from recensio.lifecycle import OpType
 from recensio.model import Op, Placed, State, Version
 
-
-class LedgerError(Exception):
-    """Base class of the ledger's errors."""
-
-
-class InvalidOps(LedgerError):
-    pass
+__all__ = [
+    "InvalidOps",
+    "LedgerError",
+    "Materialiser",
+    "MergeConflict",
+    "ancestors",
+    "apply_ops",
+    "descendants",
+    "diff_states",
+    "lowest_common_ancestor",
+    "ops_between",
+    "ordered",
+    "three_way",
+]
 
 
 class MergeConflict(LedgerError):
@@ -45,16 +54,16 @@ def apply_ops(state: State, ops: Iterable[Op], version_id: str) -> State:
     """Apply ops in place (removes, then moves, then adds) and return the state."""
     ops = list(ops)
     for op in ops:
-        if op.kind == "remove" and state.pop(op.segment_id, None) is None:
+        if op.kind == OpType.REMOVE and state.pop(op.segment_id, None) is None:
             raise InvalidOps(f"remove of a segment not present: {op.segment_id}")
     for op in ops:
-        if op.kind == "move":
+        if op.kind == OpType.MOVE:
             placed = state.get(op.segment_id)
             if placed is None:
                 raise InvalidOps(f"move of a segment not present: {op.segment_id}")
             state[op.segment_id] = Placed(op.segment_id, op.order_key, placed.since)
     for op in ops:
-        if op.kind == "add":
+        if op.kind == OpType.ADD:
             if op.segment_id in state:
                 raise InvalidOps(f"add of a segment already present: {op.segment_id}")
             state[op.segment_id] = Placed(op.segment_id, op.order_key, version_id)
@@ -242,13 +251,13 @@ def ops_between(a: State, b: State) -> list[Op]:
     """Ops that turn state `a` into state `b`."""
     added, removed, moved = diff_states(a, b)
     return (
-        [Op(kind="remove", segment_id=p.segment_id) for p in removed]
+        [Op(kind=OpType.REMOVE, segment_id=p.segment_id) for p in removed]
         + [
-            Op(kind="move", segment_id=p.segment_id, order_key=p.order_key)
+            Op(kind=OpType.MOVE, segment_id=p.segment_id, order_key=p.order_key)
             for p in moved
         ]
         + [
-            Op(kind="add", segment_id=p.segment_id, order_key=p.order_key)
+            Op(kind=OpType.ADD, segment_id=p.segment_id, order_key=p.order_key)
             for p in added
         ]
     )

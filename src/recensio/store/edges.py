@@ -19,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from recensio.changes import ChangeSet
 from recensio.graph import Edge, KnowledgeGraph
+from recensio.lifecycle import ChangeType
 from recensio.records import GLOBAL_TAG, OPEN_END, date_int, int_date
 
 
@@ -60,13 +61,13 @@ class SqlEdgeSink:
                 )
             if change.edges_removed:
                 stmt = t.update().where(t.c.id.in_(change.edges_removed))
-                if change.kind in ("purge", "evict"):
+                if ChangeType(change.kind).deletes:
                     await conn.execute(
                         delete(t).where(t.c.id.in_(change.edges_removed))
                     )
                 else:
                     await conn.execute(stmt.values(valid_to=0))
-            if change.removed and change.kind in ("purge", "evict"):
+            if change.removed and ChangeType(change.kind).deletes:
                 await conn.execute(delete(t).where(t.c.record_id.in_(change.removed)))
             for segment in change.purged_segments:
                 await conn.execute(

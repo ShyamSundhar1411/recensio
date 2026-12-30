@@ -19,7 +19,7 @@ and the `Literal` values stored on models keep working.
 from enum import Enum
 from typing import Any, Mapping
 
-from recensio.dag import InvalidOps
+from recensio.errors import InvalidOps
 
 __all__ = [
     "TRANSITIONS",

@@ -9,7 +9,15 @@ same `extract` method (an LLM-based one, say); the default is regex patterns.
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable, Mapping, Protocol, Sequence
+from typing import (
+    Any,
+    Callable,
+    Iterable,
+    Mapping,
+    Protocol,
+    Sequence,
+    runtime_checkable,
+)
 
 
 @dataclass(frozen=True)
@@ -45,6 +53,7 @@ class Extraction:
         return self
 
 
+@runtime_checkable
 class EntityExtractor(Protocol):
     def extract(self, text: str, metadata: Mapping[str, Any]) -> Extraction:
         ...

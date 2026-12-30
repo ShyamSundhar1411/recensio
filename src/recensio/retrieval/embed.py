@@ -3,9 +3,10 @@
 import hashlib
 import math
 import re
-from typing import Protocol, Sequence
+from typing import Protocol, Sequence, runtime_checkable
 
 
+@runtime_checkable
 class Embedder(Protocol):
     name: str
 

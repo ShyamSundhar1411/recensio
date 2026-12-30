@@ -21,6 +21,7 @@ import uuid
 from typing import Any, Mapping, Sequence
 
 from recensio.adapters._base import MirrorSink, StoreRetriever, call, is_neutral
+from recensio.adapters.base import VectorStoreAdapter
 from recensio.filters import Filter, to_qdrant
 from recensio.retrieval.index import IndexHit
 
@@ -52,7 +53,13 @@ def _native(where: Any) -> Any:
     return where
 
 
-class QdrantIndex:
+class QdrantIndex(VectorStoreAdapter):
+    system = "qdrant"
+    translate = staticmethod(to_qdrant_filter)
+
+    def collection_name(self) -> str | None:
+        return self.collection
+
     def __init__(
         self,
         client: Any,
@@ -85,7 +92,7 @@ class QdrantIndex:
         )
         self._exists = True
 
-    async def upsert(self, ids, vectors, texts, metadatas) -> None:
+    async def _upsert(self, ids, vectors, texts, metadatas) -> None:
         from qdrant_client import models
 
         ids = list(ids)
@@ -105,7 +112,7 @@ class QdrantIndex:
         ]
         await call(self.client.upsert, self.collection, points=points)
 
-    async def update_metadata(self, ids, metadatas) -> None:
+    async def _update_metadata(self, ids, metadatas) -> None:
         ids = list(ids)
         if not ids or not await self.exists():
             return
@@ -127,7 +134,7 @@ class QdrantIndex:
                 self.client.set_payload, self.collection, payload=payload, points=pids
             )
 
-    async def delete(self, ids) -> None:
+    async def _delete(self, ids) -> None:
         from qdrant_client import models
 
         ids = list(ids)
@@ -138,7 +145,7 @@ class QdrantIndex:
                 points_selector=models.PointIdsList(points=[point_id(i) for i in ids]),
             )
 
-    async def delete_where_segment(self, segment_ids: Sequence[str]) -> None:
+    async def _delete_where_segment(self, segment_ids: Sequence[str]) -> None:
         from qdrant_client import models
 
         if segment_ids and await self.exists():
@@ -153,7 +160,7 @@ class QdrantIndex:
                 ),
             )
 
-    async def search_native(self, vector, k: int, where: Any = None) -> list[IndexHit]:
+    async def _search(self, vector, k: int, where: Any = None) -> list[IndexHit]:
         if not await self.exists():
             return []
         result = await call(
@@ -173,10 +180,7 @@ class QdrantIndex:
             hits.append(IndexHit(rid, float(p.score), text, payload))
         return hits
 
-    async def query(self, vector, k, where: Filter | None = None) -> list[IndexHit]:
-        return await self.search_native(vector, k, to_qdrant_filter(where))
-
-    async def count(self) -> int:
+    async def _count(self) -> int:
         if not await self.exists():
             return 0
         return (await call(self.client.count, self.collection, exact=True)).count

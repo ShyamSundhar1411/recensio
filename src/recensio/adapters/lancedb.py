@@ -25,6 +25,7 @@ import re
 from typing import Any, Mapping, Sequence
 
 from recensio.adapters._base import MirrorSink, StoreRetriever, call, is_neutral
+from recensio.adapters.base import VectorStoreAdapter
 from recensio.filters import And, Filter, Or
 from recensio.retrieval.index import IndexHit
 
@@ -95,7 +96,13 @@ def _ids_in(ids: Sequence[str]) -> str:
     return "`id` IN (" + ", ".join(_literal(str(i)) for i in ids) + ")"
 
 
-class LanceDBIndex:
+class LanceDBIndex(VectorStoreAdapter):
+    system = "lancedb"
+    translate = staticmethod(to_lancedb)
+
+    def collection_name(self) -> str | None:
+        return self.name
+
     def __init__(
         self,
         db_or_table: Any,
@@ -153,7 +160,7 @@ class LanceDBIndex:
     def _known(self) -> set[str]:
         return {*RC_STRING, *RC_INT, *self.columns}
 
-    async def upsert(self, ids, vectors, texts, metadatas) -> None:
+    async def _upsert(self, ids, vectors, texts, metadatas) -> None:
         import pyarrow as pa
 
         ids = list(ids)
@@ -186,7 +193,7 @@ class LanceDBIndex:
         )
         await call(builder.execute, data)
 
-    async def update_metadata(self, ids, metadatas) -> None:
+    async def _update_metadata(self, ids, metadatas) -> None:
         ids = list(ids)
         table = await self.table()
         if not ids or table is None:
@@ -220,13 +227,13 @@ class LanceDBIndex:
                         table.update, where=_ids_in([i]), values={"rc_meta": merged}
                     )
 
-    async def delete(self, ids) -> None:
+    async def _delete(self, ids) -> None:
         ids = list(ids)
         table = await self.table()
         if ids and table is not None:
             await call(table.delete, _ids_in(ids))
 
-    async def delete_where_segment(self, segment_ids: Sequence[str]) -> None:
+    async def _delete_where_segment(self, segment_ids: Sequence[str]) -> None:
         table = await self.table()
         if segment_ids and table is not None:
             marks = ", ".join(_literal(str(s)) for s in segment_ids)
@@ -241,7 +248,7 @@ class LanceDBIndex:
         score = 1.0 - float(row.get("_distance", 1.0))
         return IndexHit(row["id"], score, row.get("text") or "", md)
 
-    async def search_native(self, vector, k: int, where: Any = None) -> list[IndexHit]:
+    async def _search(self, vector, k: int, where: Any = None) -> list[IndexHit]:
         table = await self.table()
         if table is None:
             return []
@@ -256,10 +263,7 @@ class LanceDBIndex:
 
         return [self._hit(r) for r in await call(run)]
 
-    async def query(self, vector, k, where: Filter | None = None) -> list[IndexHit]:
-        return await self.search_native(vector, k, to_lancedb(where))
-
-    async def count(self) -> int:
+    async def _count(self) -> int:
         table = await self.table()
         return 0 if table is None else await call(table.count_rows)
 

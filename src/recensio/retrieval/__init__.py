@@ -18,7 +18,7 @@ from recensio.retrieval.dedupe import Collapsed, Dedupe
 from recensio.retrieval.embed import CachedEmbedder, Embedder, HashingEmbedder, cosine
 from recensio.retrieval.hit import Citation, Hit
 from recensio.retrieval.hybrid import HybridRetriever
-from recensio.retrieval.index import BruteForceIndex, IndexHit, VectorIndex
+from recensio.retrieval.index import BruteForceIndex, IndexHit, MirrorIndex, VectorIndex
 from recensio.retrieval.pipeline import (
     DEFAULT_WEIGHTS,
     RRF,
@@ -57,6 +57,7 @@ __all__ = [
     "SearchTrace",
     "Searchable",
     "Tokenizer",
+    "MirrorIndex",
     "VectorIndex",
     "cosine",
     "drop_reason",

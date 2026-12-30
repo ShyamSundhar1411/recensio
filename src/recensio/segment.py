@@ -10,7 +10,7 @@ import hashlib
 import re
 import unicodedata
 from dataclasses import dataclass
-from typing import Any, Iterable, Protocol, Sequence
+from typing import Any, Iterable, Protocol, Sequence, runtime_checkable
 
 
 @dataclass(frozen=True)
@@ -56,6 +56,7 @@ def segment_id(normalised: str, key: str | None = None, occurrence: int = 1) -> 
     return hashlib.blake2b(raw.encode(), digest_size=16).hexdigest()
 
 
+@runtime_checkable
 class Segmenter(Protocol):
     name: str
 

@@ -10,7 +10,7 @@ import logging
 import warnings
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Mapping, Protocol, Sequence
+from typing import Any, Mapping, Protocol, Sequence, runtime_checkable
 
 from recensio import tracing
 from recensio.filters import AsOf, Filter, matches, translator
@@ -52,6 +52,7 @@ class Context:
         return matches(self.filter(), record.flat())
 
 
+@runtime_checkable
 class Channel(Protocol):
     name: str
 
@@ -239,6 +240,7 @@ class Graph:
         return hits[: ctx.limit]
 
 
+@runtime_checkable
 class Searchable(Protocol):
     async def search(self, query: str, k: int) -> Sequence[Any]:
         ...

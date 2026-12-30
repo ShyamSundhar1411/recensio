@@ -16,7 +16,7 @@ import inspect
 import logging
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any, Awaitable, Callable, Literal, Protocol
+from typing import Any, Awaitable, Callable, Literal, Protocol, runtime_checkable
 
 from recensio import tracing
 from recensio.graph import Edge
@@ -89,6 +89,7 @@ class ChangeSet:
         }
 
 
+@runtime_checkable
 class ChangeSink(Protocol):
     async def apply(self, change: ChangeSet) -> None:
         ...

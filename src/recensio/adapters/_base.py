@@ -2,12 +2,9 @@
 
 - `as_embedder`: an `Embedder`, or any function `texts -> vectors` (sync or
   async), as an `Embedder`.
-- `MirrorSink`: applies ledger change sets to a store index (the semantics of
-  `ChromaSink`: upsert added records, close `rc_valid_to` on updates and
-  rewrites, delete only on purge and evict).
-- `StoreRetriever`: `async search(query, k, where=None)` over a store index, for
-  `Ledger.wrap`. `where` may be a `recensio.filters` tree (translated with the
-  retriever's `translate`) or a filter already in the store's dialect.
+- `MirrorSink`, `StoreRetriever`, `is_neutral`: defined in
+  `recensio.adapters.base` (with the `VectorStoreAdapter` base class) and
+  re-exported here.
 - `provenance`: the metadata the LangChain and LlamaIndex adapters attach.
 """
 
@@ -16,12 +13,24 @@ import inspect
 from datetime import date, datetime
 from typing import Any, Callable, Coroutine, Mapping, Sequence, TypeVar
 
-from recensio.changes import ChangeSet
-from recensio.filters import And, AsOf, Cmp, Or
-from recensio.records import OPEN_END, date_int
+from recensio.adapters.base import MirrorSink, StoreRetriever, is_neutral
+from recensio.filters import AsOf
 from recensio.retrieval.hit import Hit
 
 T = TypeVar("T")
+
+__all__ = [
+    "FunctionEmbedder",
+    "MirrorSink",
+    "StoreRetriever",
+    "as_embedder",
+    "call",
+    "coerce_as_of",
+    "coerce_known_at",
+    "is_neutral",
+    "provenance",
+    "run_sync",
+]
 
 
 class FunctionEmbedder:
@@ -44,11 +53,6 @@ def as_embedder(embedder: Any) -> Any:
     if callable(embedder):
         return FunctionEmbedder(embedder)
     raise TypeError("embedder must have `async embed(texts)` or be a function")
-
-
-def is_neutral(where: Any) -> bool:
-    """True for a `recensio.filters` tree (as opposed to a store's own dialect)."""
-    return isinstance(where, (Cmp, And, Or))
 
 
 async def call(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
@@ -81,72 +85,6 @@ def run_sync(coro: Coroutine[Any, Any, T]) -> T:
     if "error" in box:
         raise box["error"]
     return box["value"]
-
-
-class MirrorSink:
-    """Apply ledger change sets to a store index. Idempotent (upserts by id)."""
-
-    def __init__(self, index: Any, embedder: Any) -> None:
-        self.index = index
-        self.embedder = as_embedder(embedder)
-
-    async def apply(self, change: ChangeSet) -> None:
-        if change.added:
-            texts = [r.text for r in change.added]
-            vectors = await self.embedder.embed(texts) if self.embedder else None
-            await self.index.upsert(
-                [r.id for r in change.added],
-                vectors,
-                texts,
-                [r.flat() for r in change.added],
-            )
-        if change.updated:
-            await self.index.update_metadata(
-                [i for i, _ in change.updated],
-                [{"rc_valid_to": date_int(d, OPEN_END)} for _, d in change.updated],
-            )
-        if change.removed:
-            if change.kind in ("purge", "evict"):
-                await self.index.delete(change.removed)
-            else:
-                # A rewritten interval: close it to nothing rather than delete.
-                await self.index.update_metadata(
-                    change.removed, [{"rc_valid_to": 0} for _ in change.removed]
-                )
-        if change.purged_segments:
-            await self.index.delete_where_segment(change.purged_segments)
-
-
-class StoreRetriever:
-    """`async search(query, k, where=None)` over a store index, for `Ledger.wrap`.
-
-    `translate` turns a `recensio.filters` tree into the store's filter
-    dialect (`where_dialect` names it). `search` accepts either form, so
-    `ledger.wrap(retriever, pushdown=True)` works with or without
-    `translate=retriever.translate`.
-    """
-
-    translate: Callable[[Any], Any]
-    where_dialect: str = ""
-
-    def __init__(self, index: Any, embedder: Any) -> None:
-        if embedder is None:
-            raise ValueError("a retriever needs an embedder for the query")
-        self.index = index
-        self.embedder = as_embedder(embedder)
-
-    def native(self, where: Any) -> Any:
-        return self.translate(where) if is_neutral(where) else where
-
-    async def search(
-        self, query: str, k: int = 8, where: Any = None
-    ) -> list[dict[str, Any]]:
-        vector = (await self.embedder.embed([query]))[0]
-        hits = await self.index.search_native(vector, k, self.native(where))
-        return [
-            {"id": h.id, "text": h.text, "score": h.score, "metadata": dict(h.metadata)}
-            for h in hits
-        ]
 
 
 # -- framework metadata ----------------------------------------------------------

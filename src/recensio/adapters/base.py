@@ -18,9 +18,10 @@
   `delete_where_segment`, `search_native`, `query`, `count`), skips empty
   calls, splits writes into batches of `batch_size`, and wraps each call
   in a `recensio.index.<operation>` span and a debug log record.
-- `MirrorSink`: mirrors ledger change sets into any such index (upsert added
-  records, close `rc_valid_to` on updates and rewrites, delete only on purge
-  and evict), embedding through `as_embedder`.
+- `MirrorSink` (defined in `recensio.changes`, re-exported here): mirrors
+  ledger change sets into any such index (upsert added records, close
+  `rc_valid_to` on updates and rewrites, delete only on purge and evict),
+  embedding through `as_embedder`.
 - `StoreRetriever`: `async search(query, k, where=None)` over any such index,
   for `Ledger.wrap`.
 
@@ -33,12 +34,10 @@ from abc import ABC, abstractmethod
 from typing import Any, Awaitable, Callable, Mapping, Sequence, TypeVar
 
 from recensio import tracing
-from recensio.changes import ChangeSet
+from recensio.changes import MirrorSink
 from recensio.clock import Timer
 from recensio.filters import And, Cmp, Filter, Or
-from recensio.lifecycle import ChangeType
 from recensio.logging import log_extra
-from recensio.records import OPEN_END, date_int
 from recensio.retrieval.index import IndexHit
 from recensio.telemetry import SpanKind
 
@@ -261,49 +260,6 @@ class VectorStoreAdapter(Connection):
 
     async def count(self) -> int:
         return await self._run("count", 0, self._count)
-
-
-class MirrorSink:
-    """Apply ledger change sets to a store index. Idempotent (upserts by id).
-
-    `index`: a `VectorStoreAdapter` (or anything with the same methods).
-    `embedder`: an `Embedder`, a function `texts -> vectors`, or None to let
-    the store embed (Chroma's embedding function, for instance).
-    """
-
-    def __init__(self, index: Any, embedder: Any) -> None:
-        from recensio.adapters._base import as_embedder
-
-        self.index = index
-        self.embedder = as_embedder(embedder)
-
-    async def apply(self, change: ChangeSet) -> None:
-        if change.added:
-            texts = [r.text for r in change.added]
-            vectors = (
-                await tracing.embed(self.embedder, texts) if self.embedder else None
-            )
-            await self.index.upsert(
-                [r.id for r in change.added],
-                vectors,
-                texts,
-                [r.flat() for r in change.added],
-            )
-        if change.updated:
-            await self.index.update_metadata(
-                [i for i, _ in change.updated],
-                [{"rc_valid_to": date_int(d, OPEN_END)} for _, d in change.updated],
-            )
-        if change.removed:
-            if ChangeType(change.kind).deletes:
-                await self.index.delete(change.removed)
-            else:
-                # A rewritten interval: close it to nothing rather than delete.
-                await self.index.update_metadata(
-                    change.removed, [{"rc_valid_to": 0} for _ in change.removed]
-                )
-        if change.purged_segments:
-            await self.index.delete_where_segment(change.purged_segments)
 
 
 class StoreRetriever:

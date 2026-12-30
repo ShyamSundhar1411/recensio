@@ -20,8 +20,9 @@ from typing import Any, Awaitable, Callable, Literal, Protocol, runtime_checkabl
 
 from recensio import tracing
 from recensio.graph import Edge
+from recensio.lifecycle import ChangeType
 from recensio.logging import log_extra
-from recensio.records import Record, scope_tag
+from recensio.records import OPEN_END, Record, date_int, scope_tag
 from recensio.retrieval.embed import Embedder
 from recensio.retrieval.index import VectorIndex
 
@@ -114,17 +115,34 @@ class CallbackSink:
             await result
 
 
-class IndexSink:
-    """Keeps a VectorIndex (the hot tier) in step with the ledger."""
+class MirrorSink:
+    """Apply ledger change sets to a vector index. Idempotent (upserts by id).
 
-    def __init__(self, index: VectorIndex, embedder: Embedder) -> None:
+    Added records are upserted; `updated` closes (or re-opens) a record's
+    `rc_valid_to`. A record in `removed` is deleted only on `purge` and
+    `evict`; otherwise (a withdrawal, or a backdated change that rewrote the
+    interval) it is closed to nothing, `rc_valid_to` 0, which reads back as
+    an empty interval that is never in force. `purged_segments` deletes
+    every record of those segments.
+
+    `index`: a `recensio.adapters.base.VectorStoreAdapter`, a
+    `BruteForceIndex`, or anything with the same methods. `embedder`: an
+    `Embedder`, a function `texts -> vectors`, or None to let the store
+    embed (Chroma's embedding function, for instance).
+    """
+
+    def __init__(self, index: Any, embedder: Any) -> None:
+        from recensio.adapters._base import as_embedder
+
         self.index = index
-        self.embedder = embedder
+        self.embedder = as_embedder(embedder)
 
     async def apply(self, change: ChangeSet) -> None:
         if change.added:
             texts = [r.text for r in change.added]
-            vectors = await self.embedder.embed(texts)
+            vectors = (
+                await tracing.embed(self.embedder, texts) if self.embedder else None
+            )
             await self.index.upsert(
                 [r.id for r in change.added],
                 vectors,
@@ -132,16 +150,38 @@ class IndexSink:
                 [r.flat() for r in change.added],
             )
         if change.updated:
-            from recensio.records import OPEN_END, date_int
-
             await self.index.update_metadata(
                 [i for i, _ in change.updated],
                 [{"rc_valid_to": date_int(d, OPEN_END)} for _, d in change.updated],
             )
         if change.removed:
-            await self.index.delete(change.removed)
-        if change.purged_segments and hasattr(self.index, "delete_where_segment"):
-            await self.index.delete_where_segment(change.purged_segments)
+            if ChangeType(change.kind).deletes:
+                await self.index.delete(change.removed)
+            else:
+                await self.index.update_metadata(
+                    change.removed, [{"rc_valid_to": 0} for _ in change.removed]
+                )
+        if change.purged_segments:
+            delete_where_segment = getattr(self.index, "delete_where_segment", None)
+            if delete_where_segment is None:
+                logger.warning(
+                    "index cannot delete by segment; purged records stay",
+                    extra=log_extra(
+                        index=type(self.index).__name__,
+                        change_id=change.id,
+                        segments=len(change.purged_segments),
+                    ),
+                )
+            else:
+                await delete_where_segment(change.purged_segments)
+
+
+class IndexSink(MirrorSink):
+    """Keeps a `VectorIndex` (the hot tier) in step with the ledger: a
+    `MirrorSink` over it, embedding with `embedder`."""
+
+    def __init__(self, index: VectorIndex, embedder: Embedder) -> None:
+        super().__init__(index, embedder)
 
 
 async def apply_all(sinks: list[ChangeSink], changes: list[ChangeSet]) -> None:

@@ -138,7 +138,8 @@ retirement emits `evict`.
 The built-in sinks:
 
 - `CallbackSink(fn)`: anything, such as a queue, a webhook or Neo4j.
-- `IndexSink(index, embedder)`: the built-in vector index.
+- `IndexSink(index, embedder)`: the built-in vector index. It is a
+  `MirrorSink`, so it treats removals the same way as the store sinks below.
 - `ChromaSink(collection, embedder=None)`: upserts records with the rc_*
   metadata and closes `rc_valid_to` on removal. It deletes only on purge and
   evict. Create the collection with `metadata={"hnsw:space": "cosine"}`, so

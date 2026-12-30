@@ -78,6 +78,25 @@ async def test_index_sink_mirrors_into_a_vector_index():
     assert {h.text for h in await index.query(vec, 10, f_old)} == {"a", "b"}
 
 
+async def test_index_sink_closes_a_withdrawn_record_like_every_mirror():
+    index = BruteForceIndex()
+    ledger = Ledger(
+        MemoryStore(), segmenter=Lines(), sinks=[IndexSink(index, HashingEmbedder())]
+    )
+    doc, _ = await ledger.create_document(
+        "p", "P", "a\nb", effective_from=D(2026, 1, 1)
+    )
+    v2 = await ledger.ingest(doc.id, "a\nc", effective_from=D(2026, 6, 1))
+    await ledger.withdraw(v2.id, "wrong")
+    # closed to nothing, not deleted: the same as MirrorSink and ChromaSink
+    assert await index.count() == 3
+    vec = (await HashingEmbedder().embed(["c"]))[0]
+    rows = {h.text: h.metadata for h in await index.query(vec, 10)}
+    assert rows["c"]["rc_valid_to"] == 0
+    f = await ledger.filter_for(D(2026, 7, 1))
+    assert {h.text for h in await index.query(vec, 10, f)} == {"a", "b"}
+
+
 async def test_edges_travel_in_change_sets():
     from recensio import Pattern, RegexExtractor
 

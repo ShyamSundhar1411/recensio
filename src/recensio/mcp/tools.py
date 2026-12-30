@@ -558,6 +558,120 @@ class RecensioTools:
         }
         return await self._hinted(out, not changes, use)
 
+    async def bisect_answer(
+        self,
+        contains: Annotated[
+            str,
+            Field(
+                description=(
+                    "Text to look for in the answer (case-insensitive). The bisect "
+                    "finds where its presence changes."
+                )
+            ),
+        ],
+        document: Annotated[
+            str | None,
+            Field(description="Document id or key to resolve. Give this or query."),
+        ] = None,
+        query: Annotated[
+            str | None, Field(description="Search to run. Give this or document.")
+        ] = None,
+        over: Annotated[
+            Literal["valid", "known"],
+            Field(
+                description=(
+                    '"valid": over the dates the text in force changes (as known '
+                    'now, or at known_at). "known": over the moments the ledger '
+                    "learned of changes (publications, withdrawals), for the text "
+                    "in force on as_of: finds the late correction that changed an "
+                    "answer."
+                )
+            ),
+        ] = "valid",
+        since: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Start of the range: YYYY-MM-DD over valid time, an ISO "
+                    "datetime over known time. Omitted: the first change."
+                )
+            ),
+        ] = None,
+        until: Annotated[
+            str | None,
+            Field(description="End of the range, inclusive, as for since."),
+        ] = None,
+        as_of: AsOfArg = None,
+        known_at: KnownAtArg = None,
+        scope: ScopeArg = None,
+        k: Annotated[int, Field(ge=1, le=50, description="Hits per search")] = 8,
+        every_flip: Annotated[
+            bool,
+            Field(
+                description=(
+                    "Check every change point and return every flip, not just "
+                    "the first (for answers that change more than once)"
+                )
+            ),
+        ] = False,
+    ) -> dict[str, Any]:
+        if (document is None) == (query is None):
+            raise ToolInputError("give exactly one of document and query")
+        use = await self.scope(scope)
+        doc = await self.document(document, use) if document is not None else None
+        needle = contains.casefold()
+        if over == "valid":
+            parse: Callable[[Any, str], Any] = parse_date
+            point_args: dict[str, Any] = {
+                "known_at": parse_datetime(known_at, "known_at")
+            }
+        else:
+            parse = parse_datetime
+            point_args = {"as_of": parse_date(as_of, "as_of") or self.today()}
+
+        def check(answer: Any) -> bool:
+            if isinstance(answer, Resolution):
+                return needle in answer.text.casefold()
+            return any(needle in h.text.casefold() for h in answer or [])
+
+        result = await self.ledger.bisect(
+            check,
+            document=doc.id if doc else None,
+            query=query,
+            k=k,
+            over=over,
+            start=parse(since, "since"),
+            end=parse(until, "until"),
+            scope=use,
+            exhaustive=every_flip,
+            **point_args,
+        )
+        flips = []
+        for f in result.flips:
+            item: dict[str, Any] = {
+                "before": _iso(f.before),
+                "after": _iso(f.after),
+                "contains_after": f.passed_after,
+                "versions_before": [version_json(v) for v in f.versions_before],
+                "versions_after": [version_json(v) for v in f.versions_after],
+            }
+            if f.diff is not None:
+                item["added"] = [segment_json(s) for s in f.diff.added]
+                item["removed"] = [segment_json(s) for s in f.diff.removed]
+            flips.append(item)
+        out = {
+            "contains": contains,
+            "over": over,
+            "document": document_json(doc) if doc else None,
+            "query": query,
+            "scope": use,
+            "change_points": result.points,
+            "probes": result.steps,
+            "contains_at_start": result.baseline,
+            "flips": flips,
+        }
+        return await self._hinted(out, not result.points, use)
+
     @staticmethod
     def _events(v: Version, by: str, start: date, end: date) -> list[tuple[str, date]]:
         if by == "effective":
@@ -872,6 +986,16 @@ DESCRIPTIONS = {
         "which catches late or backdated corrections. Use it to answer 'what is "
         "new since ...' or to review changes before acting on recent cases."
     ),
+    "bisect_answer": (
+        "Find when an answer changed: the first change point where the text "
+        "`contains` appears in, or disappears from, a document's text in force "
+        "(document=) or a search's hits (query=). over='valid' walks the dates "
+        "the text in force changes; over='known' walks the moments the ledger "
+        "learned of changes, for the text in force on as_of, which finds a late "
+        "or backdated correction. Each flip names the versions on each side, "
+        "with their authors and notes, and for a document the text added and "
+        "removed."
+    ),
     "impact": (
         "Before publishing a draft (or to review a version), analyse what it "
         "would affect: segments changed, entities whose definitions change, "
@@ -915,6 +1039,7 @@ READ_TOOLS = (
     "document_history",
     "diff_versions",
     "what_changed",
+    "bisect_answer",
     "impact",
     "attest",
 )

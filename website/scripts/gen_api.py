@@ -117,6 +117,11 @@ PAGES: list[tuple[str, str, list[str]]] = [
     ),
     ("retention", "Retention and archive", ["recensio.retention", "recensio.archive"]),
     (
+        "history",
+        "Hash chain, ranges and bisect",
+        ["recensio.chain", "recensio.timeline"],
+    ),
+    (
         "agents",
         "Impact, evidence and MCP",
         [

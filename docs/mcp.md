@@ -219,6 +219,7 @@ The examples use a refund policy whose v1 (30 days) was in force from 1 Jan
 | `document_history` | Which versions exist, when did each come into force, and which decisions pinned one? | `document`, `scope?` |
 | `diff_versions` | What changed between two versions? | `document`, `from_version`, `to_version` (number, `v3`, or id), `scope?` |
 | `what_changed` | What came into force (or was recorded) in a period? | `since_date`, `until_date?`, `by?` (`effective` or `published`), `include_text?` (true), `scope?` |
+| `bisect_answer` | When did this answer change, and which version (or late correction) changed it? | `contains`, `document?` or `query?`, `over?` (`valid` or `known`), `since?`, `until?`, `as_of?`, `known_at?`, `every_flip?`, `k?` (8), `scope?` |
 | `impact` | What would this draft affect: entities, related rules, pinned decisions, saved queries whose results change? | `document`, `version`, `saved_queries?`, `hops?` (2), `k?` (5), `scope?` |
 | `attest` | Search, and return an evidence bundle of the exact passages with hashes and a digest (signed with `--key-env`) | `query`, `as_of?`, `known_at?`, `k?` (5), `scope?`, `subject?` |
 
@@ -341,6 +342,36 @@ query returns v2's "within 14 days".
 
 `by: "published"` lists versions recorded or withdrawn in the range
 instead, which catches late and backdated corrections.
+
+### bisect_answer
+
+```json
+{"document": "refunds", "contains": "30 days"}
+```
+
+```json
+{
+  "over": "valid",
+  "contains_at_start": true,
+  "change_points": 2,
+  "probes": 2,
+  "flips": [
+    {
+      "before": "2025-01-01",
+      "after": "2025-09-01",
+      "contains_after": false,
+      "versions_after": [{"number": 2, "note": "shorter window"}],
+      "added": [{"text": "Refunds are accepted within 14 days of purchase."}],
+      "removed": [{"text": "Refunds are accepted within 30 days of purchase."}]
+    }
+  ]
+}
+```
+
+`over: "known"` walks the moments the ledger learned of changes instead,
+for the text in force on `as_of`, which finds the late correction that
+changed an old answer. Pass `query` instead of `document` to check search
+hits, and `every_flip: true` for an answer that changed more than once.
 
 ### list_scopes and list_documents
 

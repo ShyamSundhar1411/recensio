@@ -334,6 +334,7 @@ testing with the MCP Inspector: [the MCP guide](docs/mcp.md).
 | `resolve_document(document, as_of, known_at)` | The whole text as it stood |
 | `document_history` · `diff_versions` | How a document changed |
 | `what_changed(since, until)` | Everything that changed in a window |
+| `bisect_answer(contains, document or query)` | When an answer changed, and which version or late correction did it |
 | `impact(document, version)` | What a draft would touch, before publishing |
 | `attest(query, as_of)` | A verifiable evidence bundle for an answer |
 
@@ -368,6 +369,7 @@ Using `impact()` and `attest()` from Python is covered in
 | [Quickstart in 5 minutes](docs/quickstart.md) | Install, two versions, search as of two dates, `known_at`, wrap a Chroma retriever |
 | [When do you need Recensio?](docs/when-to-use.md) | When a date filter in your store is enough and when it is not, from the VersionQA benchmark |
 | [Recipes](docs/recipes.md) | Withdraw a wrong version, record a backdated correction, attest an answer |
+| [History and integrity](docs/history.md) | Verify the hash chain, bisect where an answer changed, changes over a date range |
 | [Concepts](docs/concepts.md) | Documents, segments, versions, the DAG, resolution, the metadata schema |
 | [Integrating with your RAG](docs/integration.md) | Filter, post-filter or wrap; change sets and sinks; stores; HTTP; LangChain; customising |
 | [Integrations](docs/integrations.md) | Qdrant, LanceDB, pgvector, LangChain and LlamaIndex: sinks, retrievers, filters |
@@ -401,9 +403,9 @@ Using `impact()` and `attest()` from Python is covered in
 - [x] Studio: a console to browse versions, scrub through time and debug retrieval
 - [x] Tracing: OpenTelemetry spans that LangSmith and Langfuse show as retriever runs
 - [x] A query planner with `EXPLAIN`: rule, cost and tuned optimizers, presets, filter pushdown, boundary-keyed validity masks, epoch caches, fusion settings tuned on a dev split
+- [x] Integrity and history: a version and event hash chain, bisect over valid and knowledge time, range queries, an adapter conformance suite
 
-Next, in phases: integrity and history (a version hash chain, bisect, range
-queries), facts and links (typed slots, document links, expiry), source
+Next, in phases: facts and links (typed slots, document links, expiry), source
 connectors, agent branches and deterministic merge, scale and portability,
 and more sources. See [ROADMAP.md](ROADMAP.md) for every item and its status.
 

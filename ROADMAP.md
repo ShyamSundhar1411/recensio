@@ -12,12 +12,12 @@ they are placed in a phase.
 
 > Prove the history was not rewritten, and find where an answer changed.
 
-Status: next
+Status: shipped
 
-- [ ] **Version hash chain**: every version commits to its parents' hashes, its ops and the hashes of its text, so a verified evidence bundle also proves the history it came from
-- [ ] **Bisect**: give a question and a check, and get the first version, date or moment where the answer flipped, in valid time or in knowledge time
-- [ ] **Range queries**: how something changed between two dates, as one list of transitions
-- [ ] **Adapter conformance suite**: one set of tests every vector store adapter must pass, run live where a store is available
+- [x] **Version hash chain**: every version commits to its parents' hashes, its ops and the hashes of its text, so a verified evidence bundle also proves the history it came from
+- [x] **Bisect**: give a question and a check, and get the first version, date or moment where the answer flipped, in valid time or in knowledge time
+- [x] **Range queries**: how something changed between two dates, as one list of transitions
+- [x] **Adapter conformance suite**: one set of tests every vector store adapter must pass, run live where a store is available
 
 ## Phase 2: Facts and links
 

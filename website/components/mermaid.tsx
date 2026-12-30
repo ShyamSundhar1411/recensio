@@ -41,12 +41,18 @@ function MermaidContent({ chart }: { chart: string }) {
     () => document.documentElement.classList.contains('dark'),
     () => false,
   );
-  const { default: mermaid } = use(cachePromise('mermaid', () => import('mermaid')));
+  // after the page's fonts load: Mermaid sizes boxes and labels by measuring text, and text
+  // measured in the fallback font overflows once the real one arrives
+  const { default: mermaid } = use(
+    cachePromise('mermaid', () => document.fonts.ready.then(() => import('mermaid'))),
+  );
 
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: 'loose',
-    fontFamily: 'inherit',
+    // the page's real font: Mermaid measures text in the font it is given, and "inherit" is not
+    // one, so boxes were sized for a fallback and the text overflowed them
+    fontFamily: getComputedStyle(document.body).fontFamily,
     theme: 'base',
     themeVariables: dark
       ? {

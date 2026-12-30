@@ -7,7 +7,7 @@ Each release has a one-line headline, **Why** it was made, its **API changes** (
 signatures added, changed or removed; "None" when there are none) and the full
 **Changes**. The docs site shows the same entries with a release timeline.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-30
 
 > Concurrent writers no longer fork a document or duplicate version numbers, a crash can no longer leave a document without a version, a 1M-version benchmark on SQLite and Postgres, and observability done properly: no document text in traces by default, semantic-convention spans across the public surface, pluggable telemetry backends and log sinks, one base class for vector store adapters, and time, lifecycles and defaults each in one place
 

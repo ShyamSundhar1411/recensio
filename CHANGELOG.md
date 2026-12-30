@@ -7,6 +7,47 @@ Each release has a one-line headline, **Why** it was made, its **API changes** (
 signatures added, changed or removed; "None" when there are none) and the full
 **Changes**. The docs site shows the same entries with a release timeline.
 
+## [0.4.1] - 2026-12-30
+
+> One sink implementation and the lifecycle enums used everywhere: `IndexSink` now handles removals like every other sink, and op, change and status kinds are no longer compared as strings
+
+### Why
+
+A read-through after 0.4.0 found three places where one thing was written
+twice. `IndexSink` copied the mirroring logic of `MirrorSink` but disagreed
+with it: on a withdrawal or a backdated rewrite it deleted the record, where
+`MirrorSink` and every store sink close it to nothing (`rc_valid_to` 0) and
+delete only on purge and evict. The ledger, the DAG, the diff and the edge
+store compared op kinds and change kinds as strings instead of `OpType` and
+`ChangeType`. And `model.py` kept `Status` and `OpKind` Literals that
+repeated the lifecycle enums.
+
+### API changes
+
+- Changed: `IndexSink` is a `MirrorSink`. A withdrawn or rewritten record
+  is closed to `rc_valid_to` 0 instead of deleted; purge and evict still
+  delete. An index without `delete_where_segment` now logs a warning on a
+  purge instead of skipping it silently.
+- Changed: `MirrorSink` is defined in `recensio.changes`.
+  `recensio.adapters.base` and `recensio.adapters._base` still export it.
+- Added: `recensio.errors`, which holds `LedgerError` and `InvalidOps`.
+  `recensio.dag` and `recensio` still export both.
+- Changed: `Version.status` is typed `VersionStatus` and `Op.kind` is typed
+  `OpType`. Both still hold plain strings (`use_enum_values`), so stored
+  data and comparisons are unchanged. `recensio.model.Status` and `OpKind`
+  are now aliases of the enums.
+
+### Changes
+
+- `MirrorSink.apply` is the only mirroring code; `IndexSink` and
+  `ChromaSink`, `QdrantSink`, `LanceDBSink` and `PgVectorSink` all use it.
+- `Ledger`, `recensio.dag`, `recensio.diff` and the SQL edge store use
+  `OpType` and `ChangeType` (`ChangeType.deletes`) instead of string literals.
+- `recensio.lifecycle` no longer imports `recensio.dag`, so `recensio.model`
+  imports the lifecycle directly instead of inside each predicate.
+- Tests: `IndexSink` closes a withdrawn record instead of deleting it.
+- Docs: `IndexSink` in "Integrating with your RAG".
+
 ## [0.4.0] - 2026-12-30
 
 > Concurrent writers no longer fork a document or duplicate version numbers, a crash can no longer leave a document without a version, a 1M-version benchmark on SQLite and Postgres, and observability done properly: no document text in traces by default, semantic-convention spans across the public surface, pluggable telemetry backends and log sinks, one base class for vector store adapters, and time, lifecycles and defaults each in one place

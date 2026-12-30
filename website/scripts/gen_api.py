@@ -121,6 +121,7 @@ PAGES: list[tuple[str, str, list[str]]] = [
         "Hash chain, ranges and bisect",
         ["recensio.chain", "recensio.timeline"],
     ),
+    ("links", "Document links", ["recensio.links"]),
     (
         "connectors",
         "Source connectors",

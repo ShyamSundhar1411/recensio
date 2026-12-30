@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any, Mapping, Protocol, Sequence
 
+from recensio import tracing
 from recensio.filters import AsOf, Filter, matches, translator
 from recensio.graph import Edge
 from recensio.logging import log_extra
@@ -147,7 +148,7 @@ class Dense:
         index = self.index
         if index is None:
             index = await _require(ctx).dense_index(self.embedder)
-        vector = (await self.embedder.embed([query]))[0]
+        vector = (await tracing.embed(self.embedder, [query]))[0]
         where = ctx.filter() if self.prefilter else None
         results = await index.query(vector, ctx.limit, where)
         hits = []

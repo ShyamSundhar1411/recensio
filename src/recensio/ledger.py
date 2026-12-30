@@ -87,6 +87,8 @@ from recensio.segment import (
     segment_id,
 )
 from recensio.store.base import LedgerStore, WriteConflict
+from recensio.store.traced import TracedStore
+from recensio.tracing import Telemetry, traced
 
 EPSILON = timedelta(microseconds=1)
 logger = logging.getLogger(__name__)
@@ -154,8 +156,12 @@ class Ledger:
         usage_batch: int = 500,
         windows: Windows | None = DEFAULT_WINDOWS,
         optimizer: Any = None,
+        telemetry: Telemetry | None = None,
     ) -> None:
-        self.store = store
+        self.store = store  # a LedgerStore; calls go through a TracedStore
+        # Tracing for this ledger's calls; None uses the process-wide one
+        # (`tracing.instrument`).
+        self.telemetry = telemetry
         self.normaliser = normaliser or Normaliser()
         self.segmenter = segmenter or Lines(unwrap=True)
         self.extractor = extractor or RegexExtractor()
@@ -180,6 +186,15 @@ class Ledger:
         self._lock = asyncio.Lock()
 
     # -- time ------------------------------------------------------------------
+
+    @property
+    def store(self) -> LedgerStore:
+        """The storage backend, as given."""
+        return self._store.inner
+
+    @store.setter
+    def store(self, value: LedgerStore) -> None:
+        self._store = TracedStore(value)
 
     @property
     def clock(self) -> Clock:
@@ -210,11 +225,11 @@ class Ledger:
 
     async def get_document(self, ref: str, scope: str | None = None) -> Document:
         """By id or key; a scope sees global documents and its own."""
-        doc = await self.store.get_document(ref)
+        doc = await self._store.get_document(ref)
         if doc is None and scope is not None:
-            doc = await self.store.find_document(ref, scope)
+            doc = await self._store.find_document(ref, scope)
         if doc is None:
-            doc = await self.store.find_document(ref, None)
+            doc = await self._store.find_document(ref, None)
         if doc is None or (doc.scope is not None and doc.scope != scope):
             raise NotFound(f"no document {ref!r}")
         return doc
@@ -225,7 +240,7 @@ class Ledger:
         needle = q.lower() if q else None
         out = [
             d
-            for d in await self.store.list_documents()
+            for d in await self._store.list_documents()
             if (d.scope is None or d.scope == scope)
             and (kind is None or d.kind == kind)
             and (needle is None or needle in d.key.lower() or needle in d.title.lower())
@@ -273,33 +288,39 @@ class Ledger:
         return doc, version
 
     async def _check_new_key(self, key: str, scope: str | None) -> None:
-        if await self.store.find_document(key, scope) or (
-            scope is not None and await self.store.find_document(key, None)
+        if await self._store.find_document(key, scope) or (
+            scope is not None and await self._store.find_document(key, None)
         ):
             raise DocumentExists(f"document {key!r} exists")
 
     async def update_document(self, doc: Document) -> None:
-        await self.store.update_document(doc)
+        await self._store.update_document(doc)
         self._changed()
 
     def segments(
         self, content: Any, segmenter: Segmenter | None = None
     ) -> list[Segment]:
-        return hash_pieces(
-            (segmenter or self.segmenter).split(content), self.normaliser
-        )
+        seg = segmenter or self.segmenter
+        if not tracing.enabled():
+            return hash_pieces(seg.split(content), self.normaliser)
+        with tracing.span(
+            "recensio.segment", "span", {"segmenter": type(seg).__name__}
+        ) as s:
+            out = hash_pieces(seg.split(content), self.normaliser)
+            tracing.set_attrs(s, {"segments": len(out)})
+            return out
 
     # -- versions --------------------------------------------------------------
 
     async def _vmap(self, document_id: str) -> dict[str, Version]:
-        return {v.id: v for v in await self.store.list_versions(document_id)}
+        return {v.id: v for v in await self._store.list_versions(document_id)}
 
     async def versions(self, document: str, scope: str | None = None) -> list[Version]:
         doc = await self.get_document(document, scope)
         return sorted(
             (
                 v
-                for v in await self.store.list_versions(doc.id)
+                for v in await self._store.list_versions(doc.id)
                 if v.scope is None or v.scope == scope
             ),
             key=lambda v: v.number,
@@ -324,7 +345,7 @@ class Ledger:
         return self._head(await self._vmap(doc.id), scope)
 
     async def get_version(self, version_id: str) -> Version:
-        v = await self.store.get_version(version_id)
+        v = await self._store.get_version(version_id)
         if v is None:
             raise NotFound(f"no version {version_id!r}")
         return v
@@ -335,11 +356,11 @@ class Ledger:
         targets = list(dict.fromkeys(targets))
         if not targets:
             return {}
-        snap_ids = await self.store.snapshot_ids(document_id)
+        snap_ids = await self._store.snapshot_ids(document_id)
         m = Materialiser(vmap, snap_ids)
         needed = m.required(targets)
-        snaps = await self.store.get_snapshots([v for v in needed if v in snap_ids])
-        ops = await self.store.get_ops([v for v in needed if v not in snaps])
+        snaps = await self._store.get_snapshots([v for v in needed if v in snap_ids])
+        ops = await self._store.get_ops([v for v in needed if v not in snaps])
         return m.states(
             targets,
             ops,
@@ -350,10 +371,10 @@ class Ledger:
         self, document_id: str, state: State, vmap: Mapping[str, Version]
     ) -> list[SegmentView]:
         placed = ordered(state)
-        texts = await self.store.get_segments(p.segment_id for p in placed)
+        texts = await self._store.get_segments(p.segment_id for p in placed)
         absorbed = {}
         if any(p.since not in vmap for p in placed):
-            for t in await self.store.list_tombstones(document_id):
+            for t in await self._store.list_tombstones(document_id):
                 for vid in t.version_ids:
                     absorbed[vid] = t.into
         views = []
@@ -399,6 +420,7 @@ class Ledger:
         except MergeConflict:
             return states[choice.primary.id], True
 
+    @tracing.scoped
     async def resolve(
         self,
         document: str,
@@ -448,7 +470,7 @@ class Ledger:
         if choice is None:
             return None
         state, conflict = await self._choice_state(doc.id, vmap, choice)
-        tombstones = await self.store.list_tombstones(doc.id)
+        tombstones = await self._store.list_tombstones(doc.id)
         return Resolution(
             document=doc,
             version=choice.primary,
@@ -461,6 +483,11 @@ class Ledger:
             compacted=in_compacted_range(tombstones, known_at),
         )
 
+    @traced(
+        "recensio.diff",
+        attrs=lambda self, a, b: {"from": a, "to": b},
+        result=lambda d: {"segments": len(getattr(d, "segments", ()) or ())},
+    )
     async def diff(self, a: str, b: str) -> Diff:
         va, vb = await self.get_version(a), await self.get_version(b)
         if va.document_id != vb.document_id:
@@ -565,7 +592,7 @@ class Ledger:
         )
 
     async def _keys(self, state: State) -> dict[str, str | None]:
-        segs = await self.store.get_segments(state)
+        segs = await self._store.get_segments(state)
         return {i: s.key for i, s in segs.items()}
 
     @tracing.traced_write("edit", "edits", 1)
@@ -785,11 +812,11 @@ class Ledger:
                     version.depth, version.ops_since_snapshot = 0, 0
                 try:
                     if create:
-                        await self.store.add_version(
+                        await self._store.add_version(
                             version, ops, records, document=doc
                         )
                     else:
-                        await self.store.add_version(version, ops, records)
+                        await self._store.add_version(version, ops, records)
                 except WriteConflict:
                     if create:
                         raise DocumentExists(f"document {doc.key!r} exists")
@@ -803,7 +830,7 @@ class Ledger:
                 vmap = {**vmap, version.id: version}
                 if snapshot:
                     state = (await self._states(doc.id, vmap, [version.id]))[version.id]
-                    await self.store.put_snapshot(version.id, doc.id, ordered(state))
+                    await self._store.put_snapshot(version.id, doc.id, ordered(state))
                 self._changed()
                 break
         else:
@@ -832,7 +859,7 @@ class Ledger:
             raise InvalidOps("only a draft can be published")
         now = self.now()
         v = v.model_copy(update={"status": "published", "published_at": now})
-        await self.store.update_version(v)
+        await self._store.update_version(v)
         self._changed()
         await self._emit(
             await self.get_document_by_id(v.document_id), "publish", v, now
@@ -840,11 +867,19 @@ class Ledger:
         return v
 
     async def get_document_by_id(self, document_id: str) -> Document:
-        doc = await self.store.get_document(document_id)
+        doc = await self._store.get_document(document_id)
         if doc is None:
             raise NotFound(document_id)
         return doc
 
+    @traced(
+        "recensio.withdraw",
+        attrs=lambda self, version_id, *a, **kw: {
+            "version.id": version_id,
+            "cascade": kw.get("cascade"),
+        },
+        result=lambda out: {"withdrawn": len(out)},
+    )
     async def withdraw(
         self, version_id: str, reason: str, by: str = "system", cascade: bool = False
     ) -> list[Version]:
@@ -882,7 +917,7 @@ class Ledger:
                     "withdrawn_by": by,
                 }
             )
-            await self.store.update_version(updated)
+            await self._store.update_version(updated)
             out.append(updated)
         self._changed()
         doc = await self.get_document_by_id(v.document_id)
@@ -890,6 +925,11 @@ class Ledger:
             await self._emit(doc, "withdraw", target, now)
         return out
 
+    @traced(
+        "recensio.pin",
+        attrs=lambda self, version_id, *a, **kw: {"version.id": version_id},
+        result=lambda p: {"pin.id": p.id},
+    )
     async def pin(self, version_id: str, reason: str, ref: str | None = None) -> Pin:
         """Record that a decision relied on a version: it is never compacted."""
         v = await self.get_version(version_id)
@@ -900,11 +940,11 @@ class Ledger:
             ref=ref,
             created_at=self.clock(),
         )
-        await self.store.add_pin(pin)
+        await self._store.add_pin(pin)
         return pin
 
     async def pins(self, document_id: str | None = None) -> list[Pin]:
-        return await self.store.list_pins(document_id)
+        return await self._store.list_pins(document_id)
 
     # -- records: the read side --------------------------------------------------
 
@@ -946,7 +986,7 @@ class Ledger:
             state, _ = await self._choice_state(doc.id, vmap, choice)
             intervals.append((d, choice.primary, state))
         all_ids = {sid for _, _, st in intervals for sid in st}
-        texts = await self.store.get_segments(all_ids)
+        texts = await self._store.get_segments(all_ids)
         records: list[Record] = []
         edges: list[Edge] = []
         open_runs: dict[str, tuple[date, Version, Placed]] = {}
@@ -1116,6 +1156,7 @@ class Ledger:
                 out.append(hit)
         return out
 
+    @tracing.scoped
     async def search(
         self,
         query: str,
@@ -1166,6 +1207,13 @@ class Ledger:
             caches=[CacheUse("corpus", f"epoch {self.epoch}", hit)],
         )
 
+    @traced(
+        "recensio.explain",
+        attrs=lambda self, query, k=8, **kw: {
+            "k": k,
+            "analyze": kw.get("analyze", False),
+        },
+    )
     async def explain(
         self,
         query: str,
@@ -1292,14 +1340,26 @@ class Ledger:
         return cs
 
     def _edges(self, records: Iterable[Record]) -> list[Edge]:
+        records = list(records)
+        todo = [
+            r
+            for r in records
+            if f"{r.document_id}:{r.segment_id}" not in self._extractions
+        ]
+        if todo:
+            attrs = {"extractor": type(self.extractor).__name__, "records": len(todo)}
+            with tracing.span("recensio.extract", "span", attrs) as s:
+                mentions = 0
+                for r in todo:
+                    found = self.extractor.extract(r.text, dict(r.metadata))
+                    self._extractions[f"{r.document_id}:{r.segment_id}"] = found
+                    mentions += len(getattr(found, "mentions", ()) or ())
+                tracing.set_attrs(s, {"mentions": mentions})
         out: list[Edge] = []
         for r in records:
-            key = f"{r.document_id}:{r.segment_id}"
-            if key not in self._extractions:
-                self._extractions[key] = self.extractor.extract(
-                    r.text, dict(r.metadata)
-                )
-            out.extend(edges_for(r, self._extractions[key]))
+            out.extend(
+                edges_for(r, self._extractions[f"{r.document_id}:{r.segment_id}"])
+            )
         return out
 
     async def _emit(
@@ -1308,6 +1368,14 @@ class Ledger:
         if self.sinks:
             await apply_all(self.sinks, await self._changesets(doc, kind, version, at))
 
+    @traced(
+        "recensio.replay",
+        attrs=lambda self, sink, since=None: {
+            "sink": type(sink).__name__,
+            "since": since,
+        },
+        result=lambda n: {"changes": n},
+    )
     async def replay(self, sink: ChangeSink, since: str | None = None) -> int:
         """Re-emit history to a sink, oldest first (after version `since`, if given).
 
@@ -1315,7 +1383,7 @@ class Ledger:
         change sets applied.
         """
         events: list[tuple[datetime, str, Version]] = []
-        for v in await self.store.list_all_versions():
+        for v in await self._store.list_all_versions():
             if v.published_at is not None:
                 events.append((v.published_at, "publish", v))
             if v.withdrawn_at is not None:
@@ -1361,19 +1429,28 @@ class Ledger:
     async def flush_usage(self) -> int:
         usage, self._usage = self._usage, {}
         if usage:
-            await self.store.record_usage(usage)
+            await self._store.record_usage(usage)
         return len(usage)
 
     # -- storage: stats, compaction, archive ----------------------------------------
 
+    @traced(
+        "recensio.stats",
+        result=lambda st: {
+            "documents": st.documents,
+            "versions": st.versions,
+            "bytes": st.bytes,
+            "alerts": len(st.alerts),
+        },
+    )
     async def stats(self) -> LedgerStats:
-        docs = await self.store.list_documents()
-        versions = await self.store.list_all_versions()
-        ops = await self.store.get_ops([v.id for v in versions])
-        pins = await self.store.list_pins()
-        snaps = await self.store.snapshot_sizes()
-        seg_ids = await self.store.all_segment_ids()
-        segs = await self.store.get_segments(seg_ids)
+        docs = await self._store.list_documents()
+        versions = await self._store.list_all_versions()
+        ops = await self._store.get_ops([v.id for v in versions])
+        pins = await self._store.list_pins()
+        snaps = await self._store.snapshot_sizes()
+        seg_ids = await self._store.all_segment_ids()
+        segs = await self._store.get_segments(seg_ids)
         seg_bytes = {i: len(s.text.encode()) for i, s in segs.items()}
         by_doc: dict[str, list[Version]] = defaultdict(list)
         for v in versions:
@@ -1529,6 +1606,16 @@ class Ledger:
         ]
         return groups, sorted(leaves, key=lambda v: v.number)
 
+    @traced(
+        "recensio.compact",
+        attrs=lambda self, policy=None, **kw: {"dry_run": kw.get("dry_run", True)},
+        result=lambda plan: {
+            "squashed": len(plan.squash),
+            "evicted": len(plan.evict),
+            "bytes_freed": plan.bytes_freed,
+            "applied": plan.applied,
+        },
+    )
     async def compact(
         self,
         policy: RetentionPolicy | None = None,
@@ -1539,12 +1626,12 @@ class Ledger:
         """Plan (and unless dry_run, apply) compaction. See recensio.retention."""
         policy = policy or RetentionPolicy()
         now = self.clock()
-        pinned = {p.version_id for p in await self.store.list_pins()}
+        pinned = {p.version_id for p in await self._store.list_pins()}
         plan = CompactionPlan(policy=policy)
         work: list[tuple[Document, dict[str, Version], list, list]] = []
-        all_versions = await self.store.list_all_versions()
-        ops_all = await self.store.get_ops([v.id for v in all_versions])
-        for doc in await self.store.list_documents():
+        all_versions = await self._store.list_all_versions()
+        ops_all = await self._store.get_ops([v.id for v in all_versions])
+        for doc in await self._store.list_documents():
             vmap = await self._vmap(doc.id)
             groups, leaves = self._plan_document(doc, vmap, pinned, policy, now)
             for absorbed, into in groups:
@@ -1596,16 +1683,16 @@ class Ledger:
         kept_ops = {
             vid: new_ops.get(vid, o) for vid, o in ops_all.items() if vid not in deleted
         }
-        snaps = await self.store.snapshot_sizes()
+        snaps = await self._store.snapshot_sizes()
         referenced = {op.segment_id for o in kept_ops.values() for op in o}
-        snap_states = await self.store.get_snapshots(
+        snap_states = await self._store.get_snapshots(
             [v for v in snaps if v not in deleted and v not in new_snaps]
         )
         for st in list(snap_states.values()) + list(new_snaps.values()):
             referenced.update(p.segment_id for p in st)
-        all_segs = await self.store.all_segment_ids()
+        all_segs = await self._store.all_segment_ids()
         orphans = all_segs - referenced
-        seg_texts = await self.store.get_segments(orphans)
+        seg_texts = await self._store.get_segments(orphans)
         old_rows = sum(len(ops_all.get(v, ())) for v in deleted) + sum(
             len(ops_all.get(v, ())) for v in new_ops
         )
@@ -1650,7 +1737,7 @@ class Ledger:
                 for leaf in leaves:
                     await self._remove_leaf(doc, leaf, ops_all, sink)
             if orphans:
-                await self.store.delete_segments(orphans)
+                await self._store.delete_segments(orphans)
             self._changed()
         if orphans and self.sinks:
             await apply_all(
@@ -1683,7 +1770,7 @@ class Ledger:
     async def _stale_records(
         self, policy: RetentionPolicy, now: datetime
     ) -> tuple[list[str], int]:
-        usage = await self.store.get_usage()
+        usage = await self._store.get_usage()
         usage.update(self._usage)
         closed_before = (
             now - timedelta(days=policy.retire_superseded_after_days)
@@ -1692,7 +1779,7 @@ class Ledger:
         scopes = sorted(
             {
                 v.scope
-                for v in await self.store.list_all_versions()
+                for v in await self._store.list_all_versions()
                 if v.scope is not None
             }
         )
@@ -1775,11 +1862,11 @@ class Ledger:
                 "ops_since_snapshot": 0,
             }
         )
-        await self.store.replace_ops(into.id, ops)
-        await self.store.update_version(updated)
-        await self.store.put_snapshot(into.id, doc.id, state)
-        await self.store.delete_versions([v.id for v in absorbed])
-        await self.store.add_tombstone(
+        await self._store.replace_ops(into.id, ops)
+        await self._store.update_version(updated)
+        await self._store.put_snapshot(into.id, doc.id, state)
+        await self._store.delete_versions([v.id for v in absorbed])
+        await self._store.add_tombstone(
             Tombstone(
                 document_id=doc.id,
                 into=into.id,
@@ -1803,8 +1890,8 @@ class Ledger:
             entry["segments"] = await self._segment_dump([leaf], ops_all)
             sink.write(entry)
         start = leaf.published_at or leaf.recorded_at
-        await self.store.delete_versions([leaf.id])
-        await self.store.add_tombstone(
+        await self._store.delete_versions([leaf.id])
+        await self._store.add_tombstone(
             Tombstone(
                 document_id=doc.id,
                 into=None,
@@ -1820,40 +1907,41 @@ class Ledger:
         self, versions: list[Version], ops_all: Mapping[str, list[Op]]
     ) -> list[dict[str, Any]]:
         ids = {op.segment_id for v in versions for op in ops_all.get(v.id, ())}
-        segs = await self.store.get_segments(ids)
+        segs = await self._store.get_segments(ids)
         return [s.model_dump() for s in segs.values()]
 
+    @traced("recensio.restore", result=lambda n: {"versions": n})
     async def restore(self, archive: str | Path) -> int:
         """Put archived versions back (verifying the hash chain). Returns how many."""
         restored = 0
-        tombstones = await self.store.list_tombstones()
+        tombstones = await self._store.list_tombstones()
         async with self._lock:
             for line in read_archive(archive):
                 entry = line["entry"]
-                await self.store.add_segments(
+                await self._store.add_segments(
                     SegmentRecord(**s) for s in entry.get("segments", [])
                 )
-                if await self.store.get_document(entry["document"]["id"]) is None:
-                    await self.store.add_document(Document(**entry["document"]))
+                if await self._store.get_document(entry["document"]["id"]) is None:
+                    await self._store.add_document(Document(**entry["document"]))
                 ids = []
                 for item in entry["versions"]:
                     v = Version(**item["version"])
                     ids.append(v.id)
-                    if await self.store.get_version(v.id) is None:
-                        await self.store.add_version(
+                    if await self._store.get_version(v.id) is None:
+                        await self._store.add_version(
                             v, [Op(**o) for o in item["ops"]], []
                         )
                         restored += 1
                 if entry.get("into"):
                     into = Version(**entry["into"]["version"])
-                    await self.store.update_version(into)
-                    await self.store.replace_ops(
+                    await self._store.update_version(into)
+                    await self._store.replace_ops(
                         into.id, [Op(**o) for o in entry["into"]["ops"]]
                     )
-                    await self.store.delete_snapshots([into.id])
+                    await self._store.delete_snapshots([into.id])
                 for t in tombstones:
                     if set(t.version_ids) == set(ids):
-                        await self.store.delete_tombstone(t.id)
+                        await self._store.delete_tombstone(t.id)
             self._changed()
         logger.debug("archive restored", extra=log_extra(versions=restored))
         return restored

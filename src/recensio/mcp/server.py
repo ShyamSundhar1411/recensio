@@ -15,6 +15,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
+from recensio import tracing
 from recensio.clock import Timer
 from recensio.dag import LedgerError
 from recensio.ledger import Ledger
@@ -60,7 +61,7 @@ def _guard(fn: Callable[..., Any]) -> Callable[..., Any]:
     async def call(*args: Any, **kwargs: Any) -> Any:
         timer = Timer.started()
         try:
-            out = await fn(*args, **kwargs)
+            out = await _call_tool(fn, name, args, kwargs)
         except (LedgerError, ValueError) as e:
             logger.debug(
                 "tool call refused",
@@ -83,6 +84,21 @@ def _guard(fn: Callable[..., Any]) -> Callable[..., Any]:
         return out
 
     return call
+
+
+async def _call_tool(fn: Callable[..., Any], name: str, args: Any, kwargs: Any) -> Any:
+    """Run a tool, inside an `execute_tool <name>` span when tracing (the
+    GenAI and MCP semantic conventions). Its arguments are recorded only
+    with capture_content="all": they can hold queries and document text."""
+    owner = getattr(fn, "__self__", None)
+    ledger = getattr(owner, "ledger", None)
+    with tracing.use(getattr(ledger, "telemetry", None)):
+        if not tracing.enabled():
+            return await fn(*args, **kwargs)
+        attrs = {"tool": name, "mcp.method": "tools/call"}
+        payload = kwargs if kwargs and tracing.captures("all") else None
+        with tracing.span(f"execute_tool {name}", "tool", attrs, payload):
+            return await fn(*args, **kwargs)
 
 
 def build_server(

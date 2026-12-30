@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Awaitable, Callable, Literal, Protocol
 
+from recensio import tracing
 from recensio.graph import Edge
 from recensio.logging import log_extra
 from recensio.records import Record, scope_tag
@@ -152,9 +153,21 @@ async def apply_all(sinks: list[ChangeSink], changes: list[ChangeSet]) -> None:
     for change in changes:
         if change.is_empty() or not sinks:
             continue
-        out = await asyncio.gather(
-            *(s.apply(change) for s in sinks), return_exceptions=True
-        )
+        attrs = {
+            "change.kind": change.kind,
+            "version.id": change.version_id or None,
+            "sinks": len(sinks),
+            "added": len(change.added),
+            "updated": len(change.updated),
+            "removed": len(change.removed),
+        }
+        with tracing.span("recensio.sinks", "span", attrs) as span:
+            out = await asyncio.gather(
+                *(s.apply(change) for s in sinks), return_exceptions=True
+            )
+            tracing.set_attrs(
+                span, {"failed": sum(isinstance(e, BaseException) for e in out)}
+            )
         failed = [(s, e) for s, e in zip(sinks, out) if isinstance(e, BaseException)]
         for sink, exc in failed:
             logger.error(

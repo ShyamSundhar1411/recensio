@@ -13,6 +13,7 @@ from bisect import bisect_right
 from datetime import date
 from typing import Any, Iterable, Mapping
 
+from recensio import tracing
 from recensio.extract import QUERY, EntityExtractor, Extraction, RegexExtractor
 from recensio.filters import AsOf, Filter, matches, point_in_time
 from recensio.graph import Edge, KnowledgeGraph, rec_node
@@ -217,7 +218,7 @@ class Corpus:
             index = BruteForceIndex()
             records = list(self.records.values())
             if records:
-                vectors = await embedder.embed([r.text for r in records])
+                vectors = await tracing.embed(embedder, [r.text for r in records])
                 await index.upsert(
                     [r.id for r in records],
                     vectors,

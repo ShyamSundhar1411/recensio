@@ -15,6 +15,7 @@ from typing import Any, Callable, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
+from recensio import tracing
 from recensio.dag import InvalidOps, MergeConflict
 from recensio.ledger import DocumentExists, Edit, HeadConflict, Ledger, NotFound
 from recensio.logging import log_extra
@@ -154,7 +155,10 @@ def build_router(
 
         async def call(*args, **kwargs):
             try:
-                return await fn(*args, **kwargs)
+                with tracing.use(ledger.telemetry), tracing.span(
+                    f"recensio.http.{name}", "span", {"endpoint": name}
+                ):
+                    return await fn(*args, **kwargs)
             except NotFound as e:
                 _refused(name, e, 404)
                 raise HTTPException(404, str(e)) from e

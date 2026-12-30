@@ -31,7 +31,7 @@ point-in-time filter pushed into SQL.
 the whole ledger and per document, `history_range` over two years, and
 `bisect` over valid and knowledge time, binary and exhaustive.
 
-`seal` measures upgrading a ledger written before the hash chain: it clears
+`seal` measures upgrading a ledger written before the hash chain: it removes
 every version's hash in SQL (a pre-0.5.0 ledger has none), times
 `seal_history()` hashing them all again, and checks the chain verifies with
 the same hashes as before.
@@ -538,8 +538,8 @@ async def history_reads(args) -> None:
 
 
 async def seal(args) -> None:
-    from sqlalchemy import JSON, cast, func, update
-    from sqlalchemy.dialects.postgresql import JSONB, array
+    from sqlalchemy import JSON, String, cast, func, literal, update
+    from sqlalchemy.dialects.postgresql import JSONB
 
     work = Path(args.work)
     progress = load_json(work / f"{args.backend}-progress.json")
@@ -555,15 +555,12 @@ async def seal(args) -> None:
     log(f"{args.backend}: clearing every version's hash")
     t0 = time.perf_counter()
     async with store.engine.begin() as conn:
+        # drop the key: a version from before the chain has no hash field
         if args.backend == "sqlite":
-            cleared_payload = func.json_set(payload, "$.hash", func.json("null"))
+            cleared_payload = func.json_remove(payload, "$.hash")
         else:
-            cleared_payload = cast(
-                func.jsonb_set(
-                    cast(payload, JSONB), array(["hash"]), cast("null", JSONB)
-                ),
-                JSON,
-            )
+            no_hash = cast(payload, JSONB).op("-")(literal("hash", String))
+            cleared_payload = cast(no_hash, JSON)
         stmt = update(store.versions).values(payload=cleared_payload)
         cleared = (await conn.execute(stmt)).rowcount
     clear_seconds = time.perf_counter() - t0

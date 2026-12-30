@@ -23,7 +23,7 @@ from datetime import datetime
 from typing import Any, Awaitable, Callable, Iterable, Mapping, Sequence
 
 from recensio import tracing
-from recensio.clock import SYSTEM_CLOCK, Timer
+from recensio.clock import SYSTEM_CLOCK, Clock, Timer
 from recensio.eval.golden import GoldenQuery
 from recensio.eval.metrics import aggregate, by_tag, score_query
 from recensio.eval.report import Report
@@ -254,8 +254,13 @@ async def evaluate(
     warmup: int = 1,
     near_duplicate: float = 0.9,
     optimizer: Any = None,
+    clock: Clock | None = None,
+    timer: Callable[[], Timer] = Timer,
 ) -> Report:
     """Run every query; score it; aggregate overall and per tag.
+
+    `clock` stamps the report (default: the ledger's clock, else the system
+    clock) and `timer` makes the stopwatches for latencies (tests pass fakes).
 
     With `optimizer` (a name or an optimizer), the ledger, ledger retriever
     or pipeline-with-ledger is searched under it; the report's config names
@@ -278,6 +283,8 @@ async def evaluate(
             warmup=warmup,
             near_duplicate=near_duplicate,
             optimizer=optimizer,
+            clock=clock,
+            timer=timer,
         )
         if s is not None:
             m = report.overall
@@ -296,6 +303,18 @@ async def evaluate(
     return report
 
 
+def _clock_for(clock: Clock | None, ledger: Any, target: Any) -> Clock:
+    """The given clock, else the ledger's (passed, or the target's), else the
+    system clock."""
+    if clock is not None:
+        return clock
+    for owner in (ledger, target, getattr(target, "ledger", None)):
+        found = getattr(owner, "clock", None)
+        if isinstance(found, Clock):
+            return found
+    return SYSTEM_CLOCK
+
+
 async def _evaluate(
     golden: Iterable[GoldenQuery],
     target: Any,
@@ -310,6 +329,8 @@ async def _evaluate(
     warmup: int,
     near_duplicate: float,
     optimizer: Any = None,
+    clock: Clock | None = None,
+    timer: Callable[[], Timer] = Timer,
 ) -> Report:
     queries: Sequence[GoldenQuery] = list(golden)
     if optimizer is not None:
@@ -326,18 +347,19 @@ async def _evaluate(
         with contextlib.suppress(Exception):
             await search(q, q.k or k)
     results = []
-    wall = Timer.started()
+    stopwatch = timer
+    wall = stopwatch().start()
     for q in queries:
         kq = q.k or k
         with tracing.span("recensio.eval.query", "span", {"query_id": q.id}) as s:
-            timer = Timer.started()
+            watch = stopwatch().start()
             error = None
             plan = None
             try:
                 hits, stages, plan = _hits(await search(q, kq))
             except Exception as exc:  # noqa: BLE001 - one bad query is reported
                 hits, stages, error = [], {}, f"{type(exc).__name__}: {exc}"
-            ms = timer.stop()
+            ms = watch.stop()
             result = score_query(
                 q,
                 hits,
@@ -363,7 +385,7 @@ async def _evaluate(
         results.append(result)
     return Report(
         name=name or type(target).__name__,
-        created_at=SYSTEM_CLOCK.now(),
+        created_at=_clock_for(clock, ledger, target).now(),
         k=k,
         config={**describe(target, optimizer), **dict(metadata or {})},
         wall_s=round(wall.seconds, 3),

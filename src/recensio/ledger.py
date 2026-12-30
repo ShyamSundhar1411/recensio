@@ -23,7 +23,7 @@ from typing import Any, Callable, Iterable, Literal, Mapping, Sequence
 from recensio import tracing
 from recensio.archive import ArchiveSink, read_archive
 from recensio.changes import ChangeSet, ChangeSink, apply_all
-from recensio.clock import SYSTEM_CLOCK, Clock, as_clock
+from recensio.clock import Clock, as_clock
 from recensio.dag import (
     InvalidOps,
     LedgerError,
@@ -37,8 +37,9 @@ from recensio.dag import (
     ordered,
     three_way,
 )
+from recensio.defaults import DEFAULTS, Defaults
 from recensio.diff import set_difference
-from recensio.extract import EntityExtractor, Extraction, RegexExtractor
+from recensio.extract import EntityExtractor, Extraction
 from recensio.filters import AsOf, Filter, point_in_time
 from recensio.graph import Edge, edges_for, supersedes_edges
 from recensio.keys import key_between
@@ -87,9 +88,8 @@ from recensio.retention import (
 from recensio.retrieval.channels import Context, Searchable, to_hit
 from recensio.retrieval.corpus import DEFAULT_WINDOWS, Corpus
 from recensio.retrieval.hit import Hit
-from recensio.retrieval.pipeline import Pipeline, PointInTime, external, hybrid_graph
+from recensio.retrieval.pipeline import Pipeline, PointInTime, external
 from recensio.segment import (
-    Lines,
     Normaliser,
     Piece,
     Segment,
@@ -164,19 +164,22 @@ class Ledger:
         basis_field: str = "basis",
         thresholds: StorageThresholds | None = None,
         on_alert: AlertHook | None = None,
-        clock: Clock | Callable[[], datetime] = SYSTEM_CLOCK,
+        clock: Clock | Callable[[], datetime] | None = None,
         usage_batch: int = 500,
         windows: Windows | None = DEFAULT_WINDOWS,
         optimizer: Any = None,
         telemetry: Telemetry | None = None,
+        defaults: Defaults | None = None,
     ) -> None:
+        # Collaborators not passed come from `defaults` (recensio.defaults).
+        d = self.defaults = defaults or DEFAULTS
         self.store = store  # a LedgerStore; calls go through a TracedStore
         # Tracing for this ledger's calls; None uses the process-wide one
         # (`tracing.instrument`).
-        self.telemetry = telemetry
-        self.normaliser = normaliser or Normaliser()
-        self.segmenter = segmenter or Lines(unwrap=True)
-        self.extractor = extractor or RegexExtractor()
+        self.telemetry = telemetry if telemetry is not None else d.telemetry
+        self.normaliser = normaliser or d.normaliser()
+        self.segmenter = segmenter or d.segmenter()
+        self.extractor = extractor or d.extractor()
         self.sinks: list[ChangeSink] = list(sinks)
         self.snapshot_every = snapshot_every
         self.snapshot_ops = snapshot_ops
@@ -184,7 +187,7 @@ class Ledger:
         self.basis_field = basis_field
         self.thresholds = thresholds or StorageThresholds()
         self.on_alert = on_alert
-        self.clock = clock  # a Clock; a callable is wrapped (see the property)
+        self.clock = clock if clock is not None else d.clock  # see the property
         self.usage_batch = usage_batch
         self.windows = windows
         # default optimizer for search(); None runs the pipeline as given
@@ -1244,7 +1247,7 @@ class Ledger:
     def _default_pipeline(self) -> Pipeline:
         pipe = getattr(self, "_pipeline", None)
         if pipe is None:
-            pipe = self._pipeline = hybrid_graph()
+            pipe = self._pipeline = self.defaults.pipeline()
         return pipe
 
     def wrap(

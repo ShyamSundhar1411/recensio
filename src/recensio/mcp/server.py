@@ -9,7 +9,7 @@ Or from a shell: `python -m recensio.mcp --store sqlite:///kb.sqlite`.
 
 import functools
 import logging
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Mapping, Sequence
 
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -19,7 +19,7 @@ from recensio import tracing
 from recensio.clock import Timer
 from recensio.dag import LedgerError
 from recensio.ledger import Ledger
-from recensio.logging import log_extra
+from recensio.logging import LogSink, attach, log_extra
 from recensio.mcp.tools import (
     DESCRIPTIONS,
     INSTRUCTIONS,
@@ -112,6 +112,7 @@ def build_server(
     instructions: str | None = None,
     scopes: Mapping[str | None, int] | None = None,
     embedder: Embedder | None = None,
+    log_sinks: Sequence[LogSink] = (),
 ) -> MCPServer:
     """An MCP server exposing the ledger to agents.
 
@@ -124,8 +125,12 @@ def build_server(
     `scopes` (scope -> document count, None for unscoped; see
     `recensio.mcp.tools.scope_counts`) are named in the instructions.
     `embedder` ranks hits when a search without a scope covers every scope
-    (default: the hashing embedder).
+    (default: the hashing embedder). `log_sinks` are attached to the
+    `recensio` logger (`recensio.logging.attach`) when the server is built.
+    Tracing follows the ledger's `telemetry` (or the process-wide one).
     """
+    for sink in log_sinks:
+        attach(sink)
     tools = RecensioTools(
         ledger,
         scope_resolver=scope_resolver,

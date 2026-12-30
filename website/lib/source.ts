@@ -85,6 +85,7 @@ const rootMeta: VirtualFile = {
       'performance',
       '...',
       'development',
+      'roadmap',
       'changelog',
       '---API reference---',
       '...reference',

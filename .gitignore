@@ -19,3 +19,5 @@ website/next-env.d.ts
 website/*.tsbuildinfo
 # build-time copy of CHANGELOG.md for the docs site (website/scripts/changelog.mjs)
 docs/changelog.md
+# build-time copy of ROADMAP.md for the docs site (website/scripts/roadmap.mjs)
+docs/roadmap.md

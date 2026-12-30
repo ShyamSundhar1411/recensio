@@ -94,3 +94,4 @@ asyncio.run(main())
 | [MCP](mcp.md) | Use Recensio from Claude Code, Claude Desktop, Cursor or VS Code: setup, tools, testing |
 | [API reference](https://shyamsundhar1411.github.io/recensio/docs/reference/ledger/) | Generated from the code's docstrings |
 | [Development](development.md) | Tests, tooling, releases |
+| [Roadmap](roadmap.md) | What is planned next, phase by phase |

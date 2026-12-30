@@ -1,8 +1,39 @@
 # Design: the next phases
 
+> How each roadmap item is meant to work, phase by phase, and the decisions still open.
+>
+> [← Home](../index.md)
+
 Status: proposal, nothing built. The plan and each item's status are in
 [ROADMAP.md](../../ROADMAP.md); this file is the design behind it. Phase 3's
 detail is in [connectors.md](connectors.md).
+
+## How the phases depend on each other
+
+An arrow means "is built on", labelled with what is carried across.
+
+```mermaid
+flowchart LR
+  P1["Phase 1<br/>Integrity and history"]
+  P2["Phase 2<br/>Facts and links"]
+  P3["Phase 3<br/>Sources"]
+  P4["Phase 4<br/>Agents and safety"]
+  P5["Phase 5<br/>Scale and portability"]
+  P6["Phase 6<br/>More sources"]
+  P1 -- "hash chain" --> P4
+  P1 -- "hash chain, conformance suite" --> P5
+  P2 -- "slots and links" --> P3
+  P2 -- "slots and links" --> P4
+  P3 -- "connector base" --> P6
+```
+
+- Phase 4's redaction and merge order, and Phase 5's signed export, rest on
+  the version hash chain.
+- Connectors carry slots and links (front matter, properties, wikilinks),
+  and merge and lint read them, so Phase 2 comes before Phases 3 and 4.
+  Sources can ship first without them and gain them later (decision 1).
+- Every later source is a connector on the Phase 3 base.
+- New vector stores are held to the Phase 1 conformance suite.
 
 ## Principles every phase keeps
 

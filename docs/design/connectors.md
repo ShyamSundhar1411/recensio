@@ -1,5 +1,9 @@
 # Design: source connectors and more vector store adapters
 
+> How documents come in from where they live, and how more vector stores take the ledger's records out.
+>
+> [← Home](../index.md)
+
 Status: proposal, nothing built. Roadmap: Phase 3 (Sources) and Phase 6
 (More sources), the adapter conformance suite in Phase 1, more vector stores
 in Phase 5. The other phases are in [next.md](next.md).

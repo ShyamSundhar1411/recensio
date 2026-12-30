@@ -1,5 +1,9 @@
 # Design: a query planner with EXPLAIN and selectable optimizers
 
+> The design behind planned searches and EXPLAIN: what was proposed, what was built, and the decisions taken.
+>
+> [← Home](../index.md)
+
 Status: built (P0 to P5), with the owner's decisions below. User docs:
 [Optimizers, presets and EXPLAIN](../optimizers.md). Roadmap item: "a
 cost-based planner with `EXPLAIN`, filter pushdown, validity-aware indexes,

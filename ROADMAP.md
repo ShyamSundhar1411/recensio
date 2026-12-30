@@ -49,11 +49,11 @@ Status: in progress
 
 > Let agents work in isolation, merge safely, and check the timeline before they read it.
 
-Status: planned
+Status: in progress
 
 - [ ] **Ephemeral branches**: a named, expiring set of changes across documents that searches can see before anything is published
 - [ ] **Deterministic merge**: the same result whatever the order of parents, with conflict policies (last known wins, explicit priority, halt and flag), per segment and per slot
-- [ ] **Timeline lint**: flags overlapping effective dates, contradictory slots across linked documents, backdated fixes that never take effect, stale links and expired rules
+- [ ] **Timeline lint**: flags overlapping effective dates, contradictory slots across linked documents, backdated fixes that never take effect, stale links and expired rules (the slot, link and expiry rules come with Phase 2)
 - [ ] **Redaction**: remove a segment's text from storage while its id, the version history and the hash chain stay verifiable
 - [ ] **MCP upgrades**: date ranges and branches in search, slot diffs in version diffs, shorter tool descriptions
 

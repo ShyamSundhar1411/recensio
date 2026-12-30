@@ -102,7 +102,12 @@ those choices in one sync engine, the same for every source.
   concurrency and crash tests also verify the chain.
 - Benchmarks: the 1M-version scale benchmark gains `history` (verify,
   ranges, bisect) and `seal` stages; the perf benchmark times
-  `search_range`.
+  `search_range`. On SQLite at 1M versions (100,000 documents, seed 7):
+  `verify_chain` over the whole ledger takes 190 s and finds 0 breaks; one
+  document verifies in 3.4 ms, a two-year `history_range` takes 3.6 ms, and
+  `bisect` 12.5 to 12.8 ms (20 to 21 ms checking every point), all p50.
+  Build and read rates are not compared with 0.4.0 here: the machine was
+  under other load during this run, so those numbers wait for a clean rerun.
 - Sync engine: each listed item is skipped when its revision is unchanged,
   created, or ingested against the last synced version with a three-way
   merge, so edits made in the ledger survive the next sync. Sync state

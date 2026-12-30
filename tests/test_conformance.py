@@ -122,14 +122,22 @@ BACKENDS: dict[str, tuple[Callable[..., Any], str | None]] = {
         _qdrant,
         None if _installed("qdrant_client") else "qdrant-client is not installed",
     ),
-    "lancedb": (_lancedb, None if _installed("lancedb") else "lancedb is not installed"),
-    "chroma": (_chroma, None if _installed("chromadb") else "chromadb is not installed"),
+    "lancedb": (
+        _lancedb,
+        None if _installed("lancedb") else "lancedb is not installed",
+    ),
+    "chroma": (
+        _chroma,
+        None if _installed("chromadb") else "chromadb is not installed",
+    ),
     "pgvector": (
         _pgvector,
         (
             "set RECENSIO_TEST_PG_DSN to run against PostgreSQL"
             if not PG_DSN
-            else None if _installed("psycopg") else "psycopg is not installed"
+            else None
+            if _installed("psycopg")
+            else "psycopg is not installed"
         ),
     ),
 }

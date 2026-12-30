@@ -5,6 +5,10 @@
 - `Syncer` and `SyncPolicy` (`recensio.connectors.sync`): the one place the
   rules live (create, update with a three-way merge, delete, conflict).
 - `FilesConnector` (`recensio.connectors.files`): a folder of text files.
+- `GitConnector` (`.git`), `WebConnector` (`.web`), `S3Connector` (`.s3`)
+  and `NotionConnector` (`.notion`), imported from their modules.
+- `build_sync_router` (`.router`, extra `[fastapi]`): a webhook route.
+- `python -m recensio.sync --config sync.toml`: the command line.
 
 See docs/sources.md.
 """

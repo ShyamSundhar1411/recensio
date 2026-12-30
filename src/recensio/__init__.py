@@ -56,9 +56,12 @@ from recensio.ledger import (
     WrappedRetriever,
 )
 from recensio.lifecycle import ExpiryFallback
+from recensio.links import Backlink, StaleLink
 from recensio.model import (
     Diff,
     Document,
+    Link,
+    LinkRelation,
     Op,
     Pin,
     Placed,

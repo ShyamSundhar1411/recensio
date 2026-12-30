@@ -137,6 +137,11 @@ def version_hash(
     if expires_on is not None:
         body["expires_on"] = expires_on.isoformat()
         body["on_expiry"] = _plain(version.on_expiry)
+    links = getattr(version, "links", None)
+    if links:
+        body["links"] = [
+            [link.target, _plain(link.relation), link.pinned_version] for link in links
+        ]
     return _digest(body)
 
 

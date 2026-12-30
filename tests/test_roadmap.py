@@ -41,6 +41,6 @@ def test_a_shipped_phase_has_every_item_checked():
     for n, body in phases().items():
         status = re.search(r"^Status: (.+)$", body, re.M)
         if status and status.group(1).strip() == "shipped":
-            assert all(m.group(1) == "x" for m in ITEM.finditer(body)), (
-                f"phase {n} is shipped but has unchecked items"
-            )
+            assert all(
+                m.group(1) == "x" for m in ITEM.finditer(body)
+            ), f"phase {n} is shipped but has unchecked items"

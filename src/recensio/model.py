@@ -9,10 +9,11 @@ as known at a time".
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from recensio.chain import ChainEvent
 from recensio.clock import utcnow as _clock_utcnow
@@ -102,6 +103,126 @@ class Link(BaseModel):
         return (self.target, str(self.relation), self.pinned_version or "")
 
 
+class SlotType(str, Enum):
+    """The types a `Slot` value can have."""
+
+    INT = "int"
+    FLOAT = "float"
+    BOOL = "bool"
+    STR = "str"
+    DATE = "date"
+    DURATION = "duration"  # a number of `unit`s (default: days)
+    MONEY = "money"  # a decimal amount, `unit` the currency code
+
+    def __str__(self) -> str:
+        return self.value
+
+
+class Slot(BaseModel):
+    """A named, typed value on a version: a fact the text states, kept exact.
+
+    `value` is normalised to its type on creation, so it round-trips through
+    any store: INT an int, FLOAT a float, BOOL a bool, STR a str, DATE a
+    `date` (an ISO string is parsed), DURATION a number of `unit`s, MONEY a
+    decimal string ("19.90") with `unit` the currency. Without `type` it is
+    inferred from the value. `source` names the segment it came from;
+    `expires_on` ends the slot on a date of its own (exclusive).
+    """
+
+    model_config = {"frozen": True, "use_enum_values": True}
+
+    name: str = Field(min_length=1)
+    value: Any
+    type: SlotType | None = None
+    unit: str | None = None
+    source: str | None = Field(None, description="The segment it was read from")
+    expires_on: date | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _normalise(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        data = dict(data)
+        value, kind = data.get("value"), data.get("type")
+        if kind is None:
+            kind = _infer(value)
+        kind = SlotType(kind)
+        data["type"] = kind
+        data["value"] = _coerce(data.get("name", "?"), value, kind)
+        if kind == SlotType.DURATION and not data.get("unit"):
+            data["unit"] = "days"
+        if kind == SlotType.MONEY and not data.get("unit"):
+            raise ValueError(f"slot {data.get('name')!r}: money needs a currency unit")
+        return data
+
+    def sort_key(self) -> str:
+        return self.name
+
+
+def _infer(value: Any) -> SlotType:
+    if isinstance(value, bool):
+        return SlotType.BOOL
+    if isinstance(value, int):
+        return SlotType.INT
+    if isinstance(value, float):
+        return SlotType.FLOAT
+    if isinstance(value, Decimal):
+        return SlotType.MONEY
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return SlotType.DATE
+    if isinstance(value, str):
+        return SlotType.STR
+    raise ValueError(f"no slot type for a {type(value).__name__}: give one")
+
+
+def _coerce(name: str, value: Any, kind: SlotType) -> Any:
+    def bad(why: str = "") -> ValueError:
+        return ValueError(f"slot {name!r}: {value!r} is not a valid {kind.value}{why}")
+
+    if value is None:
+        raise bad()
+    if kind == SlotType.BOOL:
+        if not isinstance(value, bool):
+            raise bad()
+        return value
+    if kind == SlotType.INT:
+        if isinstance(value, bool) or not isinstance(value, int):
+            if isinstance(value, float) and value.is_integer():
+                return int(value)
+            raise bad()
+        return value
+    if kind in (SlotType.FLOAT, SlotType.DURATION):
+        if isinstance(value, bool) or not isinstance(value, (int, float, Decimal)):
+            raise bad()
+        out = float(value)
+        return int(out) if kind == SlotType.DURATION and out.is_integer() else out
+    if kind == SlotType.MONEY:
+        if isinstance(value, (bool, float)):
+            raise bad(" (give money as a string or Decimal, not a float)")
+        try:
+            amount = Decimal(str(value))
+        except InvalidOperation:
+            raise bad() from None
+        if not amount.is_finite():
+            raise bad()
+        return format(amount, "f")
+    if kind == SlotType.DATE:
+        if isinstance(value, datetime):
+            raise bad(" (a date, not a datetime)")
+        if isinstance(value, date):
+            return value
+        if isinstance(value, str):
+            try:
+                return date.fromisoformat(value)
+            except ValueError:
+                raise bad() from None
+        raise bad()
+    if not isinstance(value, str):
+        raise bad()
+    return value
+
+
 class Version(BaseModel):
     # use_enum_values: `status` is stored as the plain string ("published" ...).
     model_config = {"use_enum_values": True}
@@ -117,6 +238,8 @@ class Version(BaseModel):
     on_expiry: ExpiryFallback = ExpiryFallback.PREVIOUS.value
     # Links to other documents (sorted, no duplicates; see `Link`).
     links: list[Link] = Field(default_factory=list)
+    # Typed facts (sorted by name; see `Slot` and `recensio.slots`).
+    slots: list[Slot] = Field(default_factory=list)
     recorded_at: datetime = Field(default_factory=utcnow)
     # Transaction time: when the version became visible. None while a draft.
     published_at: datetime | None = None
@@ -230,8 +353,17 @@ class Resolution(BaseModel):
         return "\n".join(s.text for s in self.segments)
 
 
+class SlotChange(BaseModel):
+    """A slot set, changed or cleared between two versions."""
+
+    name: str
+    before: Slot | None = None
+    after: Slot | None = None
+
+
 class Diff(BaseModel):
     added: list[SegmentView]
     removed: list[SegmentView]
     moved: list[SegmentView] = Field(default_factory=list)
     unchanged: int
+    slots: list[SlotChange] = Field(default_factory=list)

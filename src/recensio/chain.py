@@ -142,6 +142,19 @@ def version_hash(
         body["links"] = [
             [link.target, _plain(link.relation), link.pinned_version] for link in links
         ]
+    slots = getattr(version, "slots", None)
+    if slots:
+        body["slots"] = [
+            [
+                slot.name,
+                _plain(slot.type),
+                to_jsonable_python(slot.value),
+                slot.unit,
+                slot.source,
+                slot.expires_on.isoformat() if slot.expires_on else None,
+            ]
+            for slot in slots
+        ]
     return _digest(body)
 
 

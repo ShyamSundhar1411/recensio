@@ -130,3 +130,34 @@ def test_router_expiry(tmp_path):
     assert again.json() == {"unchanged": True}
     res = c.get("/kb/documents/promo", params={"as_of": "2025-09-01"}).json()
     assert [s["text"] for s in res["segments"]] == ["ten percent off"]
+
+
+def test_router_slots(tmp_path):
+    c = make_client(tmp_path)
+    w = {"X-User": "ana"}
+    c.post(
+        "/kb/documents",
+        json={
+            "key": "refunds",
+            "title": "Refunds",
+            "effective_from": "2025-01-01",
+            "text": "Refunds within 30 days.",
+            "slots": {
+                "refund_window_days": 30,
+                "fee": {"value": "4.90", "type": "money", "unit": "EUR"},
+            },
+        },
+        headers=w,
+    )
+    got = c.get("/kb/documents/refunds/slots").json()
+    assert (got["refund_window_days"]["value"], got["fee"]["unit"]) == (30, "EUR")
+    v = c.post(
+        "/kb/documents/refunds/slots", json={"slots": {"fee": None}}, headers=w
+    ).json()
+    assert [s["name"] for s in v["slots"]] == ["refund_window_days"]
+    bad = c.post(
+        "/kb/documents/refunds/slots",
+        json={"slots": {"n": {"value": "x", "type": "int"}}},
+        headers=w,
+    )
+    assert bad.status_code in (400, 422)

@@ -22,6 +22,7 @@ from recensio import tracing
 from recensio.graph import Edge
 from recensio.lifecycle import ChangeType
 from recensio.logging import log_extra
+from recensio.model import SlotChange
 from recensio.records import OPEN_END, Record, date_int, scope_tag
 from recensio.retrieval.embed import Embedder
 from recensio.retrieval.index import VectorIndex
@@ -52,6 +53,8 @@ class ChangeSet:
     edges_added: list[Edge] = field(default_factory=list)
     edges_updated: list[tuple[str, date | None]] = field(default_factory=list)
     edges_removed: list[str] = field(default_factory=list)
+    # Slots that changed in force from `valid_from` (see recensio.slots).
+    slots: list[SlotChange] = field(default_factory=list)
 
     def is_empty(self) -> bool:
         return not (
@@ -62,6 +65,7 @@ class ChangeSet:
             or self.edges_added
             or self.edges_updated
             or self.edges_removed
+            or self.slots
         )
 
     def as_dict(self) -> dict[str, Any]:
@@ -87,6 +91,7 @@ class ChangeSet:
                 for i, d in self.edges_updated
             ],
             "edges_removed": list(self.edges_removed),
+            "slots": [c.model_dump(mode="json") for c in self.slots],
         }
 
 

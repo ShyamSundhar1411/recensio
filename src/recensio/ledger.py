@@ -20,6 +20,8 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Iterable, Literal, Mapping, Sequence
 
+from pydantic import ValidationError
+
 from recensio import chain
 from recensio import links as linkmod
 from recensio import timeline, tracing
@@ -42,7 +44,7 @@ from recensio.dag import (
 from recensio.defaults import DEFAULTS, Defaults
 from recensio.diff import set_difference
 from recensio.extract import EntityExtractor, Extraction
-from recensio.filters import AsOf, Filter, point_in_time
+from recensio.filters import AsOf, Filter, as_of_for, point_in_time
 from recensio.graph import Edge, edges_for, supersedes_edges
 from recensio.keys import key_between
 from recensio.lifecycle import (
@@ -71,6 +73,8 @@ from recensio.model import (
     Resolution,
     SegmentRecord,
     SegmentView,
+    Slot,
+    SlotChange,
     State,
     Tombstone,
     Version,
@@ -103,6 +107,15 @@ from recensio.segment import (
     Windows,
     hash_pieces,
     segment_id,
+)
+from recensio.slots import (
+    SlotExtractor,
+    SlotLexicon,
+    SlotSchema,
+    apply_slot_changes,
+    diff_slots,
+    live_slots,
+    merge_slots,
 )
 from recensio.store.base import LedgerStore, WriteConflict
 from recensio.store.traced import TracedStore
@@ -176,6 +189,9 @@ class Ledger:
         optimizer: Any = None,
         telemetry: Telemetry | None = None,
         defaults: Defaults | None = None,
+        slot_schemas: Mapping[str, SlotSchema] | None = None,
+        slot_extractor: SlotExtractor | None = None,
+        slot_lexicon: SlotLexicon | Mapping[str, str] | None = None,
     ) -> None:
         # Collaborators not passed come from `defaults` (recensio.defaults).
         d = self.defaults = defaults or DEFAULTS
@@ -198,6 +214,18 @@ class Ledger:
         self.windows = windows
         # default optimizer for search(); None runs the pipeline as given
         self.optimizer = optimizer
+        # typed fact slots (recensio.slots): a schema per document kind, and
+        # what reads slots from the text a write adds
+        self.slot_schemas: dict[str, SlotSchema] = dict(slot_schemas or {})
+        self.slot_extractor = slot_extractor
+        # phrases that name slots in a question (search answers them first)
+        self.slot_lexicon = (
+            slot_lexicon
+            if isinstance(slot_lexicon, SlotLexicon)
+            else SlotLexicon(dict(slot_lexicon or {}))
+        )
+        # slot name -> ids of documents with a version that has it (lazy)
+        self._slot_index: dict[str, set[str]] | None = None
         self._corpora: dict[tuple, Corpus] = {}
         self._last: datetime | None = None
         self._generation = 0
@@ -288,6 +316,7 @@ class Ledger:
         expires_on: date | None = None,
         on_expiry: ExpiryFallback | str | None = None,
         links: Sequence[Link | Mapping[str, Any]] | None = None,
+        slots: Mapping[str, Any] | None = None,
     ) -> tuple[Document, Version]:
         await self._check_new_key(key, scope)
         doc = Document(
@@ -311,6 +340,7 @@ class Ledger:
             expires_on=expires_on,
             on_expiry=on_expiry,
             links=links,
+            slots=slots,
         )
         return doc, version
 
@@ -531,6 +561,7 @@ class Ledger:
             removed=[views_a[p.segment_id] for p in removed],
             moved=[views_b[p.segment_id] for p in moved],
             unchanged=len(set(states[a]) & set(states[b])) - len(moved),
+            slots=diff_slots(va.slots, vb.slots),
         )
 
     def _check_parent(
@@ -572,6 +603,7 @@ class Ledger:
         expires_on: date | None = None,
         on_expiry: ExpiryFallback | str | None = None,
         links: Sequence[Link | Mapping[str, Any]] | None = None,
+        slots: Mapping[str, Any] | None = None,
     ) -> Version | None:
         """Store only the set difference between the head and a revised text.
 
@@ -579,7 +611,9 @@ class Ledger:
         `expires_on` the version keeps its parent's expiry if that is still
         ahead of it (a fix to a promotion ends with the promotion); use
         `set_expiry` to change or remove one. `links` likewise: None keeps the
-        parent's, a list (even empty) replaces them. With `since`
+        parent's, a list (even empty) replaces them. `slots` sets or clears
+        (None) slots by name; the rest are the parent's, plus what the
+        ledger's `slot_extractor` reads from the new text. With `since`
         (a version the text was revised from, e.g. the last one synced from
         an upstream file), the change is the text against `since`, applied
         onto the head with a three-way merge: edits made in the ledger since
@@ -604,7 +638,11 @@ class Ledger:
             ops = ops_between(head_state, merged)
         else:
             ops = set_difference(ordered(head_state), new, keys)
-        if not ops and (links is None or (p and _norm_links(links) == p.links)):
+        same_links = links is None or (p is not None and _norm_links(links) == p.links)
+        same_slots = not slots or (
+            p is not None and self._slots_for(doc, p.slots, slots, new) == p.slots
+        )
+        if not ops and same_links and same_slots:
             return None
         return await self._write(
             doc,
@@ -624,6 +662,7 @@ class Ledger:
             expires_on=expires_on,
             on_expiry=on_expiry,
             links=links,
+            slots=slots,
         )
 
     async def _keys(self, state: State) -> dict[str, str | None]:
@@ -648,6 +687,7 @@ class Ledger:
         expires_on: date | None = None,
         on_expiry: ExpiryFallback | str | None = None,
         links: Sequence[Link | Mapping[str, Any]] | None = None,
+        slots: Mapping[str, Any] | None = None,
     ) -> Version:
         doc = await self.get_document(document, scope)
         vmap = await self._vmap(doc.id)
@@ -715,6 +755,7 @@ class Ledger:
             expires_on=expires_on,
             on_expiry=on_expiry,
             links=links,
+            slots=slots,
         )
 
     @tracing.traced_write("merge")
@@ -729,11 +770,14 @@ class Ledger:
         author: str = "system",
         note: str = "",
         source: str = "",
+        slots: Mapping[str, Any] | None = None,
     ) -> Version:
         """A merge version: the three-way merge of `parents` (see recensio.dag).
 
         Raises MergeConflict unless `resolution` ops are given that apply on
         top of the clean part; an explicit conflict resolution is a later edit.
+        Slots merge per slot the same way; `slots` sets (or clears) the ones
+        both sides changed, and any others.
         """
         if len(parents) < 2:
             raise InvalidOps("a merge needs two or more parents")
@@ -751,6 +795,16 @@ class Ledger:
         )
         trial = {**vmap, probe.id: probe}
         await self._states(doc.id, trial, [probe.id])  # raises MergeConflict
+        merged = list(vmap[parents[0]].slots)
+        for pid in parents[1:]:
+            base = lowest_common_ancestor(vmap, parents[0], pid)
+            merged = merge_slots(
+                vmap[base].slots if base else [],
+                merged,
+                vmap[pid].slots,
+                resolved=(slots or {}).keys(),
+            )
+        merged = self._slots_for(doc, merged, slots, [])
         return await self._write(
             doc,
             vmap,
@@ -765,6 +819,7 @@ class Ledger:
             source=source,
             draft=False,
             metadata=None,
+            slot_list=merged,
         )
 
     async def _write(
@@ -788,6 +843,8 @@ class Ledger:
         on_expiry: ExpiryFallback | str | None = None,
         set_expiry: bool = False,
         links: Sequence[Link | Mapping[str, Any]] | None = None,
+        slots: Mapping[str, Any] | None = None,
+        slot_list: Sequence[Slot] | None = None,
     ) -> Version:
         """Write a version under the lock, from a fresh read of the document.
 
@@ -795,6 +852,8 @@ class Ledger:
         the first parent's expiry carries over if it is after
         `effective_from`, unless `set_expiry` (a date of None then clears it).
         `links`: None keeps the first parent's; a list replaces them.
+        `slots`: changes on the first parent's slots, after what the slot
+        extractor reads from `new`; `slot_list` instead gives them all.
 
         `vmap` is what the caller computed the ops against. With
         `expect_head`, the first parent must still be the head of its line,
@@ -836,6 +895,11 @@ class Ledger:
                 else:
                     version_links = _norm_links(links)
                     await self._check_links(doc, version_links)
+                version_slots = (
+                    list(slot_list)
+                    if slot_list is not None
+                    else self._slots_for(doc, first.slots if first else [], slots, new)
+                )
                 needed = {op.segment_id for op in ops if op.kind == OpType.ADD}
                 records = [
                     SegmentRecord(id=s.id, text=s.text, key=s.key)
@@ -850,6 +914,7 @@ class Ledger:
                     expires_on=expiry[0],
                     on_expiry=expiry[1],
                     links=version_links,
+                    slots=version_slots,
                     recorded_at=now,
                     published_at=None if draft else now,
                     author=author,
@@ -899,6 +964,9 @@ class Ledger:
                     )
                     continue
                 vmap = {**vmap, version.id: version}
+                if self._slot_index is not None:
+                    for slot in version.slots:
+                        self._slot_index.setdefault(slot.name, set()).add(doc.id)
                 if snapshot:
                     state = (await self._states(doc.id, vmap, [version.id]))[version.id]
                     await self._store.put_snapshot(version.id, doc.id, ordered(state))
@@ -1067,6 +1135,100 @@ class Ledger:
             source=source,
             links=wanted,
         )
+
+    @tracing.traced_write("set_slots")
+    async def set_slots(
+        self,
+        document: str,
+        slots: Mapping[str, Any],
+        *,
+        scope: str | None = None,
+        author: str = "system",
+        note: str = "",
+        source: str = "",
+    ) -> Version | None:
+        """Set or clear (None) slots on the head version, as a new version
+        with the same text and effective date, known from now. Returns None
+        when nothing changes."""
+        doc = await self.get_document(document, scope)
+        vmap = await self._vmap(doc.id)
+        head = self._head(vmap, scope)
+        if head is None:
+            raise NotFound(f"no published version of {document!r}")
+        wanted = self._slots_for(doc, head.slots, slots, [])
+        if wanted == head.slots:
+            return None
+        changed = ", ".join(c.name for c in diff_slots(head.slots, wanted))
+        return await self._restate(
+            doc,
+            vmap,
+            head,
+            scope=scope,
+            author=author,
+            note=note or f"slots: {changed}",
+            source=source,
+            slot_list=wanted,
+        )
+
+    def _slots_for(
+        self,
+        doc: Document,
+        base: Sequence[Slot],
+        changes: Mapping[str, Any] | None,
+        new: Sequence[Segment],
+    ) -> list[Slot]:
+        """`base` with what the slot extractor reads from `new`, then
+        `changes`, checked against the schema for the document's kind."""
+        extracted = (
+            self.slot_extractor.extract(new) if self.slot_extractor and new else None
+        )
+        try:
+            return apply_slot_changes(
+                base, changes, extracted, self.slot_schemas.get(doc.kind)
+            )
+        except ValidationError as exc:
+            raise InvalidOps(exc.errors()[0]["msg"].removeprefix("Value error, "))
+        except ValueError as exc:
+            raise InvalidOps(str(exc)) from None
+
+    async def _slots_at(
+        self,
+        doc: Document,
+        as_of: date | None,
+        scope: str | None,
+        known_at: datetime | None,
+    ) -> list[Slot]:
+        return _slots_in(await self._vmap(doc.id), as_of, scope, known_at)
+
+    async def slots(
+        self,
+        document: str,
+        as_of: date | None = None,
+        scope: str | None = None,
+        known_at: datetime | None = None,
+    ) -> dict[str, Slot]:
+        """The slots in force on `as_of` (None: the latest), as known at
+        `known_at`, by name. An expired slot is left out."""
+        doc = await self.get_document(document, scope)
+        return {s.name: s for s in await self._slots_at(doc, as_of, scope, known_at)}
+
+    async def get_slot(
+        self,
+        document: str,
+        name: str,
+        as_of: date | None = None,
+        scope: str | None = None,
+        known_at: datetime | None = None,
+    ) -> Slot | None:
+        """One slot in force on `as_of`, or None."""
+        return (await self.slots(document, as_of, scope, known_at)).get(name)
+
+    async def diff_slots(self, a: str, b: str) -> list[SlotChange]:
+        """The slots set, changed or cleared from version `a` to version `b`."""
+        va, vb = await self.get_version(a), await self.get_version(b)
+        if va.document_id != vb.document_id:
+            raise LedgerError("versions of different documents")
+        return diff_slots(va.slots, vb.slots)
 
     async def _restate(
         self,
@@ -1425,12 +1587,18 @@ class Ledger:
         pipeline: Pipeline | None = None,
         track: bool = True,
         optimizer: Any = None,
+        slots: bool = True,
     ) -> list[Hit]:
         """Point-in-time retrieval over the ledger (default: hybrid_graph()).
 
         `optimizer` (a name such as "rule", "cost", "balanced", or an
         optimizer) plans the search first; see `recensio.plan`. None (the
-        default, unless the ledger was given one) runs the pipeline as is."""
+        default, unless the ledger was given one) runs the pipeline as is.
+
+        With `slots`, a question that names a slot (see `SlotLexicon`) is
+        answered from it first: each document's slot in force at `as_of`
+        becomes a hit pinned at the top, on the segment it was read from
+        (`why` "slot", `hit.slot` the value)."""
         opt = resolve_optimizer(optimizer if optimizer is not None else self.optimizer)
         pipe = pipeline or self._default_pipeline()
         if opt is None:
@@ -1442,9 +1610,69 @@ class Ledger:
             ctx = await self.plan_context(pipe, as_of, scope, known_at)
             plan = await make_plan(opt, query, k, ctx)
             hits = await execute(plan, ctx, observe=getattr(opt, "observe", None))
+        if slots:
+            hits = await self._with_slots(query, k, hits, as_of, scope, known_at)
         if track:
             self.touch(h.segment_id for h in hits if h.segment_id)
         return hits
+
+    async def _slot_names(self) -> dict[str, set[str]]:
+        if self._slot_index is None:
+            index: dict[str, set[str]] = {}
+            for v in await self._store.list_all_versions():
+                for slot in v.slots:
+                    index.setdefault(slot.name, set()).add(v.document_id)
+            self._slot_index = index
+        return self._slot_index
+
+    async def _with_slots(
+        self,
+        query: str,
+        k: int,
+        hits: list[Hit],
+        as_of: AsOf,
+        scope: str | None,
+        known_at: datetime | None,
+    ) -> list[Hit]:
+        """`hits` with the slots `query` names pinned first."""
+        index = await self._slot_names()
+        names = self.slot_lexicon.match(query, index) if index else []
+        if not names:
+            return hits
+        corpus = await self.corpus(scope, known_at, cached=True)
+        ctx = Context(
+            corpus=corpus,
+            as_of=as_of,
+            scope=scope,
+            basis_field=self.basis_field,
+            overlaid=(
+                frozenset(corpus.overlaid.get(scope, ())) if scope else frozenset()
+            ),
+        )
+        found: list[Hit] = []
+        for name in names:
+            for doc_id in sorted(index[name]):
+                doc = await self.get_document_by_id(doc_id)
+                if doc.scope is not None and doc.scope != scope:
+                    continue
+                on = as_of_for(as_of, doc.metadata, self.basis_field)
+                vmap = await self._vmap(doc.id)
+                slot = next(
+                    (x for x in _slots_in(vmap, on, scope, known_at) if x.name == name),
+                    None,
+                )
+                if slot is not None:
+                    found.append(_slot_hit(doc, slot, vmap, on, scope, known_at, ctx))
+        if not found:
+            return hits
+        pinned = {h.id: h for h in found}
+        rest = []
+        for h in hits:
+            if h.id in pinned:
+                pinned[h.id].why.extend(w for w in h.why if w not in pinned[h.id].why)
+            else:
+                rest.append(h)
+        return (list(pinned.values()) + rest)[:k]
 
     async def plan_context(
         self,
@@ -1554,7 +1782,14 @@ class Ledger:
                 if scope is None or self._has_overlay(vmap, scope, after_t)
                 else ([], [])
             )
-            out.append(self._changeset(doc, kind, version, scope, before, after))
+            on = version.effective_from
+            slot_changes = diff_slots(
+                _slots_in(vmap, on, scope, before_t),
+                _slots_in(vmap, on, scope, after_t),
+            )
+            out.append(
+                self._changeset(doc, kind, version, scope, before, after, slot_changes)
+            )
         return out
 
     def _changeset(
@@ -1565,6 +1800,7 @@ class Ledger:
         scope: str | None,
         before: tuple[list[Record], list[Edge]],
         after: tuple[list[Record], list[Edge]],
+        slot_changes: list[SlotChange] | None = None,
     ) -> ChangeSet:
         b = {r.id: r for r in before[0]}
         a = {r.id: r for r in after[0]}
@@ -1579,6 +1815,7 @@ class Ledger:
             valid_from=version.effective_from,
         )
         cs.added = [r for i, r in a.items() if i not in b]
+        cs.slots = slot_changes or []
         cs.removed = [i for i in b if i not in a]
         cs.updated = [
             (i, r.valid_to)
@@ -2567,3 +2804,68 @@ def _norm_links(links: Sequence[Link | Mapping[str, Any]]) -> list[Link]:
     """Links as `Link`s, sorted, without duplicates."""
     parsed = [x if isinstance(x, Link) else Link.model_validate(x) for x in links]
     return sorted({x.sort_key(): x for x in parsed}.values(), key=Link.sort_key)
+
+
+def _slots_in(
+    vmap: Mapping[str, Version],
+    as_of: date | None,
+    scope: str | None,
+    known_at: datetime | None,
+) -> list[Slot]:
+    """The slots in force on `as_of` as known at `known_at`, expired ones left out."""
+    choice = choose(vmap, as_of, scope, known_at)
+    if choice is None:
+        return []
+    out = choice.primary.slots
+    if choice.other is not None:
+        # an overlay on a newer global version: per slot, the overlay's
+        # changes over the newer global slots (the overlay wins a clash)
+        base = lowest_common_ancestor(vmap, choice.primary.id, choice.other.id)
+        out = merge_slots(
+            vmap[base].slots if base else [],
+            choice.primary.slots,
+            choice.other.slots,
+            resolved=[s.name for s in choice.primary.slots]
+            + [s.name for s in choice.other.slots],
+        )
+    return live_slots(out, as_of)
+
+
+def _slot_hit(
+    doc: Document,
+    slot: Slot,
+    vmap: Mapping[str, Version],
+    on: date | None,
+    scope: str | None,
+    known_at: datetime | None,
+    ctx: Context,
+) -> Hit:
+    """A hit for `slot`: the record of the segment it was read from, when that
+    is in force, else the slot on its own."""
+    if slot.source and ctx.corpus is not None:
+        for rec in ctx.corpus.records.values():
+            if (
+                rec.document_id == doc.id
+                and rec.segment_id == slot.source
+                and ctx.record_valid(rec)
+            ):
+                hit = Hit.from_record(rec, 1.0, "slot")
+                hit.slot = slot
+                return hit
+    choice = choose(vmap, on, scope, known_at)
+    version = choice.primary if choice else None
+    unit = f" {slot.unit}" if slot.unit else ""
+    return Hit(
+        id=f"slot:{doc.id}:{slot.name}",
+        text=f"{slot.name}: {slot.value}{unit}",
+        score=1.0,
+        why=["slot"],
+        channel_scores={"slot": 1.0},
+        document_id=doc.id,
+        document_key=doc.key,
+        version_id=version.id if version else "",
+        version_number=version.number if version else None,
+        valid_from=version.effective_from if version else None,
+        scope=version.scope if version else None,
+        slot=slot,
+    )

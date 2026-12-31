@@ -86,6 +86,7 @@ asyncio.run(main())
 | [Recipes](recipes.md) | Withdraw a wrong version, record a backdated correction, attest an answer |
 | [History and integrity](history.md) | Verify the hash chain, bisect where an answer changed, changes over a date range, timeline lint |
 | [Expiry and links](expiry-and-links.md) | Versions that end on a date of their own, links between documents, stale pins |
+| [Fact slots](slots.md) | Exact values on versions, read at any date, diffed, and used to answer questions about a value |
 | [Concepts](concepts.md) | Documents, segments, versions, the DAG, resolution, the metadata schema |
 | [Integrating with your RAG](integration.md) | Filter, post-filter or wrap; change sets and sinks; stores; HTTP; LangChain |
 | [Syncing sources](sources.md) | Folders, Git history, web pages, S3 and Notion kept in step, with policies, a CLI and a webhook |

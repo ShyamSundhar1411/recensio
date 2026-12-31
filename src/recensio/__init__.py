@@ -120,12 +120,13 @@ from recensio.segment import (
 from recensio.slots import (
     RegexSlotExtractor,
     SlotExtractor,
+    SlotLexicon,
     SlotPattern,
     SlotSchema,
     SlotSpec,
 )
 from recensio.store import LedgerStore, MemoryStore
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
 __all__ = [name for name in dir() if not name.startswith("_")]

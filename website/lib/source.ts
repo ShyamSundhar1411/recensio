@@ -76,6 +76,7 @@ const rootMeta: VirtualFile = {
       'recipes',
       'history',
       'expiry-and-links',
+      'slots',
       'integrations',
       'sources',
       'retrieval',

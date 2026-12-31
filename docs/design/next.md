@@ -185,6 +185,15 @@ histories; the four existing adapters pass the suite.
 - Merge is per slot (three-way, Phase 4 policies apply).
 - Change sets carry slot changes, so a sink can mirror them.
 
+Built: `Slot`, `SlotType`, `SlotSchema`, `SlotSpec`, `RegexSlotExtractor`,
+`get_slot()`, `slots()`, `set_slots()`, `diff_slots()`, `diff().slots`,
+per-slot merge, slot changes in change sets, `Slot.expires_on`, the hash
+chain and the HTTP API. Unlike the plan, each version stores its full set of
+slots rather than only its changes: a version is read without walking its
+ancestors, and a write still sets or clears by name. Not yet: slots from
+connectors (front matter, Notion properties) and an LLM extractor (the
+`SlotExtractor` Protocol takes one).
+
 ### Slot retrieval
 
 - A `Slots` channel: the query parser already finds entities and dates; a
@@ -192,6 +201,13 @@ histories; the four existing adapters pass the suite.
   `refund_window_days`). A match returns the slot's value at `as_of` as a hit
   (with its source segment), pinned first like exact matches.
 - Benchmark `slot_vs_dense` (below).
+
+Built as a step of `Ledger.search` rather than a pipeline channel: a record
+points at the version where its segment's text started, and a slot can
+change without the text changing, so a channel reading records would not
+see the slot in force. `SlotLexicon` maps phrases to names, and every slot
+name is a phrase of its own words. A slot question searches 20 text hits
+deep, and the slot of the document with the best hit comes first.
 
 ### Document links
 
@@ -235,6 +251,9 @@ expiry while it is still ahead of it. Slot expiry comes with slots.
 
 Acceptance: `slot_vs_dense` reaches exact accuracy on slot questions;
 property tests with expiries check every search against `resolve`.
+Met for questions phrased as the slot lexicon knows them (600 of the 1,200
+questions at seed 7: exact on all, no drift); other phrasings fall back to
+text search.
 
 ## Phase 3: Sources
 

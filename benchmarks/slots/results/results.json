@@ -1,0 +1,119 @@
+{
+  "config": {
+    "seed": 7,
+    "plans": 40,
+    "versions": 200,
+    "questions": 1200,
+    "embedder": "BAAI/bge-small-en-v1.5",
+    "recensio": "0.5.0",
+    "python": "3.12.13",
+    "machine": "Darwin arm64"
+  },
+  "systems": {
+    "dense": {
+      "all": {
+        "n": 1200,
+        "exact": 0.915,
+        "drift": 0.085,
+        "other_plan": 0.0
+      },
+      "lexicon": {
+        "n": 600,
+        "exact": 0.9767,
+        "drift": 0.0233,
+        "other_plan": 0.0
+      },
+      "not_in_lexicon": {
+        "n": 600,
+        "exact": 0.8533,
+        "drift": 0.1467,
+        "other_plan": 0.0
+      },
+      "p50_ms": 5.585
+    },
+    "hybrid": {
+      "all": {
+        "n": 1200,
+        "exact": 0.6408,
+        "drift": 0.2917,
+        "other_plan": 0.0
+      },
+      "lexicon": {
+        "n": 600,
+        "exact": 0.6117,
+        "drift": 0.2533,
+        "other_plan": 0.0
+      },
+      "not_in_lexicon": {
+        "n": 600,
+        "exact": 0.67,
+        "drift": 0.33,
+        "other_plan": 0.0
+      },
+      "p50_ms": 5.901
+    },
+    "dense + slots": {
+      "all": {
+        "n": 1200,
+        "exact": 0.9267,
+        "drift": 0.0733,
+        "other_plan": 0.0
+      },
+      "lexicon": {
+        "n": 600,
+        "exact": 1.0,
+        "drift": 0.0,
+        "other_plan": 0.0
+      },
+      "not_in_lexicon": {
+        "n": 600,
+        "exact": 0.8533,
+        "drift": 0.1467,
+        "other_plan": 0.0
+      },
+      "p50_ms": 6.21
+    },
+    "hybrid + slots": {
+      "all": {
+        "n": 1200,
+        "exact": 0.835,
+        "drift": 0.165,
+        "other_plan": 0.0
+      },
+      "lexicon": {
+        "n": 600,
+        "exact": 1.0,
+        "drift": 0.0,
+        "other_plan": 0.0
+      },
+      "not_in_lexicon": {
+        "n": 600,
+        "exact": 0.67,
+        "drift": 0.33,
+        "other_plan": 0.0
+      },
+      "p50_ms": 6.439
+    },
+    "get_slot": {
+      "all": {
+        "n": 1200,
+        "exact": 1.0,
+        "drift": 0.0,
+        "other_plan": 0.0
+      },
+      "lexicon": {
+        "n": 600,
+        "exact": 1.0,
+        "drift": 0.0,
+        "other_plan": 0.0
+      },
+      "not_in_lexicon": {
+        "n": 600,
+        "exact": 1.0,
+        "drift": 0.0,
+        "other_plan": 0.0
+      },
+      "p50_ms": 0.003
+    }
+  }
+}

@@ -84,7 +84,9 @@ server.run()   # stdio
 | Tool | Use it to |
 |---|---|
 | `search(query, as_of?, known_at?, k?, scope?, start_date?, end_date?)` | find passages in force on a date, with version, dates, why and paths; or, with both range dates, everything in force within the range, grouped by lineage |
-| `resolve_document(document, as_of?, known_at?)` | read a whole document as it stood on a date |
+| `resolve_document(document, as_of?, known_at?)` | read a whole document as it stood on a date, with its slots |
+| `get_slots(document, names?, as_of?, known_at?)` | read exact values (slots) in force on a date |
+| `document_links(document?, as_of?)` | a document's links and backlinks, or every stale link |
 | `document_history(document)` | list versions, dates, statuses and pins |
 | `diff_versions(document, from_version, to_version)` | see what changed between two versions (ids or numbers) |
 | `what_changed(since_date, until_date?, scope?, by?)` | list changes in force (or published) in a date range |
@@ -141,8 +143,9 @@ the core install (no extra).
 | `SYSTEM_PROMPT` | the MCP server's instructions, for the agent's system prompt |
 
 The tools are the read tools by default (`search`, `list_scopes`,
-`list_documents`, `resolve_document`, `document_history`, `diff_versions`,
-`what_changed`, `impact`, `attest`); pass `names` to offer fewer, and
+`list_documents`, `resolve_document`, `get_slots`, `document_links`,
+`document_history`, `diff_versions`, `what_changed`, `bisect_answer`,
+`lint_timeline`, `impact`, `attest`); pass `names` to offer fewer, and
 `read_only=False` to add `ingest`, `publish_ops` and `withdraw`. Every tool
 that takes `as_of` or `known_at` tells the model to pass `as_of` as the date
 the question is about, not today. `options` go to `RecensioTools`

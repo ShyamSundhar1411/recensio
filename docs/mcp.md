@@ -215,9 +215,11 @@ The examples use a refund policy whose v1 (30 days) was in force from 1 Jan
 | `search` | Which passages were in force on a date, or at some point in a date range? Each hit carries its document, version, validity dates and why it was found (exact, lexical, dense, graph) | `query`, `as_of?`, `known_at?`, `k?` (8), `scope?`, `start_date?` and `end_date?` (both or neither) |
 | `list_scopes` | Which scopes do documents belong to, and how many documents does each hold? | none |
 | `list_documents` | Which documents are there: key, title, kind, number of versions, date the latest came into force | `scope?`, `kind?`, `key_prefix?`, `effective_since?`, `effective_until?`, `limit?` (50), `offset?` (0) |
-| `resolve_document` | What did this document say on a date, in full? | `document` (id or key), `as_of?`, `known_at?`, `scope?` |
+| `resolve_document` | What did this document say on a date, in full, and what were its exact values (slots)? | `document` (id or key), `as_of?`, `known_at?`, `scope?` |
+| `get_slots` | What was this exact value (a fee, a limit, a window in days) on a date? | `document`, `names?` (all when omitted), `as_of?`, `known_at?`, `scope?` |
+| `document_links` | What does this document link to, what links to it, and which pinned links are stale? | `document?` (every stale link when omitted), `as_of?`, `known_at?`, `scope?` |
 | `document_history` | Which versions exist, when did each come into force, and which decisions pinned one? | `document`, `scope?` |
-| `diff_versions` | What changed between two versions? | `document`, `from_version`, `to_version` (number, `v3`, or id), `scope?` |
+| `diff_versions` | What changed between two versions, text and slots? | `document`, `from_version`, `to_version` (number, `v3`, or id), `scope?` |
 | `what_changed` | What came into force (or was recorded) in a period? | `since_date`, `until_date?`, `by?` (`effective` or `published`), `include_text?` (true), `scope?` |
 | `bisect_answer` | When did this answer change, and which version (or late correction) changed it? | `contains`, `document?` or `query?`, `over?` (`valid` or `known`), `since?`, `until?`, `as_of?`, `known_at?`, `every_flip?`, `k?` (8), `scope?` |
 | `lint_timeline` | Is anything wrong with these timelines: same-date versions where neither corrects the other, versions that never applied, pins on withdrawn versions, stale drafts? | `document?` (all when omitted), `scope?`, `rules?` |
@@ -315,6 +317,50 @@ Giving only one of the two is an error.
 ```
 
 `found: false` means no version was in force yet on that date.
+
+### get_slots
+
+```json
+{"document": "refunds", "as_of": "2025-08-10"}
+```
+
+```json
+{
+  "document": {"key": "refunds", "title": "Refund policy", "…": "…"},
+  "as_of": "2025-08-10",
+  "slots": [
+    {"name": "refund_window_days", "value": 30, "type": "int", "unit": null,
+     "source": null, "expires_on": null}
+  ],
+  "missing": []
+}
+```
+
+A name that is not in force on that date comes back in `missing`, with a
+`hint` naming the slots that are. A search hit that answered from a slot
+carries it in `slot` ([Fact slots](slots.md)).
+
+### document_links
+
+```json
+{"as_of": "2025-10-01"}
+```
+
+```json
+{
+  "as_of": "2025-10-01",
+  "stale": [
+    {"document_key": "support-macros", "version_number": 1,
+     "link": {"target": "refunds", "relation": "depends_on", "pinned_version": "930efb…"},
+     "target_version_number": 2, "…": "…"}
+  ]
+}
+```
+
+The support macros were written against v1 of the refund policy; from 1 Sep
+v2 is in force, so the link is stale. With `document`, the response also
+lists that document's `links` and `backlinks`
+([Expiry and links](expiry-and-links.md)).
 
 ### document_history
 

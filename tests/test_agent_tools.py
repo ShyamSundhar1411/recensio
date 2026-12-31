@@ -146,6 +146,8 @@ async def test_call_round_trips_every_read_tool():
         "list_scopes": {},
         "list_documents": {"key_prefix": "man"},
         "resolve_document": {"document": "manual", "as_of": "2025-07-01"},
+        "get_slots": {"document": "manual", "as_of": "2025-07-01"},
+        "document_links": {"document": "manual", "as_of": "2025-07-01"},
         "document_history": {"document": "manual"},
         "diff_versions": {"document": "manual", "from_version": 1, "to_version": "v2"},
         "what_changed": {"since_date": "2025-05-01", "until_date": "2025-12-31"},

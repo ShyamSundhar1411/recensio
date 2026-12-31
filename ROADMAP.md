@@ -25,8 +25,8 @@ Status: shipped
 
 Status: in progress
 
-- [ ] **Typed fact slots**: named, typed values (numbers, flags, dates, text) on each version, with `get_slot` at any date and slot diffs between versions
-- [ ] **Slot retrieval**: questions about an exact value answered from the slot, not from similar text
+- [x] **Typed fact slots**: named, typed values (numbers, flags, dates, text) on each version, with `get_slot` at any date and slot diffs between versions
+- [x] **Slot retrieval**: questions about an exact value answered from the slot, not from similar text
 - [x] **Document links**: explicit links between documents, optionally pinned to a version, that flag a document as stale when what it depends on changes
 - [x] **Expiry**: a version can end on a date of its own (a promotion, a waiver, a temporary rule) without a later delete
 

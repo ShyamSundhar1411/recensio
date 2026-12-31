@@ -120,6 +120,7 @@ from recensio.segment import (
 from recensio.slots import (
     RegexSlotExtractor,
     SlotExtractor,
+    SlotLexicon,
     SlotPattern,
     SlotSchema,
     SlotSpec,

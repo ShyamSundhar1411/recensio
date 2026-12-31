@@ -1601,17 +1601,21 @@ class Ledger:
         (`why` "slot", `hit.slot` the value)."""
         opt = resolve_optimizer(optimizer if optimizer is not None else self.optimizer)
         pipe = pipeline or self._default_pipeline()
+        names = await self._slots_asked(query) if slots else []
+        # a slot question searches deeper, to rank the documents that have it
+        depth = max(k, SLOT_DEPTH) if names else k
         if opt is None:
             corpus = await self.corpus(scope, known_at, cached=True)
             hits = await pipe.search(
-                query, k, corpus=corpus, as_of=as_of, scope=scope, known_at=known_at
+                query, depth, corpus=corpus, as_of=as_of, scope=scope, known_at=known_at
             )
         else:
             ctx = await self.plan_context(pipe, as_of, scope, known_at)
-            plan = await make_plan(opt, query, k, ctx)
+            plan = await make_plan(opt, query, depth, ctx)
             hits = await execute(plan, ctx, observe=getattr(opt, "observe", None))
-        if slots:
-            hits = await self._with_slots(query, k, hits, as_of, scope, known_at)
+        if names:
+            hits = await self._with_slots(names, hits, as_of, scope, known_at)
+        hits = hits[:k]
         if track:
             self.touch(h.segment_id for h in hits if h.segment_id)
         return hits
@@ -1625,20 +1629,29 @@ class Ledger:
             self._slot_index = index
         return self._slot_index
 
+    async def _slots_asked(self, query: str) -> list[str]:
+        """The slot names `query` asks about, by the lexicon."""
+        index = await self._slot_names()
+        return self.slot_lexicon.match(query, index) if index else []
+
     async def _with_slots(
         self,
-        query: str,
-        k: int,
+        names: list[str],
         hits: list[Hit],
         as_of: AsOf,
         scope: str | None,
         known_at: datetime | None,
     ) -> list[Hit]:
-        """`hits` with the slots `query` names pinned first."""
+        """`hits` with the slots `names` pinned first.
+
+        The text hits say which documents the question is about: slots of
+        documents among them come first, in the order of their best hit. Only
+        when none of them has the slot are the others used, by id."""
         index = await self._slot_names()
-        names = self.slot_lexicon.match(query, index) if index else []
-        if not names:
-            return hits
+        rank: dict[str, int] = {}
+        for i, h in enumerate(hits):
+            if h.document_id:
+                rank.setdefault(h.document_id, i)
         corpus = await self.corpus(scope, known_at, cached=True)
         ctx = Context(
             corpus=corpus,
@@ -1649,9 +1662,11 @@ class Ledger:
                 frozenset(corpus.overlaid.get(scope, ())) if scope else frozenset()
             ),
         )
-        found: list[Hit] = []
-        for name in names:
-            for doc_id in sorted(index[name]):
+        found: list[tuple[int, int, Hit]] = []
+        for n, name in enumerate(names):
+            holders = index[name]
+            ranked = [d for d in holders if d in rank]
+            for doc_id in ranked or sorted(holders):
                 doc = await self.get_document_by_id(doc_id)
                 if doc.scope is not None and doc.scope != scope:
                     continue
@@ -1662,17 +1677,21 @@ class Ledger:
                     None,
                 )
                 if slot is not None:
-                    found.append(_slot_hit(doc, slot, vmap, on, scope, known_at, ctx))
+                    hit = _slot_hit(doc, slot, vmap, on, scope, known_at, ctx)
+                    found.append((rank.get(doc_id, len(hits)), n, hit))
         if not found:
             return hits
-        pinned = {h.id: h for h in found}
+        found.sort(key=lambda t: (t[0], t[1]))
+        pinned: dict[str, Hit] = {}
+        for _, _, h in found:
+            pinned.setdefault(h.id, h)
         rest = []
         for h in hits:
             if h.id in pinned:
                 pinned[h.id].why.extend(w for w in h.why if w not in pinned[h.id].why)
             else:
                 rest.append(h)
-        return (list(pinned.values()) + rest)[:k]
+        return list(pinned.values()) + rest
 
     async def plan_context(
         self,
@@ -2829,6 +2848,10 @@ def _slots_in(
             + [s.name for s in choice.other.slots],
         )
     return live_slots(out, as_of)
+
+
+# how many text hits a slot question looks at to rank documents
+SLOT_DEPTH = 20
 
 
 def _slot_hit(

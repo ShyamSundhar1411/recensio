@@ -408,3 +408,22 @@ async def test_a_slot_without_a_source_is_a_hit_of_its_own():
         "fee: 4.90 EUR",
         ["slot"],
     )
+
+
+async def test_a_slot_question_takes_the_document_the_question_is_about():
+    extractor = RegexSlotExtractor(
+        {"refund_window_days": SlotPattern(r"within (\d+) days", "duration")}
+    )
+    ledger, _ = make(slot_extractor=extractor)
+    for name, days in (("aurora", 30), ("boreal", 14), ("cirrus", 60)):
+        await ledger.create_document(
+            name,
+            name.title(),
+            f"On the {name.title()} plan, refunds are accepted within {days} days.",
+            effective_from=D(2025, 1, 1),
+        )
+    for name, days in (("boreal", 14), ("cirrus", 60), ("aurora", 30)):
+        [top] = await ledger.search(
+            f"refund window on the {name.title()} plan", 1, track=False
+        )
+        assert (top.document_key, top.slot.value) == (name, days)

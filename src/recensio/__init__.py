@@ -68,6 +68,9 @@ from recensio.model import (
     Resolution,
     SegmentRecord,
     SegmentView,
+    Slot,
+    SlotChange,
+    SlotType,
     Tombstone,
     Version,
 )
@@ -113,6 +116,13 @@ from recensio.segment import (
     Piece,
     Segment,
     Segmenter,
+)
+from recensio.slots import (
+    RegexSlotExtractor,
+    SlotExtractor,
+    SlotPattern,
+    SlotSchema,
+    SlotSpec,
 )
 from recensio.store import LedgerStore, MemoryStore
 

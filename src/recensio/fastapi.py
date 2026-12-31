@@ -20,7 +20,7 @@ from recensio.dag import InvalidOps, MergeConflict
 from recensio.ledger import DocumentExists, Edit, HeadConflict, Ledger, NotFound
 from recensio.lifecycle import ExpiryFallback
 from recensio.logging import log_extra
-from recensio.model import Diff, Document, Pin, Resolution, Version
+from recensio.model import Diff, Document, Pin, Resolution, Slot, Version
 from recensio.retention import CompactionPlan, LedgerStats, RetentionPolicy
 from recensio.retrieval.hit import Hit
 from recensio.segment import ExternalChunks
@@ -71,6 +71,9 @@ class CreateDocument(BaseModel):
     on_expiry: ExpiryFallback = Field(
         ExpiryFallback.PREVIOUS, description="What is in force after the expiry"
     )
+    slots: dict[str, Any] | None = Field(
+        None, description="Slots to set (a value or a slot object) or clear (null)"
+    )
 
 
 class OpIn(BaseModel):
@@ -94,6 +97,9 @@ class NewVersion(BaseModel):
         None, description="In force until this date; null: the parent's expiry"
     )
     on_expiry: ExpiryFallback | None = None
+    slots: dict[str, Any] | None = Field(
+        None, description="Slots to set (a value or a slot object) or clear (null)"
+    )
 
 
 class IngestBody(BaseModel):
@@ -109,6 +115,9 @@ class IngestBody(BaseModel):
         None, description="In force until this date; null: the parent's expiry"
     )
     on_expiry: ExpiryFallback | None = None
+    slots: dict[str, Any] | None = Field(
+        None, description="Slots to set (a value or a slot object) or clear (null)"
+    )
 
 
 class ExpiryBody(BaseModel):
@@ -116,6 +125,13 @@ class ExpiryBody(BaseModel):
         ..., description="The head ends on this date (exclusive); null: never"
     )
     on_expiry: ExpiryFallback = ExpiryFallback.PREVIOUS
+    note: str = ""
+
+
+class SlotsBody(BaseModel):
+    slots: dict[str, Any] = Field(
+        ..., description="Slots to set (a value or a slot object) or clear (null)"
+    )
     note: str = ""
 
 
@@ -242,6 +258,7 @@ def build_router(
             source=body.source,
             expires_on=body.expires_on,
             on_expiry=body.on_expiry,
+            slots=body.slots,
         )
         return version
 
@@ -295,6 +312,7 @@ def build_router(
             draft=body.draft,
             expires_on=body.expires_on,
             on_expiry=body.on_expiry,
+            slots=body.slots,
         )
 
     @router.post(
@@ -318,6 +336,34 @@ def build_router(
             source=body.source,
             expires_on=body.expires_on,
             on_expiry=body.on_expiry,
+            slots=body.slots,
+        )
+        return v or Unchanged()
+
+    @router.get(
+        "/documents/{ref}/slots",
+        response_model=dict[str, Slot],
+        summary="The slots in force",
+    )
+    async def slots(
+        ref: str,
+        as_of: date | None = None,
+        known_at: datetime | None = None,
+        scope: str | None = Scope,
+    ):
+        return await guard(ledger.slots)(ref, as_of, scope, known_at)
+
+    @router.post(
+        "/documents/{ref}/slots",
+        response_model=Version | Unchanged,
+        dependencies=writes,
+        summary="Set or clear slots on the head",
+    )
+    async def set_slots(
+        ref: str, body: SlotsBody, scope: str | None = Scope, actor: str = Actor
+    ):
+        v = await guard(ledger.set_slots)(
+            ref, body.slots, scope=scope, author=actor, note=body.note
         )
         return v or Unchanged()
 

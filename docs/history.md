@@ -213,7 +213,7 @@ involved, a `message` and a fix `hint`. Errors come first. The rules:
 | Rule | Severity | Finds |
 |---|---|---|
 | `same_effective_date` | warning | Two live versions of one line (global, or one scope's overlay) in force from the same date, where neither descends from the other. Resolve takes the one published later (then the higher number), so the other never applies from that date on |
-| `never_in_force` | warning | A live version resolve never chooses, on any date, at any moment since it was published. The ledger's own clock always moves forward, so this shows up in histories written with tied or out-of-order publish times |
+| `never_in_force` | warning | A live version resolve never chooses, on any date, at any moment since it was published. A ledger never writes one itself (a later publish always wins on its own date), so this finds histories that were imported, or written by processes whose clocks disagree |
 | `pin_on_withdrawn` | error | A pin on a version that was later withdrawn: a decision rests on text that should never have applied |
 | `stale_draft` | info | A draft older than the retention policy keeps drafts (`RetentionPolicy.drafts_after_days`, 30 by default), which compaction removes; pinned drafts are left out |
 

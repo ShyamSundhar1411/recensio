@@ -8,7 +8,7 @@ it. The built-in rules (`LintRule`):
 | Rule | Severity | Finds |
 |---|---|---|
 | `same_effective_date` | warning | two live versions of one line in force from the same date, neither descending from the other: precedence picks one and the other never applies from then on |
-| `never_in_force` | warning | a live version that resolve never chooses, on any date, at any moment since it was published |
+| `never_in_force` | warning | a live version that resolve never chooses, on any date, at any moment since it was published (only in imported histories, or ones written with clocks that disagree) |
 | `pin_on_withdrawn` | error | a decision pinned a version that was later withdrawn |
 | `stale_draft` | info | a draft older than the retention policy's `drafts_after_days`, which compaction removes |
 

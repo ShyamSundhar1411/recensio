@@ -7,6 +7,123 @@ Each release has a one-line headline, **Why** it was made, its **API changes** (
 signatures added, changed or removed; "None" when there are none) and the full
 **Changes**. The docs site shows the same entries with a release timeline.
 
+## [0.6.0] - 2026-12-31
+
+> Phase 2, facts and links: typed fact slots on every version, questions about an exact value answered from the slot, versions that end on a date of their own, and versioned links between documents that flag what goes stale; and Phase 4 begins, with a timeline lint and MCP tools for date ranges, slots and links
+
+### Why
+
+A question about an exact value (a fee, a limit, a window in days) was
+answered from whichever passage looked most like it. When a document says
+"refunds within 30 days" and "exchanges within 60 days", the passage can be
+the wrong one, and so can the number. Slots keep the value itself, typed
+and versioned with the text, and search answers from them.
+
+A promotion or a temporary rule needed a second, later version to end it,
+and nothing recorded that one document was written against a version of
+another. Expiry ends a version on its own date; links say what depends on
+what, and which of those dependencies have since changed.
+
+Some histories resolve without error yet hide a problem: two versions from
+the same date where neither corrects the other, a version that never
+applies, a pin on a withdrawn version. The lint finds them before an agent
+relies on them.
+
+### API changes
+
+- Added: `Slot`, `SlotType`, `SlotChange`, `Version.slots` and
+  `Diff.slots`. `recensio.slots`: `SlotSchema`, `SlotSpec`,
+  `SlotExtractor`, `RegexSlotExtractor`, `SlotPattern`, `SlotLexicon`.
+- Added: `Ledger(..., slot_schemas=, slot_extractor=, slot_lexicon=)`;
+  `slots=` on `create_document`, `ingest`, `edit` and `merge`;
+  `Ledger.slots(document, as_of=None, scope=None, known_at=None)`,
+  `Ledger.get_slot(document, name, ...)`, `Ledger.set_slots(document,
+  slots, ...)` and `Ledger.diff_slots(a, b)`.
+- Added: `search(..., slots=True)` and `Hit.slot`; `"slot"` in `Hit.why`.
+- Added: `ChangeSet.slots`.
+- Added: `Version.expires_on`, `Version.on_expiry` and `ExpiryFallback`
+  (`PREVIOUS`, `NONE`); `expires_on=` and `on_expiry=` on `create_document`,
+  `ingest` and `edit`; `Ledger.set_expiry(document, expires_on,
+  on_expiry=None, ...)`.
+- Added: `Link`, `LinkRelation`, `Version.links`; `links=` on
+  `create_document`, `ingest` and `edit`; `Ledger.links`,
+  `Ledger.backlinks`, `Ledger.stale` and `Ledger.set_links`; `recensio.links`
+  (`Backlink`, `StaleLink`). `ImpactReport.dependents` (`Dependent`).
+- Added: `recensio.lint`: `Ledger.lint(scope=None, *, document=None,
+  rules=None, policy=None) -> list[Finding]`, `Finding`, `Severity`,
+  `LintRule`, `TimelineRule`, `register_rule` and the rules
+  `same_effective_date`, `never_in_force`, `pin_on_withdrawn` and
+  `stale_draft`. `RetentionPolicy.drafts_before`.
+- Added: the MCP and agent tools `lint_timeline`, `get_slots` and
+  `document_links`; `search` takes `start_date` and `end_date`.
+- Changed: MCP version results carry `expires_on`, `on_expiry`, `links` and
+  `slots`; `resolve_document` returns the slots in force, `diff_versions`
+  the slot changes, and a search hit its `slot`.
+- Added: HTTP `GET` and `POST /documents/{ref}/slots`, `POST
+  /documents/{ref}/expiry`, and `slots`, `expires_on` and `on_expiry` on
+  the create and ingest bodies.
+
+### Changes
+
+- Slots: a named, typed value on a version. Types are int, float, bool,
+  str, date, duration and money; without one the type is inferred. A
+  duration is in days unless given a unit; money needs a currency and is
+  kept as an exact decimal string. A version keeps its parent's slots; a
+  write sets a slot or clears it with None, and what the caller passes wins
+  over what the extractor reads. An extracted slot names the segment it was
+  read from. Each version stores its full set of slots, so it is read
+  without its ancestors.
+- `set_slots` records a new version of the latest one with the same text
+  and date, known from then, so `known_at` reads what was known before.
+  Merge is three-way per slot and raises `MergeConflict` when both sides
+  change the same slot. Change sets carry slot changes. A slot can expire
+  (`Slot.expires_on`). A scope's overlay sees its own slots on newer global
+  versions.
+- Slot answers: a question names a slot by its words (`refund_window_days`
+  answers "refund window") or by a lexicon phrase. The slot in force at
+  `as_of` comes first, on the passage it was read from, or as a hit of its
+  own when it has no source. A slot question looks 20 text hits deep, and
+  the slot of the document with the best hit comes first. The slot index
+  is gathered in the pass that builds the corpus, so it costs nothing more.
+- Expiry: a version is in force on `[effective_from, expires_on)`. After
+  it, the version from an earlier date shows through, or nothing with
+  `on_expiry="none"`. A child keeps its parent's expiry while that is still
+  ahead of it. Expiry dates are change dates for records, search,
+  `history_range`, `bisect` and `impact`.
+- Links: versioned and bitemporal like the text, inherited from the parent
+  unless a version sets its own. A link pinned to a version that is no
+  longer in force is stale; `impact()` lists the documents a draft would
+  make stale.
+- Sync: a retired document stays empty past an expiry it inherited.
+- Lint: findings carry a severity, the versions involved, what the problem
+  does to answers and a fix hint. Hosts add their own rules with
+  `register_rule`. `never_in_force` fires only on imported data or clocks
+  that disagree, since the ledger refuses to write such a version itself.
+- MCP: tool descriptions cut to about 40 tokens. `search` over a date range
+  returns lineages. The instructions tell the agent to prefer a slot for an
+  exact value.
+- The hash chain covers expiry, links and slots, each hashed only when set,
+  so the hashes of older versions do not change. A 0.5.0 database opens as
+  is: the new fields live in the version payload.
+- Tests: expiry, links and slots, including property tests with expiries
+  checked against `resolve`, SQL round trips, merge, schemas and change
+  sets; the lint rules; the new MCP tools.
+- Benchmarks: `benchmarks/slots/run.py` (`slot_vs_dense`), 1,200
+  questions about one fact of one plan on one date, over 40 seeded plan
+  policies with five similar facts each and 200 versions, with
+  `BAAI/bge-small-en-v1.5` embeddings. With a phrasing the slot lexicon
+  knows, slot answers are exact on all 600 questions; the number in the top
+  passage is exact on 97.7% with the dense channel alone and 61.2% with the
+  default hybrid pipeline. Other phrasings fall back to text search (85.3%
+  dense, 67.0% hybrid). On the 1M-version SQLite ledger from 0.5.0, the
+  read stage run three times with this release is within run-to-run noise
+  of 0.5.0 (resolve 2.0 to 2.8 ms p50, diff 2.1 to 2.6 ms).
+- Docs: "Expiry and links" and "Fact slots" pages that run as tests, "Check
+  the timeline" in the history page, `get_slots`, `document_links` and
+  `lint_timeline` in the MCP and agent docs, reference pages for
+  `recensio.links`, `recensio.lint` and `recensio.slots`, Phase 2 marked
+  shipped and Phase 4 in progress on the roadmap.
+
 ## [0.5.0] - 2026-12-30
 
 > Phase 1, integrity and history: a hash chain over every version and each document's publish and withdraw events, bisect to find where an answer changed in valid or knowledge time, range queries, and one conformance suite every vector store adapter passes against live stores; and Phase 3 begins, with connectors that keep folders, Git history, web pages, S3 and Notion in step with the ledger

@@ -42,6 +42,7 @@ from recensio.clock import Timer
 from recensio.connectors.base import Listing, SourceConnector, SourceContent, SourceItem
 from recensio.dag import LedgerError, MergeConflict
 from recensio.ledger import Ledger, NotFound
+from recensio.lifecycle import ExpiryFallback
 from recensio.logging import log_extra
 from recensio.model import Document, Version
 from recensio.segment import ExternalChunks, Segmenter
@@ -410,6 +411,9 @@ class Syncer:
                 source=self.connector.name,
                 draft=p.publish == Publish.DRAFT,
                 metadata={SOURCE: {"deleted": True, **_source_meta(item, None)}},
+                # an expiry carried over from the head must not let the old
+                # text show through again once it passes
+                on_expiry=ExpiryFallback.NONE,
             )
             return self._result(item, Outcome.DELETED, v.id if v else None, key=doc.key)
         except LedgerError as exc:

@@ -224,8 +224,6 @@ class Ledger:
             if isinstance(slot_lexicon, SlotLexicon)
             else SlotLexicon(dict(slot_lexicon or {}))
         )
-        # slot name -> ids of documents with a version that has it (lazy)
-        self._slot_index: dict[str, set[str]] | None = None
         self._corpora: dict[tuple, Corpus] = {}
         self._last: datetime | None = None
         self._generation = 0
@@ -964,9 +962,6 @@ class Ledger:
                     )
                     continue
                 vmap = {**vmap, version.id: version}
-                if self._slot_index is not None:
-                    for slot in version.slots:
-                        self._slot_index.setdefault(slot.name, set()).add(doc.id)
                 if snapshot:
                     state = (await self._states(doc.id, vmap, [version.id]))[version.id]
                     await self._store.put_snapshot(version.id, doc.id, ordered(state))
@@ -1471,19 +1466,25 @@ class Ledger:
 
     async def _scoped_records(
         self, scope: str | None, known_at: datetime | None
-    ) -> tuple[list[Record], list[Edge], set[str]]:
+    ) -> tuple[list[Record], list[Edge], set[str], dict[str, set[str]]]:
+        """Records, graph edges, overlaid documents, and slot name -> ids of
+        the documents with a version that has it (read in the same pass)."""
         records: list[Record] = []
         edges: list[Edge] = []
         overlaid: set[str] = set()
+        slot_index: dict[str, set[str]] = {}
         for doc in await self.documents(scope):
             vmap = await self._vmap(doc.id)
+            for v in vmap.values():
+                for slot in v.slots:
+                    slot_index.setdefault(slot.name, set()).add(doc.id)
             use = scope if self._has_overlay(vmap, scope, known_at) else None
             if use is not None and doc.scope is None:
                 overlaid.add(doc.id)
             r, e = await self._doc_records(doc, vmap, use, known_at)
             records.extend(r)
             edges.extend(e)
-        return records, edges, overlaid
+        return records, edges, overlaid, slot_index
 
     async def records(
         self, scope: str | None = None, known_at: datetime | None = None
@@ -1514,8 +1515,10 @@ class Ledger:
         if cached:
             corpus, _ = await self._cached_corpus(scope, known_at)
             return corpus
-        records, edges, overlaid = await self._scoped_records(scope, known_at)
-        return Corpus(
+        records, edges, overlaid, slot_index = await self._scoped_records(
+            scope, known_at
+        )
+        corpus = Corpus(
             records,
             extractor=self.extractor,
             overlaid={scope: overlaid} if scope else None,
@@ -1524,6 +1527,8 @@ class Ledger:
             extraction_cache=self._extractions,
             windows=self.windows,
         )
+        corpus.slot_index = slot_index
+        return corpus
 
     async def _cached_corpus(
         self, scope: str | None, known_at: datetime | None
@@ -1601,7 +1606,10 @@ class Ledger:
         (`why` "slot", `hit.slot` the value)."""
         opt = resolve_optimizer(optimizer if optimizer is not None else self.optimizer)
         pipe = pipeline or self._default_pipeline()
-        names = await self._slots_asked(query) if slots else []
+        names: list[str] = []
+        if slots:
+            index = (await self.corpus(scope, known_at, cached=True)).slot_index
+            names = self.slot_lexicon.match(query, index) if index else []
         # a slot question searches deeper, to rank the documents that have it
         depth = max(k, SLOT_DEPTH) if names else k
         if opt is None:
@@ -1620,20 +1628,6 @@ class Ledger:
             self.touch(h.segment_id for h in hits if h.segment_id)
         return hits
 
-    async def _slot_names(self) -> dict[str, set[str]]:
-        if self._slot_index is None:
-            index: dict[str, set[str]] = {}
-            for v in await self._store.list_all_versions():
-                for slot in v.slots:
-                    index.setdefault(slot.name, set()).add(v.document_id)
-            self._slot_index = index
-        return self._slot_index
-
-    async def _slots_asked(self, query: str) -> list[str]:
-        """The slot names `query` asks about, by the lexicon."""
-        index = await self._slot_names()
-        return self.slot_lexicon.match(query, index) if index else []
-
     async def _with_slots(
         self,
         names: list[str],
@@ -1647,12 +1641,12 @@ class Ledger:
         The text hits say which documents the question is about: slots of
         documents among them come first, in the order of their best hit. Only
         when none of them has the slot are the others used, by id."""
-        index = await self._slot_names()
         rank: dict[str, int] = {}
         for i, h in enumerate(hits):
             if h.document_id:
                 rank.setdefault(h.document_id, i)
         corpus = await self.corpus(scope, known_at, cached=True)
+        index = corpus.slot_index
         ctx = Context(
             corpus=corpus,
             as_of=as_of,

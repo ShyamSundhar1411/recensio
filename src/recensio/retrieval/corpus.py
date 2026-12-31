@@ -41,6 +41,8 @@ class Corpus:
         windows: Windows | None = DEFAULT_WINDOWS,
     ) -> None:
         self.windows = windows
+        # slot name -> ids of documents that have it (the ledger fills it)
+        self.slot_index: dict[str, set[str]] = {}
         # whole records that were cut into windows, and their windows' ids
         self.whole: dict[str, Record] = {}
         self.windows_of: dict[str, list[str]] = {}

@@ -216,6 +216,11 @@ involved, a `message` and a fix `hint`. Errors come first. The rules:
 | `never_in_force` | warning | A live version resolve never chooses, on any date, at any moment since it was published. A ledger never writes one itself (a later publish always wins on its own date), so this finds histories that were imported, or written by processes whose clocks disagree |
 | `pin_on_withdrawn` | error | A pin on a version that was later withdrawn: a decision rests on text that should never have applied |
 | `stale_draft` | info | A draft older than the retention policy keeps drafts (`RetentionPolicy.drafts_after_days`, 30 by default), which compaction removes; pinned drafts are left out |
+| `stale_link` | warning | A link pinned to a version of its target that is no longer the one in force today: the document was written against text that has since changed ([Expiry and links](expiry-and-links.md)) |
+| `slot_conflict` | warning | A document and a document it links to give different values for the same slot today ([Fact slots](slots.md)) |
+| `ended_in_use` | warning | A document with nothing in force since it expired, that documents in force still link to |
+
+The last three read the timeline as it stands today, by the ledger's clock.
 
 `lint(scope)` checks the global documents and lines plus that scope's own;
 `document=` checks one document, `rules=` runs only the rules named (or

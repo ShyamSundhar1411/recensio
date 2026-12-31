@@ -67,6 +67,71 @@ async def test_bisect_answer_over_valid_and_known_time():
         await tools.bisect_answer("x")
 
 
+async def test_lint_timeline_reports_findings():
+    ledger, doc, v1, v2 = await manual_ledger()
+    tools = RecensioTools(ledger)
+    clean = await tools.lint_timeline()
+    assert clean["findings"] == [] and "hint" not in clean
+    assert clean["counts"] == {"error": 0, "warning": 0, "info": 0}
+    assert "never_in_force" in clean["rules"]
+    await ledger.ingest(
+        doc.id,
+        "Backups run twice a day.\nRestore tests run monthly.",
+        effective_from=D(2025, 6, 1),
+        parent=v1.id,
+        branch=True,
+    )
+    await ledger.withdraw(v1.id, "wrong", cascade=True)
+    out = await tools.lint_timeline(document="manual")
+    assert out["document"]["key"] == "manual"
+    assert out["counts"] == {"error": 1, "warning": 0, "info": 0}
+    (f,) = out["findings"]
+    assert f["rule"] == "pin_on_withdrawn" and f["severity"] == "error"
+    assert f["versions"] == [{"id": v1.id, "number": 1}]
+    assert "audit 2025-Q1" in f["message"] and f["hint"]
+    only = await tools.lint_timeline(rules=["stale_draft"])
+    assert only["rules"] == ["stale_draft"] and only["findings"] == []
+    with pytest.raises(ValueError, match="unknown lint rule"):
+        await tools.lint_timeline(rules=["nope"])
+
+
+async def test_search_over_a_date_range():
+    ledger, doc, v1, v2 = await manual_ledger()
+    tools = RecensioTools(ledger)
+    out = await tools.search(
+        "backups", start_date="2025-01-01", end_date="2025-12-31", k=1
+    )
+    assert (out["start_date"], out["end_date"]) == ("2025-01-01", "2025-12-31")
+    (lineage,) = out["lineages"]
+    assert lineage["document_key"] == "manual"
+    assert [
+        (r["text"], r["valid_from"], r["valid_to"]) for r in lineage["records"]
+    ] == [
+        ("Backups run nightly.", "2025-01-01", "2025-06-01"),
+        ("Backups run hourly.", "2025-06-01", None),
+    ]
+    # the end date is inclusive: a range ending the day v2 took effect has it
+    edge = await tools.search(
+        "backups", start_date="2025-05-01", end_date="2025-06-01", k=1
+    )
+    assert len(edge["lineages"][0]["records"]) == 2
+    before = await tools.search(
+        "backups", start_date="2025-05-01", end_date="2025-05-31", k=1
+    )
+    assert len(before["lineages"][0]["records"]) == 1
+    with pytest.raises(ToolInputError, match="both"):
+        await tools.search("backups", start_date="2025-01-01")
+    with pytest.raises(ToolInputError, match="before"):
+        await tools.search("backups", start_date="2025-02-01", end_date="2025-01-01")
+    with pytest.raises(ToolInputError, match="not both"):
+        await tools.search(
+            "backups",
+            as_of="2025-03-01",
+            start_date="2025-01-01",
+            end_date="2025-02-01",
+        )
+
+
 async def test_handlers_answer_by_date():
     ledger, doc, _, _ = await manual_ledger()
     tools = RecensioTools(ledger)

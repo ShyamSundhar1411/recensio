@@ -150,6 +150,7 @@ async def test_call_round_trips_every_read_tool():
         "diff_versions": {"document": "manual", "from_version": 1, "to_version": "v2"},
         "what_changed": {"since_date": "2025-05-01", "until_date": "2025-12-31"},
         "bisect_answer": {"document": "manual", "contains": "backups"},
+        "lint_timeline": {"document": "manual"},
         "impact": {"document": "manual", "version": 2},
         "attest": {"query": "backups", "as_of": "2025-07-01", "k": 1},
     }

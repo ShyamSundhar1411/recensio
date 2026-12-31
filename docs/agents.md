@@ -83,12 +83,13 @@ server.run()   # stdio
 
 | Tool | Use it to |
 |---|---|
-| `search(query, as_of?, known_at?, k?, scope?)` | find passages in force on a date, with version, dates, why and paths |
+| `search(query, as_of?, known_at?, k?, scope?, start_date?, end_date?)` | find passages in force on a date, with version, dates, why and paths; or, with both range dates, everything in force within the range, grouped by lineage |
 | `resolve_document(document, as_of?, known_at?)` | read a whole document as it stood on a date |
 | `document_history(document)` | list versions, dates, statuses and pins |
 | `diff_versions(document, from_version, to_version)` | see what changed between two versions (ids or numbers) |
 | `what_changed(since_date, until_date?, scope?, by?)` | list changes in force (or published) in a date range |
 | `bisect_answer(contains, document? or query?, over?, since?, until?)` | find when an answer started or stopped containing a text, and which version did it |
+| `lint_timeline(document?, scope?, rules?)` | check timelines for same-date versions where neither corrects the other, versions that never applied, pins on withdrawn versions and stale drafts |
 | `impact(document, version, saved_queries?)` | analyse a draft before publishing it |
 | `attest(query, as_of?, ...)` | search and return a signed-if-keyed evidence bundle |
 | `ingest`, `publish_ops`, `withdraw` | write tools, only with `read_only=False` |

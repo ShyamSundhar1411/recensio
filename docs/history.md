@@ -1,6 +1,6 @@
 # History and integrity
 
-> Prove the history was not rewritten, find where an answer changed, and see how a document changed over a period.
+> Prove the history was not rewritten, find where an answer changed, and see how a document changed over a period, and check the timeline for problems.
 
 [← Home](index.md)
 
@@ -167,3 +167,86 @@ for r in top.records:
 2026-01-01 2026-02-01 | Standard plan: 10 EUR per month.
 2026-02-01 None | Standard plan: 12 EUR per month.
 ```
+
+## Check the timeline
+
+`lint` checks the timeline of every document a scope sees for problems that
+resolve answers around without a word. Say an invoice run pinned the April
+price before it was withdrawn, and a support change in force from 1 March
+was recorded from v2 instead of from the merge, the head:
+
+```python
+await ledger.pin(oops.id, "April invoices used it", ref="inv-2026-04")
+v6 = await ledger.ingest(
+    doc.id,
+    "Standard plan: 10 EUR per month.\n\nSupport: email, chat and phone.",
+    effective_from=date(2026, 3, 1), parent=v2.id, branch=True,
+)
+for f in await ledger.lint():
+    print(f.severity.value, f.rule.value, "|", f.message)
+    print("  fix:", f.hint)
+```
+
+```text
+error pin_on_withdrawn | The pin 'April invoices used it' (inv-2026-04) relies on v5 of 'pricing', withdrawn on 2026-01-11: typo in the price.
+  fix: Re-check the decision against the version in force now on the same date, and pin that version.
+warning same_effective_date | v4 and v6 of 'pricing' are both in force from 2026-03-01 and neither descends from the other. v6 wins (published later), so v4 does not apply on any date from 2026-03-01, as known now.
+  fix: If v6 replaces v4, record it as an edit of it (parent=v4); if both should apply, merge them; if one is a mistake, withdraw it.
+```
+
+The second finding matters: v6 was built on v2, so from 1 March the
+February price rise is gone again.
+
+```python
+print((await ledger.resolve("pricing", date(2026, 3, 15))).text)
+```
+
+```text
+Standard plan: 10 EUR per month.
+Support: email, chat and phone.
+```
+
+Each `Finding` carries its `rule` (a `LintRule`), a `severity` (a
+`Severity`: error, warning or info), the document keys and version ids
+involved, a `message` and a fix `hint`. Errors come first. The rules:
+
+| Rule | Severity | Finds |
+|---|---|---|
+| `same_effective_date` | warning | Two live versions of one line (global, or one scope's overlay) in force from the same date, where neither descends from the other. Resolve takes the one published later (then the higher number), so the other never applies from that date on |
+| `never_in_force` | warning | A live version resolve never chooses, on any date, at any moment since it was published. A ledger never writes one itself (a later publish always wins on its own date), so this finds histories that were imported, or written by processes whose clocks disagree |
+| `pin_on_withdrawn` | error | A pin on a version that was later withdrawn: a decision rests on text that should never have applied |
+| `stale_draft` | info | A draft older than the retention policy keeps drafts (`RetentionPolicy.drafts_after_days`, 30 by default), which compaction removes; pinned drafts are left out |
+
+`lint(scope)` checks the global documents and lines plus that scope's own;
+`document=` checks one document, `rules=` runs only the rules named (or
+given as instances or classes), and `policy=` sets the retention policy.
+
+Rules are a registry, like telemetry backends. Subclass `TimelineRule`, set
+a `name` and a `severity`, and yield findings from `check`. Pass it in
+`rules=`, or register it with `register_rule(NoteRequired)`, after which its
+name works too and `lint` runs it with the others by default:
+
+```python
+from recensio.lint import Severity, TimelineRule
+
+
+class NoteRequired(TimelineRule):
+    name = "note_required"
+    severity = Severity.INFO
+
+    async def check(self, ctx):
+        for v in ctx.versions.values():
+            if v.is_live and not v.note:
+                yield ctx.finding(self, [v], f"v{v.number} of {ctx.document.key!r} has no note", "Say why it changed.")
+
+
+for f in await ledger.lint(rules=[NoteRequired]):
+    print(f.message)
+```
+
+```text
+v2 of 'pricing' has no note
+v6 of 'pricing' has no note
+```
+
+Agents get the same as the MCP tool `lint_timeline`.

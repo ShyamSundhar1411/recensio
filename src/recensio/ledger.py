@@ -58,6 +58,8 @@ from recensio.lifecycle import (
     status_of,
     transition,
 )
+from recensio.lint import Finding, TimelineRule
+from recensio.lint import lint as lint_timeline
 from recensio.logging import log_extra
 from recensio.model import (
     Diff,
@@ -1808,7 +1810,7 @@ class Ledger:
                 children[p].append(v.id)
         squash_cut = now - timedelta(days=policy.squash_after_days)
         withdrawn_cut = now - timedelta(days=policy.withdrawn_after_days)
-        draft_cut = now - timedelta(days=policy.drafts_after_days)
+        draft_cut = policy.drafts_before(now)
 
         def stale_invisible(v: Version) -> bool:
             if is_draft(v):
@@ -2301,6 +2303,31 @@ class Ledger:
             known_at=known_at,
             as_of=as_of,
             exhaustive=exhaustive,
+        )
+
+    @traced(
+        "recensio.lint",
+        attrs=lambda self, scope=None, **kw: {
+            "scope": scope,
+            "document": kw.get("document"),
+        },
+        result=lambda out: {"findings": len(out)},
+    )
+    async def lint(
+        self,
+        scope: str | None = None,
+        *,
+        document: str | None = None,
+        rules: Iterable[str | TimelineRule | type[TimelineRule]] | None = None,
+        policy: RetentionPolicy | None = None,
+    ) -> list[Finding]:
+        """Check the timeline of every document `scope` sees (or one
+        `document`): same-date versions where neither corrects the other,
+        versions that never apply, pins on withdrawn versions, drafts older
+        than `policy` keeps them. `rules` are names, instances or classes;
+        default every registered rule. Errors first. See `recensio.lint`."""
+        return await lint_timeline(
+            self, scope, document=document, rules=rules, policy=policy
         )
 
     # -- the hash chain -------------------------------------------------------------

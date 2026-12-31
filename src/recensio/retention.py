@@ -18,6 +18,7 @@ Pinned versions (a decision relied on them) are never squashed or removed,
 and compaction never changes what resolve(date) returns, for any date.
 """
 
+from datetime import datetime, timedelta
 from typing import Callable
 
 from pydantic import BaseModel, Field
@@ -37,6 +38,10 @@ class RetentionPolicy(BaseModel):
     retire_idle_days: int = Field(
         90, description="...if not retrieved or cited in this many days"
     )
+
+    def drafts_before(self, now: datetime) -> datetime:
+        """Drafts recorded at or before this moment are old enough to remove."""
+        return now - timedelta(days=self.drafts_after_days)
 
 
 class SquashItem(BaseModel):

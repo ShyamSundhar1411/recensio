@@ -8,7 +8,7 @@ end of that day, UTC) for transaction time (`known_at`).
 """
 
 import inspect
-from datetime import date, datetime, time, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Annotated, Any, Awaitable, Callable, Literal
 
 from pydantic import Field
@@ -18,7 +18,9 @@ from recensio.dag import LedgerError
 from recensio.impact import SavedQuery, impact
 from recensio.ledger import Edit, Ledger, NotFound
 from recensio.lifecycle import is_live
+from recensio.lint import Finding, LintRule, Severity, rule_names
 from recensio.model import Document, Resolution, SegmentView, Version
+from recensio.records import Record
 from recensio.retrieval.embed import Embedder, HashingEmbedder, cosine
 from recensio.retrieval.hit import Hit
 from recensio.retrieval.pipeline import Pipeline
@@ -141,6 +143,20 @@ def hit_json(h: Hit) -> dict[str, Any]:
         "scope": h.scope,
         "why": list(h.why),
         "paths": [list(p) for p in h.paths],
+    }
+
+
+def record_json(r: Record) -> dict[str, Any]:
+    return {
+        "id": r.id,
+        "text": r.text,
+        "document_key": r.document_key,
+        "segment_id": r.segment_id,
+        "version_id": r.version_id,
+        "version_number": r.version_number,
+        "valid_from": _iso(r.valid_from),
+        "valid_to": _iso(r.valid_to),
+        "scope": r.scope,
     }
 
 
@@ -279,12 +295,40 @@ class RecensioTools:
 
     async def search(
         self,
-        query: Annotated[str, Field(description="What to look for: words, ids, codes")],
+        query: Annotated[
+            str,
+            Field(
+                description=(
+                    "What to look for: words, ids, codes. Each hit says why it was "
+                    "found (exact, lexical, dense, graph); graph hits carry the "
+                    "path of relations that reached them."
+                )
+            ),
+        ],
         as_of: AsOfArg = None,
         known_at: KnownAtArg = None,
         k: Annotated[int, Field(ge=1, le=50, description="How many hits")] = 8,
         scope: ScopeArg = None,
+        start_date: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "YYYY-MM-DD: search everything in force at some point from this "
+                    "date to end_date (give both, and no as_of). Results come as "
+                    "lineages instead of hits: a passage and what took its place, "
+                    "oldest first, each with its validity dates."
+                )
+            ),
+        ] = None,
+        end_date: Annotated[
+            str | None,
+            Field(description="YYYY-MM-DD, inclusive end of the start_date range"),
+        ] = None,
     ) -> dict[str, Any]:
+        if start_date or end_date:
+            return await self._search_range(
+                query, as_of, known_at, k, scope, start_date, end_date
+            )
         on = parse_date(as_of, "as_of") or self.today()
         known = parse_datetime(known_at, "known_at")
         use = await self.scope(scope)
@@ -304,6 +348,47 @@ class RecensioTools:
                 out.update(searched)
                 return out
         return await self._hinted(out, not hits, use)
+
+    async def _search_range(
+        self,
+        query: str,
+        as_of: str | None,
+        known_at: str | None,
+        k: int,
+        scope: str | None,
+        start_date: str | None,
+        end_date: str | None,
+    ) -> dict[str, Any]:
+        start = parse_date(start_date, "start_date")
+        end = parse_date(end_date, "end_date")
+        if start is None or end is None:
+            raise ToolInputError("a date range needs both start_date and end_date")
+        if end < start:
+            raise ToolInputError("end_date is before start_date")
+        if as_of:
+            raise ToolInputError("give as_of or a start_date/end_date range, not both")
+        known = parse_datetime(known_at, "known_at")
+        use = await self.scope(scope)
+        lineages = await self.ledger.search_range(
+            query, start, end + timedelta(days=1), k, scope=use, known_at=known
+        )
+        out: dict[str, Any] = {
+            "query": query,
+            "start_date": start.isoformat(),
+            "end_date": end.isoformat(),
+            "known_at": _iso(known),
+            "scope": use,
+            "lineages": [
+                {
+                    "document_id": li.document_id,
+                    "document_key": li.document_key,
+                    "score": round(li.score, 6),
+                    "records": [record_json(r) for r in li.records],
+                }
+                for li in lineages
+            ],
+        }
+        return await self._hinted(out, not lineages, use)
 
     async def _every_scope(
         self, query: str, k: int, on: date, known: datetime | None
@@ -450,7 +535,8 @@ class RecensioTools:
             Field(
                 description=(
                     "YYYY-MM-DD: only documents with a version that came into force "
-                    "on or after this date (and on or before effective_until)"
+                    "on or after this date (and on or before effective_until), "
+                    "e.g. the release notes of a period"
                 )
             ),
         ] = None,
@@ -458,7 +544,9 @@ class RecensioTools:
             str | None,
             Field(description="YYYY-MM-DD, inclusive end of that range"),
         ] = None,
-        limit: Annotated[int, Field(ge=1, le=500, description="Page size")] = 50,
+        limit: Annotated[
+            int, Field(ge=1, le=500, description="Page size (with offset)")
+        ] = 50,
         offset: Annotated[int, Field(ge=0, description="Documents to skip")] = 0,
     ) -> dict[str, Any]:
         since = parse_date(effective_since, "effective_since")
@@ -565,7 +653,9 @@ class RecensioTools:
             Field(
                 description=(
                     "Text to look for in the answer (case-insensitive). The bisect "
-                    "finds where its presence changes."
+                    "finds where its presence changes; each flip carries the "
+                    "versions on each side (author, note) and, for a document, the "
+                    "text added and removed."
                 )
             ),
         ],
@@ -672,6 +762,58 @@ class RecensioTools:
         }
         return await self._hinted(out, not result.points, use)
 
+    async def lint_timeline(
+        self,
+        document: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Document id or key to check. Omitted: every document the "
+                    "scope sees."
+                )
+            ),
+        ] = None,
+        scope: ScopeArg = None,
+        rules: Annotated[
+            list[str] | None,
+            Field(
+                description=(
+                    "Rules to run, by name. Omitted: all. Built in: "
+                    + ", ".join(r.value for r in LintRule)
+                    + ". Each finding has a severity (error, warning, info), the "
+                    "versions involved, what it does to answers and a fix hint."
+                )
+            ),
+        ] = None,
+    ) -> dict[str, Any]:
+        use = await self.scope(scope)
+        doc = await self.document(document, use) if document is not None else None
+        findings = await self.ledger.lint(
+            use, document=doc.id if doc else None, rules=rules
+        )
+        counts = {s.value: 0 for s in Severity}
+        for f in findings:
+            counts[f.severity.value] += 1
+        out = {
+            "document": document_json(doc) if doc else None,
+            "scope": use,
+            "rules": list(rules) if rules is not None else list(rule_names()),
+            "counts": counts,
+            "findings": [await self._finding_json(f) for f in findings],
+        }
+        return await self._hinted(out, not findings, use)
+
+    async def _finding_json(self, f: Finding) -> dict[str, Any]:
+        versions = [await self.ledger.get_version(v) for v in f.versions]
+        return {
+            "rule": str(f.rule),
+            "severity": f.severity.value,
+            "documents": list(f.documents),
+            "versions": [{"id": v.id, "number": v.number} for v in versions],
+            "message": f.message,
+            "hint": f.hint,
+        }
+
     @staticmethod
     def _events(v: Version, by: str, start: date, end: date) -> list[tuple[str, date]]:
         if by == "effective":
@@ -715,7 +857,18 @@ class RecensioTools:
                 )
             ),
         ] = None,
-        hops: Annotated[int, Field(ge=0, le=3, description="Graph walk depth")] = 2,
+        hops: Annotated[
+            int,
+            Field(
+                ge=0,
+                le=3,
+                description=(
+                    "Graph walk depth: related rules and passages this many hops "
+                    "away, as of the version's effective date. Pinned decisions "
+                    "come with their reasons and references, to re-check."
+                ),
+            ),
+        ] = 2,
         k: Annotated[int, Field(ge=1, le=20, description="Top-k per saved query")] = 5,
         scope: ScopeArg = None,
     ) -> dict[str, Any]:
@@ -745,7 +898,11 @@ class RecensioTools:
         subject: Annotated[
             str | None,
             Field(
-                description="What the evidence is for: a case, ticket or decision id"
+                description=(
+                    "What the evidence is for: a case, ticket or decision id. Store "
+                    "the bundle with that decision, so the text relied on can be "
+                    "verified later."
+                )
             ),
         ] = None,
     ) -> dict[str, Any]:
@@ -781,13 +938,21 @@ class RecensioTools:
         title: Annotated[
             str | None,
             Field(
-                description="Creates the document under this title if it does not exist"
+                description=(
+                    "Creates the document under this title if it does not exist"
+                )
             ),
         ] = None,
         note: Annotated[str, Field(description="Why it changed")] = "",
         source: Annotated[str, Field(description="Where the text came from")] = "",
         draft: Annotated[
-            bool, Field(description="Store as a draft (not in force until published)")
+            bool,
+            Field(
+                description=(
+                    "Store as a draft (not in force until published), to stage a "
+                    "change for review with impact"
+                )
+            ),
         ] = False,
         scope: ScopeArg = None,
     ) -> dict[str, Any]:
@@ -849,7 +1014,11 @@ class RecensioTools:
         ] = None,
         draft_version: Annotated[
             str | None,
-            Field(description="Publish this existing draft instead (send no ops)"),
+            Field(
+                description=(
+                    "Publish this existing draft instead (send no ops): id or number"
+                )
+            ),
         ] = None,
         note: Annotated[str, Field(description="Why it changed")] = "",
         draft: Annotated[
@@ -902,7 +1071,13 @@ class RecensioTools:
             str | None, Field(description="Document id or key, to use a version number")
         ] = None,
         cascade: Annotated[
-            bool, Field(description="Also withdraw later versions built on it")
+            bool,
+            Field(
+                description=(
+                    "Also withdraw later versions built on it; without it, a "
+                    "version with live later versions is refused"
+                )
+            ),
         ] = False,
         scope: ScopeArg = None,
     ) -> dict[str, Any]:
@@ -937,96 +1112,80 @@ scope, kind, key prefix or the dates versions came into force), and
 
 DESCRIPTIONS = {
     "search": (
-        "Find the passages in force on a date. Use this first for any question "
-        "the knowledge base may answer. Pass as_of = the date of the case or "
-        "event in question (it defaults to today, which is wrong for past or "
-        "future cases). Each hit carries its document, version number, the dates "
-        "it is valid between (valid_to null = still in force), its scope, why it was found "
-        "(exact, lexical, dense, graph) and, for graph hits, the path of "
-        "relations that reached it."
+        "Find passages in force on a date (as_of) or within a range (start_date "
+        "to end_date). Use it first for any question. Hits carry document, "
+        "version, validity dates (valid_to null: still in force), scope and why "
+        "they matched."
     ),
     "list_scopes": (
-        "List the scopes (tenants, teams, collections) documents belong to, with "
-        "how many documents each has, and how many documents are unscoped "
-        "(visible from every scope). Documents in a scope are only found when "
-        "that scope is passed."
+        "List the scopes (tenants, teams) documents belong to, with document "
+        "counts, and how many documents are unscoped (seen from every scope). "
+        "Scoped documents are found only when their scope is passed."
     ),
     "list_documents": (
-        "Browse the documents visible in a scope: key, title, kind, number of "
-        "versions and the date the latest one came into force. Filter by kind, "
-        "key prefix, or effective_since/effective_until (documents with a version "
-        "that came into force in that range, e.g. release notes of a period); "
-        "page with limit and offset. Use it to find documents by name or date "
-        "rather than by content (that is search)."
+        "Browse documents by name, kind or date rather than content: key, title, "
+        "kind, version count and when the latest version came into force. Filter "
+        "and page with the parameters."
     ),
     "resolve_document": (
-        "Get the full text of one document as it stood on a date: the version in "
-        "force on as_of, segment by segment, with the version each segment dates "
-        "from. Use it when you know which document governs and need its exact "
-        "wording, or to quote a whole clause in context. found=false means no "
-        "version was in force yet on that date."
+        "Get one document's full text in force on as_of, segment by segment, "
+        "with the version each segment dates from. Use it for the exact wording "
+        "of a known document. found=false: nothing was in force yet."
     ),
     "document_history": (
-        "List every version of a document: number, effective_from (when it comes "
-        "into force), published_at (when it was recorded), status (draft, "
-        "published, withdrawn), notes and change counts, plus pins (decisions "
-        "that relied on a version). Use it to see how a rule evolved or to find "
-        "the version numbers to diff."
+        "List every version of a document (number, effective_from, published_at, "
+        "status, note, change counts) and its pins, the decisions that relied on "
+        "a version. Use it to see how a rule evolved or find numbers to diff."
     ),
     "diff_versions": (
         "Show what changed between two versions of a document: segments added, "
-        "removed and moved. Versions can be given by number (2, v3) or id. Use it "
-        "to explain how a rule changed between two dates; get the numbers from "
-        "document_history."
+        "removed and moved. Use it to explain how a rule changed between two "
+        "dates; get the version numbers from document_history."
     ),
     "what_changed": (
-        "List the changes across all documents in a date range. by='effective' "
-        "(default): versions that came into force between since_date and "
-        "until_date. by='published': versions recorded or withdrawn in that range, "
-        "which catches late or backdated corrections. Use it to answer 'what is "
-        "new since ...' or to review changes before acting on recent cases."
+        "List the changes across all documents in a date range: versions that "
+        "came into force, or, with by='published', that were recorded or "
+        "withdrawn (late or backdated corrections). Use it for 'what is new "
+        "since ...'."
     ),
     "bisect_answer": (
-        "Find when an answer changed: the first change point where the text "
-        "`contains` appears in, or disappears from, a document's text in force "
-        "(document=) or a search's hits (query=). over='valid' walks the dates "
-        "the text in force changes; over='known' walks the moments the ledger "
-        "learned of changes, for the text in force on as_of, which finds a late "
-        "or backdated correction. Each flip names the versions on each side, "
-        "with their authors and notes, and for a document the text added and "
-        "removed."
+        "Find when an answer changed: the first point where `contains` appears "
+        "in or leaves a document's text (document=) or a search's hits "
+        "(query=), over valid or known time. Flips name the versions on each "
+        "side."
+    ),
+    "lint_timeline": (
+        "Check documents' timelines for problems resolve hides: same-date versions "
+        "where neither corrects the other, versions that never applied, pins on "
+        "withdrawn versions, stale drafts. Each finding has a severity and a fix "
+        "hint."
     ),
     "impact": (
-        "Before publishing a draft (or to review a version), analyse what it "
-        "would affect: segments changed, entities whose definitions change, "
-        "related rules and passages one or two hops away in the knowledge graph "
-        "as of its effective date, pinned decisions it would supersede (with "
-        "their reasons and references, to re-check), and, for any saved_queries, "
-        "whether their top results change between the day before and the day it "
-        "takes effect. Read-only."
+        "Before publishing a draft (or to review a version), see what it would "
+        "affect: segments, entities, related rules in the knowledge graph, pinned "
+        "decisions it would supersede, and saved_queries whose top results "
+        "change. Read-only."
     ),
     "attest": (
-        "Search like `search`, and return an evidence bundle: the exact passages "
-        "with sha256 hashes, their document, version and validity dates, the "
-        "as_of and known_at used, and a digest over all of it (signed if the "
-        "server has a key). Use it when an answer must be auditable: store the "
-        "bundle with the decision so the text relied on can be verified later."
+        "Search like `search` and return an evidence bundle: the exact passages "
+        "with sha256 hashes, versions, validity dates, as_of and known_at, and "
+        "a digest (signed if the server has a key). Use it when an answer must "
+        "be auditable."
     ),
     "ingest": (
-        "Record a revised full text of a document as a new version, in force "
-        "from effective_from. Only the changed segments are stored; identical "
-        "text records nothing (unchanged=true). Pass a title to create a new "
-        "document. Use draft=true to stage a change for review (see impact)."
+        "Record a revised full text of a document as a new version, in force from "
+        "effective_from. Only the changed segments are stored; identical text "
+        "records nothing (unchanged=true)."
     ),
     "publish_ops": (
         "Apply precise edits (add, remove, edit segments by id, as returned by "
         "resolve_document) as a new version in force from effective_from, or "
-        "publish an existing draft by passing draft_version and no ops."
+        "publish an existing draft with draft_version."
     ),
     "withdraw": (
         "Withdraw a version that should never have applied: it stops resolving "
-        "from now on (asking with an earlier known_at still sees it). Versions "
-        "built on it are refused unless cascade=true. This does not delete history."
+        "from now on (an earlier known_at still sees it). This does not delete "
+        "history."
     ),
 }
 
@@ -1040,6 +1199,7 @@ READ_TOOLS = (
     "diff_versions",
     "what_changed",
     "bisect_answer",
+    "lint_timeline",
     "impact",
     "attest",
 )

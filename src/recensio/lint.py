@@ -11,6 +11,12 @@ it. The built-in rules (`LintRule`):
 | `never_in_force` | warning | a live version that resolve never chooses, on any date, at any moment since it was published (only in imported histories, or ones written with clocks that disagree) |
 | `pin_on_withdrawn` | error | a decision pinned a version that was later withdrawn |
 | `stale_draft` | info | a draft older than the retention policy's `drafts_after_days`, which compaction removes |
+| `stale_link` | warning | a link pinned to a version of its target that is no longer the one in force today |
+| `slot_conflict` | warning | a document and a document it links to give different values for the same slot today |
+| `ended_in_use` | warning | a document with nothing in force since it expired, that documents in force still link to |
+
+The link, slot and expiry rules read the timeline as it stands today (the
+ledger's clock) in the linted scope.
 
 Rules are a registry, like telemetry backends: subclass `TimelineRule`
 and either pass an instance to `lint(rules=[...])` or register it under a
@@ -34,9 +40,10 @@ from datetime import date, datetime
 from enum import Enum
 from typing import TYPE_CHECKING, Any, AsyncIterator, Iterable, Sequence
 
-from recensio.dag import ancestors
+from recensio.dag import LedgerError, ancestors
 from recensio.lifecycle import is_draft, is_live
-from recensio.model import Document, Pin, Version
+from recensio.links import StaleLink as _Stale
+from recensio.model import Document, Pin, Slot, Version
 from recensio.resolve import boundaries, choose, precedence
 from recensio.retention import RetentionPolicy
 
@@ -49,9 +56,12 @@ __all__ = [
     "LintRule",
     "NeverInForce",
     "PinOnWithdrawn",
+    "EndedInUse",
     "SameEffectiveDate",
     "Severity",
+    "SlotConflict",
     "StaleDraft",
+    "StaleLink",
     "TimelineRule",
     "get_rule",
     "lint",
@@ -69,6 +79,9 @@ class LintRule(str, Enum):
     NEVER_IN_FORCE = "never_in_force"
     PIN_ON_WITHDRAWN = "pin_on_withdrawn"
     STALE_DRAFT = "stale_draft"
+    STALE_LINK = "stale_link"
+    SLOT_CONFLICT = "slot_conflict"
+    ENDED_IN_USE = "ended_in_use"
 
     def __str__(self) -> str:
         return self.value
@@ -307,6 +320,120 @@ class StaleDraft(TimelineRule):
             )
 
 
+def _slot_text(s: Slot) -> str:
+    return f"{s.value} {s.unit}" if s.unit else str(s.value)
+
+
+class StaleLink(TimelineRule):
+    """A link in force today pinned to a version of its target that is no
+    longer the one in force: the document was written against text that has
+    since changed (`ledger.stale`)."""
+
+    name = LintRule.STALE_LINK
+    severity = Severity.WARNING
+
+    def __init__(self) -> None:
+        self._stale: dict[tuple, dict[str, list[_Stale]]] = {}
+
+    async def check(self, ctx: LintContext) -> AsyncIterator[Finding]:
+        today = ctx.now.date()
+        key = (ctx.scope, today)
+        if key not in self._stale:  # one pass over the ledger per lint run
+            by_doc: dict[str, list[_Stale]] = {}
+            for s in await ctx.ledger.stale(today, ctx.scope):
+                by_doc.setdefault(s.document_id, []).append(s)
+            self._stale[key] = by_doc
+        for s in self._stale[key].get(ctx.document.id, []):
+            pinned = ctx.versions.get(s.version_id)
+            now = (
+                f"v{s.target_version_number} is in force instead"
+                if s.target_version_number is not None
+                else "nothing of it is in force"
+            )
+            yield ctx.finding(
+                self,
+                [pinned] if pinned else [],
+                f"{ctx.document.key!r} v{s.version_number} links to "
+                f"{s.link.target!r} ({s.link.relation}) pinned to the version it "
+                f"was written against, but on {today.isoformat()} {now}.",
+                f"Check {ctx.document.key!r} against {s.link.target!r} as it is "
+                "now, then repin the link with set_links; or unpin it if it "
+                "should follow whatever is in force.",
+            )
+
+
+class SlotConflict(TimelineRule):
+    """A document and a document it links to (in force today) with a slot of
+    the same name and different values: one of them is out of date, or the
+    two documents disagree on a fact."""
+
+    name = LintRule.SLOT_CONFLICT
+    severity = Severity.WARNING
+
+    async def check(self, ctx: LintContext) -> AsyncIterator[Finding]:
+        today = ctx.now.date()
+        choice = choose(ctx.versions, today, ctx.scope)
+        if choice is None or not choice.primary.links:
+            return
+        mine = await ctx.ledger.slots(ctx.document.id, today, ctx.scope)
+        if not mine:
+            return
+        for link in choice.primary.links:
+            try:
+                theirs = await ctx.ledger.slots(link.target, today, ctx.scope)
+            except LedgerError:  # no such document
+                continue
+            for name in sorted(mine.keys() & theirs.keys()):
+                a, b = mine[name], theirs[name]
+                if (a.value, a.unit) == (b.value, b.unit):
+                    continue
+                yield ctx.finding(
+                    self,
+                    [choice.primary],
+                    f"{ctx.document.key!r} says {name} = {_slot_text(a)}, but "
+                    f"{link.target!r}, which it {link.relation}, says "
+                    f"{_slot_text(b)} (on {today.isoformat()}).",
+                    f"If {ctx.document.key!r} should follow {link.target!r}, "
+                    "update or clear its slot with set_slots; if they mean "
+                    "different things, give one of them another name.",
+                )
+
+
+class EndedInUse(TimelineRule):
+    """A document with nothing in force today because its last version
+    expired (`on_expiry="none"`), while documents in force still link to it:
+    they depend on a rule that has ended."""
+
+    name = LintRule.ENDED_IN_USE
+    severity = Severity.WARNING
+
+    async def check(self, ctx: LintContext) -> AsyncIterator[Finding]:
+        today = ctx.now.date()
+        if choose(ctx.versions, today, ctx.scope) is not None:
+            return
+        ended = [
+            v
+            for v in ctx.versions.values()
+            if is_live(v) and v.expires_on is not None and v.expires_on <= today
+        ]
+        if not ended:
+            return
+        last = max(ended, key=lambda v: v.expires_on or today)
+        users = await ctx.ledger.backlinks(ctx.document.id, today, ctx.scope)
+        if not users:
+            return
+        names = ", ".join(sorted({repr(b.document_key) for b in users}))
+        yield ctx.finding(
+            self,
+            [last],
+            f"{ctx.document.key!r} has had nothing in force since {_line(last)} "
+            f"expired on {last.expires_on.isoformat() if last.expires_on else ''}, "
+            f"but {names} still link to it.",
+            "Update or unlink those documents, or extend it with set_expiry if "
+            "it should still apply.",
+        )
+
+
 # -- registry ---------------------------------------------------------------------
 
 _REGISTRY: dict[str, type[TimelineRule] | TimelineRule] = {}
@@ -372,7 +499,15 @@ def resolve_rules(
     return tuple(out)
 
 
-for _cls in (SameEffectiveDate, NeverInForce, PinOnWithdrawn, StaleDraft):
+for _cls in (
+    SameEffectiveDate,
+    NeverInForce,
+    PinOnWithdrawn,
+    StaleDraft,
+    StaleLink,
+    SlotConflict,
+    EndedInUse,
+):
     register_rule(_cls)
 
 

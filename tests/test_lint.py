@@ -281,3 +281,80 @@ async def test_rules_by_instance_or_class():
         register_rule(object, "x")  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="needs a name"):
         register_rule(TimelineRule)
+
+
+async def linked():
+    """An API spec and a runbook written against its v1, both from 2025."""
+    from recensio import Link
+
+    ledger = Ledger(MemoryStore(), segmenter=Lines(), clock=Clock())
+    spec, s1 = await ledger.create_document(
+        "api-spec",
+        "API spec",
+        "Rate limit: 100 a minute.",
+        effective_from=D(2025, 1, 1),
+        slots={"rate_limit": 100},
+    )
+    book, b1 = await ledger.create_document(
+        "runbook",
+        "Runbook",
+        "Page on-call above 100 a minute.",
+        effective_from=D(2025, 1, 1),
+        slots={"rate_limit": 100},
+        links=[Link(target="api-spec", relation="depends_on", pinned_version=s1.id)],
+    )
+    return ledger, spec, s1, book, b1
+
+
+async def test_link_slot_and_expiry_rules_are_quiet_on_a_consistent_ledger():
+    ledger, *_ = await linked()
+    assert await ledger.lint() == []
+
+
+async def test_stale_link_and_slot_conflict_when_the_target_moves_on():
+    ledger, spec, s1, book, b1 = await linked()
+    s2 = await ledger.ingest(
+        spec.id,
+        "Rate limit: 120 a minute.",
+        effective_from=D(2025, 9, 1),
+        slots={"rate_limit": 120},
+    )
+    found = {str(f.rule): f for f in await ledger.lint()}
+    assert set(found) == {"stale_link", "slot_conflict"}
+    stale = found["stale_link"]
+    assert stale.documents == ("runbook",) and stale.versions == (b1.id,)
+    assert "v2 is in force instead" in stale.message
+    conflict = found["slot_conflict"]
+    assert "rate_limit = 100" in conflict.message and "says 120" in conflict.message
+    assert conflict.severity is Severity.WARNING
+    # the runbook catches up: same value, repinned
+    from recensio import Link
+
+    await ledger.ingest(
+        book.id,
+        "Page on-call above 120 a minute.",
+        effective_from=D(2025, 9, 1),
+        slots={"rate_limit": 120},
+        links=[Link(target="api-spec", relation="depends_on", pinned_version=s2.id)],
+    )
+    assert await ledger.lint() == []
+
+
+async def test_ended_in_use_when_a_linked_rule_expires():
+    ledger, spec, s1, book, b1 = await linked()
+    await ledger.set_expiry("api-spec", D(2025, 6, 1), on_expiry="none")
+    found = await ledger.lint(rules=["ended_in_use"])
+    [f] = found
+    assert f.documents == ("api-spec",)
+    assert "nothing in force since" in f.message and "'runbook'" in f.message
+    # with the fallback, an earlier version shows through: nothing has ended
+    ledger2, spec2, *_ = await linked()
+    await ledger2.ingest(
+        spec2.id, "Rate limit: 150 a minute.", effective_from=D(2025, 3, 1)
+    )
+    await ledger2.set_expiry("api-spec", D(2025, 6, 1))
+    assert await ledger2.lint(rules=["ended_in_use"]) == []
+    # with nothing earlier to fall back to, it has ended even so
+    ledger3, *_ = await linked()
+    await ledger3.set_expiry("api-spec", D(2025, 6, 1))
+    assert rules_of(await ledger3.lint(rules=["ended_in_use"])) == ["ended_in_use"]

@@ -19,7 +19,7 @@ from recensio.impact import SavedQuery, impact
 from recensio.ledger import Edit, Ledger, NotFound
 from recensio.lifecycle import is_live
 from recensio.lint import Finding, LintRule, Severity, rule_names
-from recensio.model import Document, Resolution, SegmentView, Version
+from recensio.model import Document, Resolution, SegmentView, Slot, Version
 from recensio.records import Record
 from recensio.retrieval.embed import Embedder, HashingEmbedder, cosine
 from recensio.retrieval.hit import Hit
@@ -122,7 +122,15 @@ def version_json(v: Version) -> dict[str, Any]:
         "moved": v.moved,
         "withdrawn_at": _iso(v.withdrawn_at),
         "withdrawn_reason": v.withdrawn_reason,
+        "expires_on": _iso(v.expires_on),
+        "on_expiry": v.on_expiry,
+        "links": [link.model_dump(mode="json") for link in v.links],
+        "slots": [slot_json(x) for x in v.slots],
     }
+
+
+def slot_json(s: Slot) -> dict[str, Any]:
+    return s.model_dump(mode="json")
 
 
 def hit_json(h: Hit) -> dict[str, Any]:
@@ -143,6 +151,7 @@ def hit_json(h: Hit) -> dict[str, Any]:
         "scope": h.scope,
         "why": list(h.why),
         "paths": [list(p) for p in h.paths],
+        "slot": slot_json(h.slot) if h.slot else None,
     }
 
 
@@ -455,7 +464,82 @@ class RecensioTools:
                 "known_at": _iso(known),
                 "reason": f"no version of {document!r} was in force on {on.isoformat()}",
             }
-        return resolution_json(r)
+        slots = await self.ledger.slots(document, on, use, known)
+        return {**resolution_json(r), "slots": [slot_json(x) for x in slots.values()]}
+
+    async def get_slots(
+        self,
+        document: DocumentRef,
+        names: Annotated[
+            list[str] | None,
+            Field(description="Slot names to read. Omitted: every slot in force."),
+        ] = None,
+        as_of: AsOfArg = None,
+        known_at: KnownAtArg = None,
+        scope: ScopeArg = None,
+    ) -> dict[str, Any]:
+        on = parse_date(as_of, "as_of") or self.today()
+        known = parse_datetime(known_at, "known_at")
+        use = await self.scope(scope)
+        doc = await self.document(document, use)
+        slots = await self.ledger.slots(doc.id, on, use, known)
+        missing = [n for n in names or () if n not in slots]
+        out = {
+            "document": document_json(doc),
+            "as_of": on.isoformat(),
+            "known_at": _iso(known),
+            "slots": [
+                slot_json(x) for n, x in slots.items() if names is None or n in names
+            ],
+            "missing": missing,
+        }
+        if missing:
+            out["hint"] = (
+                "No slot by that name is in force on that date. Slots in force: "
+                + (", ".join(slots) or "none")
+                + ". Try resolve_document for the text."
+            )
+        return out
+
+    async def document_links(
+        self,
+        document: Annotated[
+            str | None,
+            Field(
+                description=(
+                    "Document id or key: its links and backlinks. Omitted: the "
+                    "stale links of every document."
+                )
+            ),
+        ] = None,
+        as_of: AsOfArg = None,
+        known_at: KnownAtArg = None,
+        scope: ScopeArg = None,
+    ) -> dict[str, Any]:
+        on = parse_date(as_of, "as_of") or self.today()
+        known = parse_datetime(known_at, "known_at")
+        use = await self.scope(scope)
+        stale = await self.ledger.stale(on, use, known)
+        out: dict[str, Any] = {"as_of": on.isoformat(), "known_at": _iso(known)}
+        if document is None:
+            out["stale"] = [x.model_dump(mode="json") for x in stale]
+            return out
+        doc = await self.document(document, use)
+        out["document"] = document_json(doc)
+        out["links"] = [
+            x.model_dump(mode="json")
+            for x in await self.ledger.links(doc.id, on, use, known)
+        ]
+        out["backlinks"] = [
+            x.model_dump(mode="json")
+            for x in await self.ledger.backlinks(doc.id, on, use, known)
+        ]
+        out["stale"] = [
+            x.model_dump(mode="json")
+            for x in stale
+            if x.document_id == doc.id or x.link.target == doc.key
+        ]
+        return out
 
     async def document_history(
         self, document: DocumentRef, scope: ScopeArg = None
@@ -509,6 +593,14 @@ class RecensioTools:
             "removed": [segment_json(s) for s in d.removed],
             "moved": [segment_json(s) for s in d.moved],
             "unchanged": d.unchanged,
+            "slots": [
+                {
+                    "name": c.name,
+                    "before": slot_json(c.before) if c.before else None,
+                    "after": slot_json(c.after) if c.after else None,
+                }
+                for c in d.slots
+            ],
         }
 
     async def list_scopes(self) -> dict[str, Any]:
@@ -1103,7 +1195,9 @@ An answer for 28 February and one for 2 March can quote different text.
 late correction, say); leave it out to use everything known now.
 
 Start with `search` (or `resolve_document` when you know the document). Cite
-the version number and validity dates each hit carries. Use `attest` when the
+the version number and validity dates each hit carries. For an exact value (a
+fee, a limit, a number of days) use the slot when there is one: a hit with
+`slot` set, or `get_slots`. Use `attest` when the
 answer must be auditable later. `list_documents` browses what is there (by
 scope, kind, key prefix or the dates versions came into force), and
 `list_scopes` lists the scopes.
@@ -1129,8 +1223,19 @@ DESCRIPTIONS = {
     ),
     "resolve_document": (
         "Get one document's full text in force on as_of, segment by segment, "
-        "with the version each segment dates from. Use it for the exact wording "
-        "of a known document. found=false: nothing was in force yet."
+        "with the version each segment dates from and its slots (exact values). "
+        "Use it for the exact wording of a known document. found=false: nothing "
+        "was in force yet."
+    ),
+    "get_slots": (
+        "Read a document's exact values (slots: a fee, a limit, a window in days) "
+        "in force on as_of, with type and unit. Prefer them to numbers quoted "
+        "in text. Search hits that answered from a slot carry it too."
+    ),
+    "document_links": (
+        "A document's links to other documents and the documents that link to "
+        "it, on as_of; stale ones are pinned to a version no longer in force. "
+        "Without a document: every stale link, to review after a change."
     ),
     "document_history": (
         "List every version of a document (number, effective_from, published_at, "
@@ -1139,7 +1244,7 @@ DESCRIPTIONS = {
     ),
     "diff_versions": (
         "Show what changed between two versions of a document: segments added, "
-        "removed and moved. Use it to explain how a rule changed between two "
+        "removed and moved, and slots changed. Use it to explain how a rule changed between two "
         "dates; get the version numbers from document_history."
     ),
     "what_changed": (
@@ -1195,6 +1300,8 @@ READ_TOOLS = (
     "list_scopes",
     "list_documents",
     "resolve_document",
+    "get_slots",
+    "document_links",
     "document_history",
     "diff_versions",
     "what_changed",

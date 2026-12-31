@@ -670,3 +670,51 @@ async def test_instructions_name_the_scopes():
         assert "2 unscoped documents are visible from every scope" in text
     async with Client(build_server(ledger)) as client:
         assert "Scopes in" not in client.instructions
+
+
+async def test_slots_and_links_over_tools():
+    from recensio import Link
+
+    ledger = Ledger(MemoryStore(), segmenter=Lines())
+    spec, s1 = await ledger.create_document(
+        "spec",
+        "Spec",
+        "Rate limit: 100 a minute.",
+        effective_from=D(2025, 1, 1),
+        slots={"rate_limit": 100},
+    )
+    await ledger.create_document(
+        "runbook",
+        "Runbook",
+        "Page above 100 a minute.",
+        effective_from=D(2025, 1, 1),
+        links=[Link(target="spec", relation="depends_on", pinned_version=s1.id)],
+    )
+    s2 = await ledger.ingest(
+        spec.id,
+        "Rate limit: 120 a minute.",
+        effective_from=D(2025, 6, 1),
+        slots={"rate_limit": 120},
+    )
+    tools = RecensioTools(ledger)
+    got = await tools.get_slots("spec", as_of="2025-03-01")
+    assert [(x["name"], x["value"]) for x in got["slots"]] == [("rate_limit", 100)]
+    missing = await tools.get_slots("spec", names=["fee"], as_of="2025-07-01")
+    assert missing["missing"] == ["fee"] and "rate_limit" in missing["hint"]
+    res = await tools.resolve_document("spec", as_of="2025-07-01")
+    assert res["slots"][0]["value"] == 120 and res["version"]["slots"]
+    diff = await tools.diff_versions("spec", "1", "2")
+    assert [
+        (c["name"], c["before"]["value"], c["after"]["value"]) for c in diff["slots"]
+    ] == [("rate_limit", 100, 120)]
+    [hit, *_] = (await tools.search("rate limit", as_of="2025-07-01"))["hits"]
+    assert hit["slot"]["value"] == 120 and "slot" in hit["why"]
+    before = await tools.document_links("runbook", as_of="2025-03-01")
+    assert before["links"][0]["target"] == "spec" and before["stale"] == []
+    after = await tools.document_links(as_of="2025-07-01")
+    assert [(x["document_key"], x["target_version_id"]) for x in after["stale"]] == [
+        ("runbook", s2.id)
+    ]
+    spec_side = await tools.document_links("spec", as_of="2025-07-01")
+    assert spec_side["backlinks"][0]["document_key"] == "runbook"
+    assert len(spec_side["stale"]) == 1

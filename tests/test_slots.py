@@ -163,7 +163,7 @@ async def test_a_schema_checks_names_types_and_units():
     }
     with pytest.raises(LedgerError, match="not in the schema"):
         await ledger.set_slots("refunds", {"colour": "red"})
-    with pytest.raises(LedgerError, match="not a money"):
+    with pytest.raises(LedgerError, match="is not a valid money"):
         await ledger.set_slots("refunds", {"fee": "cheap"})
     with pytest.raises(LedgerError, match="unit"):
         await ledger.set_slots(
@@ -362,3 +362,49 @@ async def test_change_sets_carry_slot_changes():
     assert [(c.name, c.before.value, c.after.value) for c in seen[0].slots] == [
         ("refund_window_days", 14, 30)
     ]
+
+
+async def test_search_answers_a_slot_question_from_the_slot():
+    extractor = RegexSlotExtractor(
+        {"refund_window_days": SlotPattern(r"refunds within (\d+) days", "duration")}
+    )
+    ledger, clock = make(
+        slot_extractor=extractor, slot_lexicon={"return period": "refund_window_days"}
+    )
+    doc, v1 = await ledger.create_document(
+        "refunds",
+        "Refunds",
+        "Shipping is free.\nRefunds within 30 days.",
+        effective_from=D(2025, 1, 1),
+    )
+    clock.advance()
+    await ledger.ingest(
+        doc.id,
+        "Shipping is free.\nRefunds within 14 days.",
+        effective_from=D(2025, 6, 1),
+    )
+    for q, on, want in (
+        ("what is the refund window?", D(2025, 3, 1), 30),
+        ("what is the refund window?", D(2025, 7, 1), 14),
+        ("how long is the return period", D(2025, 7, 1), 14),
+    ):
+        [top, *_] = await ledger.search(q, 3, as_of=on, track=False)
+        assert top.why[0] == "slot" and top.slot.value == want
+        assert top.text == f"Refunds within {want} days."
+    plain = await ledger.search("shipping", 3, as_of=D(2025, 7, 1), track=False)
+    assert all(h.slot is None for h in plain)
+    off = await ledger.search(
+        "refund window", 3, as_of=D(2025, 7, 1), slots=False, track=False
+    )
+    assert all("slot" not in h.why for h in off)
+
+
+async def test_a_slot_without_a_source_is_a_hit_of_its_own():
+    ledger, clock = make()
+    await policy(ledger, clock)
+    [top, *_] = await ledger.search("fee", 3, as_of=D(2025, 2, 1), track=False)
+    assert (top.id, top.text, top.why) == (
+        "slot:" + top.document_id + ":fee",
+        "fee: 4.90 EUR",
+        ["slot"],
+    )

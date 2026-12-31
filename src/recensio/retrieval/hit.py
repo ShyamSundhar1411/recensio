@@ -5,6 +5,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from recensio.model import Slot
 from recensio.records import PREFIX, Record
 
 
@@ -41,7 +42,7 @@ class Hit(BaseModel):
     score: float = 0.0
     why: list[str] = Field(
         default_factory=list,
-        description='Channels that found it: "exact", "lexical", "dense", "graph", "external"',
+        description='Channels that found it: "slot", "exact", "lexical", "dense", "graph", "external"',
     )
     paths: list[tuple[str, str, str]] = Field(
         default_factory=list, description="Graph paths as (from, relation, to) triples"
@@ -67,6 +68,9 @@ class Hit(BaseModel):
         "", description="Id of the whole record when this hit is a window of it"
     )
     metadata: dict[str, Any] = Field(default_factory=dict)
+    slot: Slot | None = Field(
+        None, description="The exact value, when a slot answered the question"
+    )
 
     @classmethod
     def from_record(cls, record: Record, score: float, channel: str) -> "Hit":

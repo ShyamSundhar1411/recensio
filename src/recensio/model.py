@@ -178,7 +178,7 @@ def _infer(value: Any) -> SlotType:
 
 def _coerce(name: str, value: Any, kind: SlotType) -> Any:
     def bad(why: str = "") -> ValueError:
-        return ValueError(f"slot {name!r}: {value!r} is not a {kind.value}{why}")
+        return ValueError(f"slot {name!r}: {value!r} is not a valid {kind.value}{why}")
 
     if value is None:
         raise bad()

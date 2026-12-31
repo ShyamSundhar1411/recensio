@@ -44,7 +44,7 @@ from recensio.dag import (
 from recensio.defaults import DEFAULTS, Defaults
 from recensio.diff import set_difference
 from recensio.extract import EntityExtractor, Extraction
-from recensio.filters import AsOf, Filter, point_in_time
+from recensio.filters import AsOf, Filter, as_of_for, point_in_time
 from recensio.graph import Edge, edges_for, supersedes_edges
 from recensio.keys import key_between
 from recensio.lifecycle import (
@@ -108,6 +108,7 @@ from recensio.segment import (
 )
 from recensio.slots import (
     SlotExtractor,
+    SlotLexicon,
     SlotSchema,
     apply_slot_changes,
     diff_slots,
@@ -188,6 +189,7 @@ class Ledger:
         defaults: Defaults | None = None,
         slot_schemas: Mapping[str, SlotSchema] | None = None,
         slot_extractor: SlotExtractor | None = None,
+        slot_lexicon: SlotLexicon | Mapping[str, str] | None = None,
     ) -> None:
         # Collaborators not passed come from `defaults` (recensio.defaults).
         d = self.defaults = defaults or DEFAULTS
@@ -214,6 +216,14 @@ class Ledger:
         # what reads slots from the text a write adds
         self.slot_schemas: dict[str, SlotSchema] = dict(slot_schemas or {})
         self.slot_extractor = slot_extractor
+        # phrases that name slots in a question (search answers them first)
+        self.slot_lexicon = (
+            slot_lexicon
+            if isinstance(slot_lexicon, SlotLexicon)
+            else SlotLexicon(dict(slot_lexicon or {}))
+        )
+        # slot name -> ids of documents with a version that has it (lazy)
+        self._slot_index: dict[str, set[str]] | None = None
         self._corpora: dict[tuple, Corpus] = {}
         self._last: datetime | None = None
         self._generation = 0
@@ -952,6 +962,9 @@ class Ledger:
                     )
                     continue
                 vmap = {**vmap, version.id: version}
+                if self._slot_index is not None:
+                    for slot in version.slots:
+                        self._slot_index.setdefault(slot.name, set()).add(doc.id)
                 if snapshot:
                     state = (await self._states(doc.id, vmap, [version.id]))[version.id]
                     await self._store.put_snapshot(version.id, doc.id, ordered(state))
@@ -1572,12 +1585,18 @@ class Ledger:
         pipeline: Pipeline | None = None,
         track: bool = True,
         optimizer: Any = None,
+        slots: bool = True,
     ) -> list[Hit]:
         """Point-in-time retrieval over the ledger (default: hybrid_graph()).
 
         `optimizer` (a name such as "rule", "cost", "balanced", or an
         optimizer) plans the search first; see `recensio.plan`. None (the
-        default, unless the ledger was given one) runs the pipeline as is."""
+        default, unless the ledger was given one) runs the pipeline as is.
+
+        With `slots`, a question that names a slot (see `SlotLexicon`) is
+        answered from it first: each document's slot in force at `as_of`
+        becomes a hit pinned at the top, on the segment it was read from
+        (`why` "slot", `hit.slot` the value)."""
         opt = resolve_optimizer(optimizer if optimizer is not None else self.optimizer)
         pipe = pipeline or self._default_pipeline()
         if opt is None:
@@ -1589,9 +1608,69 @@ class Ledger:
             ctx = await self.plan_context(pipe, as_of, scope, known_at)
             plan = await make_plan(opt, query, k, ctx)
             hits = await execute(plan, ctx, observe=getattr(opt, "observe", None))
+        if slots:
+            hits = await self._with_slots(query, k, hits, as_of, scope, known_at)
         if track:
             self.touch(h.segment_id for h in hits if h.segment_id)
         return hits
+
+    async def _slot_names(self) -> dict[str, set[str]]:
+        if self._slot_index is None:
+            index: dict[str, set[str]] = {}
+            for v in await self._store.list_all_versions():
+                for slot in v.slots:
+                    index.setdefault(slot.name, set()).add(v.document_id)
+            self._slot_index = index
+        return self._slot_index
+
+    async def _with_slots(
+        self,
+        query: str,
+        k: int,
+        hits: list[Hit],
+        as_of: AsOf,
+        scope: str | None,
+        known_at: datetime | None,
+    ) -> list[Hit]:
+        """`hits` with the slots `query` names pinned first."""
+        index = await self._slot_names()
+        names = self.slot_lexicon.match(query, index) if index else []
+        if not names:
+            return hits
+        corpus = await self.corpus(scope, known_at, cached=True)
+        ctx = Context(
+            corpus=corpus,
+            as_of=as_of,
+            scope=scope,
+            basis_field=self.basis_field,
+            overlaid=(
+                frozenset(corpus.overlaid.get(scope, ())) if scope else frozenset()
+            ),
+        )
+        found: list[Hit] = []
+        for name in names:
+            for doc_id in sorted(index[name]):
+                doc = await self.get_document_by_id(doc_id)
+                if doc.scope is not None and doc.scope != scope:
+                    continue
+                on = as_of_for(as_of, doc.metadata, self.basis_field)
+                vmap = await self._vmap(doc.id)
+                slot = next(
+                    (x for x in _slots_in(vmap, on, scope, known_at) if x.name == name),
+                    None,
+                )
+                if slot is not None:
+                    found.append(_slot_hit(doc, slot, vmap, on, scope, known_at, ctx))
+        if not found:
+            return hits
+        pinned = {h.id: h for h in found}
+        rest = []
+        for h in hits:
+            if h.id in pinned:
+                pinned[h.id].why.extend(w for w in h.why if w not in pinned[h.id].why)
+            else:
+                rest.append(h)
+        return (list(pinned.values()) + rest)[:k]
 
     async def plan_context(
         self,
@@ -2723,3 +2802,43 @@ def _slots_in(
             + [s.name for s in choice.other.slots],
         )
     return live_slots(out, as_of)
+
+
+def _slot_hit(
+    doc: Document,
+    slot: Slot,
+    vmap: Mapping[str, Version],
+    on: date | None,
+    scope: str | None,
+    known_at: datetime | None,
+    ctx: Context,
+) -> Hit:
+    """A hit for `slot`: the record of the segment it was read from, when that
+    is in force, else the slot on its own."""
+    if slot.source and ctx.corpus is not None:
+        for rec in ctx.corpus.records.values():
+            if (
+                rec.document_id == doc.id
+                and rec.segment_id == slot.source
+                and ctx.record_valid(rec)
+            ):
+                hit = Hit.from_record(rec, 1.0, "slot")
+                hit.slot = slot
+                return hit
+    choice = choose(vmap, on, scope, known_at)
+    version = choice.primary if choice else None
+    unit = f" {slot.unit}" if slot.unit else ""
+    return Hit(
+        id=f"slot:{doc.id}:{slot.name}",
+        text=f"{slot.name}: {slot.value}{unit}",
+        score=1.0,
+        why=["slot"],
+        channel_scores={"slot": 1.0},
+        document_id=doc.id,
+        document_key=doc.key,
+        version_id=version.id if version else "",
+        version_number=version.number if version else None,
+        valid_from=version.effective_from if version else None,
+        scope=version.scope if version else None,
+        slot=slot,
+    )

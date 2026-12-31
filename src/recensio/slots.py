@@ -30,6 +30,7 @@ from recensio.segment import Segment
 
 __all__ = [
     "RegexSlotExtractor",
+    "SlotLexicon",
     "SlotExtractor",
     "SlotPattern",
     "SlotSchema",
@@ -243,3 +244,42 @@ def live_slots(slots: Iterable[Slot], as_of: date | None) -> list[Slot]:
         for s in slots
         if as_of is None or s.expires_on is None or s.expires_on > as_of
     ]
+
+
+_WORDS = re.compile(r"[^a-z0-9]+")
+# a last word that names a unit, dropped to make a shorter phrase
+_UNIT_WORDS = {"days", "day", "hours", "hour", "weeks", "months", "years", "pct"}
+_UNIT_WORDS |= {"percent", "count", "amount", "eur", "usd", "gbp"}
+
+
+def _norm(text: str) -> str:
+    return f" {_WORDS.sub(' ', text.lower()).strip()} "
+
+
+@dataclass
+class SlotLexicon:
+    """Maps phrases in a question to slot names.
+
+    Every slot name is a phrase of its own words ("refund_window_days" is
+    "refund window days", and "refund window" without the unit word);
+    `phrases` adds others ({"return period": "refund_window_days"}). A
+    phrase matches as whole words, case and punctuation ignored.
+    """
+
+    phrases: Mapping[str, str] = field(default_factory=dict)
+
+    def match(self, query: str, names: Iterable[str]) -> list[str]:
+        """The slot names `query` asks about, longest phrase first."""
+        q = _norm(query)
+        found: dict[str, int] = {}
+        candidates = [(p, n) for p, n in self.phrases.items()]
+        for name in names:
+            words = name.lower().replace("_", " ").split()
+            candidates.append((" ".join(words), name))
+            if len(words) > 1 and words[-1] in _UNIT_WORDS:
+                candidates.append((" ".join(words[:-1]), name))
+        for phrase, name in candidates:
+            p = _norm(phrase)
+            if p.strip() and p in q:
+                found[name] = max(found.get(name, 0), len(p))
+        return sorted(found, key=lambda n: (-found[n], n))

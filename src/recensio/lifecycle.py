@@ -26,6 +26,7 @@ __all__ = [
     "ChangeType",
     "IllegalTransition",
     "OpType",
+    "ExpiryFallback",
     "VersionStatus",
     "can_transition",
     "check_transition",
@@ -43,6 +44,22 @@ class VersionStatus(str, Enum):
     DRAFT = "draft"
     PUBLISHED = "published"
     WITHDRAWN = "withdrawn"
+
+    def __str__(self) -> str:
+        return self.value
+
+
+class ExpiryFallback(str, Enum):
+    """What is in force once a version expires (`Version.on_expiry`).
+
+    PREVIOUS: the version that was in force before it, as if it had never
+    been published from its effective date on (a promotion ends, the
+    standing rule shows through). NONE: nothing; the document has no text
+    in force from the expiry on, until a later version takes effect.
+    """
+
+    PREVIOUS = "previous"
+    NONE = "none"
 
     def __str__(self) -> str:
         return self.value

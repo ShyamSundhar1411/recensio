@@ -455,3 +455,18 @@ async def test_git_refuses_option_like_input_and_reports_failures(repo, tmp_path
         await src.list("0" * 40)  # not on the history
     assert not await GitConnector(tmp_path / "nope").health()
     assert not await GitConnector(repo, git="no-such-git").health()
+
+
+async def test_a_retired_document_stays_empty_past_an_expiry_it_inherited():
+    led, src = ledger(), Fake({"promo": ("ten percent off", D(2025, 1, 1))})
+    sync = Syncer(led, src)
+    await sync.sync()
+    today = led.clock.today()
+    ends = today + timedelta(days=30)
+    await led.set_expiry("fake/promo", ends)
+    del src.items["promo"]
+    await sync.sync()
+    head = await led.head("fake/promo")
+    assert (head.expires_on, head.on_expiry) == (ends, "none")
+    for on in (today + timedelta(days=1), ends, ends + timedelta(days=90)):
+        assert await text_of(led, "fake/promo", as_of=on) in ("", None)

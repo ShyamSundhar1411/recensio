@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from recensio import tracing
 from recensio.dag import InvalidOps, MergeConflict
 from recensio.ledger import DocumentExists, Edit, HeadConflict, Ledger, NotFound
+from recensio.lifecycle import ExpiryFallback
 from recensio.logging import log_extra
 from recensio.model import Diff, Document, Pin, Resolution, Version
 from recensio.retention import CompactionPlan, LedgerStats, RetentionPolicy
@@ -64,6 +65,12 @@ class CreateDocument(BaseModel):
     )
     source: str = ""
     metadata: dict[str, Any] = Field(default_factory=dict)
+    expires_on: date | None = Field(
+        None, description="In force until this date (exclusive)"
+    )
+    on_expiry: ExpiryFallback = Field(
+        ExpiryFallback.PREVIOUS, description="What is in force after the expiry"
+    )
 
 
 class OpIn(BaseModel):
@@ -83,6 +90,10 @@ class NewVersion(BaseModel):
     ops: list[OpIn]
     branch: bool = False
     draft: bool = False
+    expires_on: date | None = Field(
+        None, description="In force until this date; null: the parent's expiry"
+    )
+    on_expiry: ExpiryFallback | None = None
 
 
 class IngestBody(BaseModel):
@@ -94,6 +105,18 @@ class IngestBody(BaseModel):
     since: str | None = Field(
         None, description="The version this text was revised from"
     )
+    expires_on: date | None = Field(
+        None, description="In force until this date; null: the parent's expiry"
+    )
+    on_expiry: ExpiryFallback | None = None
+
+
+class ExpiryBody(BaseModel):
+    expires_on: date | None = Field(
+        ..., description="The head ends on this date (exclusive); null: never"
+    )
+    on_expiry: ExpiryFallback = ExpiryFallback.PREVIOUS
+    note: str = ""
 
 
 class MergeBody(BaseModel):
@@ -217,6 +240,8 @@ def build_router(
             segmenter=segmenter,
             author=actor,
             source=body.source,
+            expires_on=body.expires_on,
+            on_expiry=body.on_expiry,
         )
         return version
 
@@ -268,6 +293,8 @@ def build_router(
             note=body.note,
             source=body.source,
             draft=body.draft,
+            expires_on=body.expires_on,
+            on_expiry=body.on_expiry,
         )
 
     @router.post(
@@ -289,6 +316,27 @@ def build_router(
             author=actor,
             note=body.note,
             source=body.source,
+            expires_on=body.expires_on,
+            on_expiry=body.on_expiry,
+        )
+        return v or Unchanged()
+
+    @router.post(
+        "/documents/{ref}/expiry",
+        response_model=Version | Unchanged,
+        dependencies=writes,
+        summary="Set or clear the head's expiry",
+    )
+    async def set_expiry(
+        ref: str, body: ExpiryBody, scope: str | None = Scope, actor: str = Actor
+    ):
+        v = await guard(ledger.set_expiry)(
+            ref,
+            body.expires_on,
+            on_expiry=body.on_expiry,
+            scope=scope,
+            author=actor,
+            note=body.note,
         )
         return v or Unchanged()
 

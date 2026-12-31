@@ -207,6 +207,12 @@ histories; the four existing adapters pass the suite.
 - The knowledge graph gets document nodes and these edges alongside the
   entity edges it derives today.
 
+Built: `Link`, `LinkRelation`, `links()`, `backlinks()`, `stale()`,
+`set_links()`, and `dependents` in `impact()` (direct backlinks, with the
+pinned links a change would make stale). A version's links are its parent's
+unless it sets its own. Not yet: the knowledge graph's document nodes and
+link edges.
+
 ### Expiry
 
 - `Version.expires_on: date | None`: in force on `[effective_from,
@@ -215,10 +221,17 @@ histories; the four existing adapters pass the suite.
   the next change and the expiry.
 - When the newest version has expired, the document resolves to the
   previous version in force, or to nothing (`ExpiryFallback` enum,
-  `PREVIOUS` or `NONE`, set per document).
+  `PREVIOUS` or `NONE`, set per version as `Version.on_expiry`: decided per
+  version rather than per document).
 - Changing an expiry is a new version (bitemporal: what was known about the
   expiry is kept).
 - Slots can expire too: `Slot.expires_on`.
+
+Built: `expires_on` and `on_expiry` on versions, `set_expiry()`, change
+dates, records, search, `impact()` and the HTTP API. "Previous" means the
+best version from a strictly earlier effective date, so a correction that
+the expired version replaced does not come back. A child keeps its parent's
+expiry while it is still ahead of it. Slot expiry comes with slots.
 
 Acceptance: `slot_vs_dense` reaches exact accuracy on slot questions;
 property tests with expiries check every search against `resolve`.

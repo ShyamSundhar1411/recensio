@@ -20,7 +20,9 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Iterable, Literal, Mapping, Sequence
 
-from recensio import chain, timeline, tracing
+from recensio import chain
+from recensio import links as linkmod
+from recensio import timeline, tracing
 from recensio.archive import ArchiveSink, read_archive
 from recensio.changes import ChangeSet, ChangeSink, apply_all
 from recensio.clock import Clock, as_clock
@@ -45,6 +47,7 @@ from recensio.graph import Edge, edges_for, supersedes_edges
 from recensio.keys import key_between
 from recensio.lifecycle import (
     ChangeType,
+    ExpiryFallback,
     OpType,
     VersionStatus,
     check_transition,
@@ -59,6 +62,7 @@ from recensio.logging import log_extra
 from recensio.model import (
     Diff,
     Document,
+    Link,
     Op,
     Pin,
     Placed,
@@ -279,6 +283,9 @@ class Ledger:
         source: str = "",
         draft: bool = False,
         version_metadata: Mapping[str, Any] | None = None,
+        expires_on: date | None = None,
+        on_expiry: ExpiryFallback | str | None = None,
+        links: Sequence[Link | Mapping[str, Any]] | None = None,
     ) -> tuple[Document, Version]:
         await self._check_new_key(key, scope)
         doc = Document(
@@ -299,6 +306,9 @@ class Ledger:
             draft=draft,
             metadata=version_metadata,
             create=True,
+            expires_on=expires_on,
+            on_expiry=on_expiry,
+            links=links,
         )
         return doc, version
 
@@ -557,10 +567,17 @@ class Ledger:
         source: str = "",
         draft: bool = False,
         metadata: Mapping[str, Any] | None = None,
+        expires_on: date | None = None,
+        on_expiry: ExpiryFallback | str | None = None,
+        links: Sequence[Link | Mapping[str, Any]] | None = None,
     ) -> Version | None:
         """Store only the set difference between the head and a revised text.
 
-        Returns None when nothing changed (after normalisation). With `since`
+        Returns None when nothing changed (after normalisation). Without
+        `expires_on` the version keeps its parent's expiry if that is still
+        ahead of it (a fix to a promotion ends with the promotion); use
+        `set_expiry` to change or remove one. `links` likewise: None keeps the
+        parent's, a list (even empty) replaces them. With `since`
         (a version the text was revised from, e.g. the last one synced from
         an upstream file), the change is the text against `since`, applied
         onto the head with a three-way merge: edits made in the ledger since
@@ -585,7 +602,7 @@ class Ledger:
             ops = ops_between(head_state, merged)
         else:
             ops = set_difference(ordered(head_state), new, keys)
-        if not ops:
+        if not ops and (links is None or (p and _norm_links(links) == p.links)):
             return None
         return await self._write(
             doc,
@@ -602,6 +619,9 @@ class Ledger:
             draft=draft,
             metadata=metadata,
             expect_head=not branch,
+            expires_on=expires_on,
+            on_expiry=on_expiry,
+            links=links,
         )
 
     async def _keys(self, state: State) -> dict[str, str | None]:
@@ -623,6 +643,9 @@ class Ledger:
         source: str = "",
         draft: bool = False,
         metadata: Mapping[str, Any] | None = None,
+        expires_on: date | None = None,
+        on_expiry: ExpiryFallback | str | None = None,
+        links: Sequence[Link | Mapping[str, Any]] | None = None,
     ) -> Version:
         doc = await self.get_document(document, scope)
         vmap = await self._vmap(doc.id)
@@ -687,6 +710,9 @@ class Ledger:
             draft=draft,
             metadata=metadata,
             expect_head=not branch,
+            expires_on=expires_on,
+            on_expiry=on_expiry,
+            links=links,
         )
 
     @tracing.traced_write("merge")
@@ -756,8 +782,17 @@ class Ledger:
         metadata: Mapping[str, Any] | None,
         expect_head: bool = False,
         create: bool = False,
+        expires_on: date | None = None,
+        on_expiry: ExpiryFallback | str | None = None,
+        set_expiry: bool = False,
+        links: Sequence[Link | Mapping[str, Any]] | None = None,
     ) -> Version:
         """Write a version under the lock, from a fresh read of the document.
+
+        Expiry: `expires_on` and `on_expiry` as given; when no date is given
+        the first parent's expiry carries over if it is after
+        `effective_from`, unless `set_expiry` (a date of None then clears it).
+        `links`: None keeps the first parent's; a list replaces them.
 
         `vmap` is what the caller computed the ops against. With
         `expect_head`, the first parent must still be the head of its line,
@@ -791,6 +826,14 @@ class Ledger:
                     raise InvalidOps("a scope's own document takes only its versions")
                 now = self.now()
                 first = vmap[parents[0]] if parents else None
+                expiry = _expiry(
+                    first, effective_from, expires_on, on_expiry, explicit=set_expiry
+                )
+                if links is None:
+                    version_links = list(first.links) if first else []
+                else:
+                    version_links = _norm_links(links)
+                    await self._check_links(doc, version_links)
                 needed = {op.segment_id for op in ops if op.kind == OpType.ADD}
                 records = [
                     SegmentRecord(id=s.id, text=s.text, key=s.key)
@@ -802,6 +845,9 @@ class Ledger:
                     number=max((v.number for v in vmap.values()), default=0) + 1,
                     parents=list(parents),
                     effective_from=effective_from,
+                    expires_on=expiry[0],
+                    on_expiry=expiry[1],
+                    links=version_links,
                     recorded_at=now,
                     published_at=None if draft else now,
                     author=author,
@@ -942,6 +988,129 @@ class Ledger:
             raise NotFound(document_id)
         return doc
 
+    @tracing.traced_write("set_expiry")
+    async def set_expiry(
+        self,
+        document: str,
+        expires_on: date | None,
+        *,
+        on_expiry: ExpiryFallback | str | None = None,
+        scope: str | None = None,
+        author: str = "system",
+        note: str = "",
+        source: str = "",
+    ) -> Version | None:
+        """End the head version on `expires_on` (None: never), as a new version.
+
+        The new version has the head's text and effective date and is known
+        from now, so what was known about the expiry before stays readable
+        with `known_at`. `on_expiry` (default PREVIOUS) says what is in force
+        once it ends. Returns None when the expiry is already that.
+        """
+        doc = await self.get_document(document, scope)
+        vmap = await self._vmap(doc.id)
+        head = self._head(vmap, scope)
+        if head is None:
+            raise NotFound(f"no published version of {document!r}")
+        fallback = ExpiryFallback(on_expiry or ExpiryFallback.PREVIOUS)
+        if head.expires_on == expires_on and (
+            expires_on is None or head.on_expiry == fallback
+        ):
+            return None
+        default_note = (
+            f"expires on {expires_on.isoformat()}" if expires_on else "no expiry"
+        )
+        return await self._restate(
+            doc,
+            vmap,
+            head,
+            scope=scope,
+            author=author,
+            note=note or default_note,
+            source=source,
+            expires_on=expires_on,
+            on_expiry=fallback,
+            set_expiry=True,
+        )
+
+    @tracing.traced_write("set_links")
+    async def set_links(
+        self,
+        document: str,
+        links: Sequence[Link | Mapping[str, Any]],
+        *,
+        scope: str | None = None,
+        author: str = "system",
+        note: str = "",
+        source: str = "",
+    ) -> Version | None:
+        """Replace the head version's links, as a new version with the same
+        text and effective date, known from now. Returns None when the links
+        are already those."""
+        doc = await self.get_document(document, scope)
+        vmap = await self._vmap(doc.id)
+        head = self._head(vmap, scope)
+        if head is None:
+            raise NotFound(f"no published version of {document!r}")
+        wanted = _norm_links(links)
+        if wanted == head.links:
+            return None
+        return await self._restate(
+            doc,
+            vmap,
+            head,
+            scope=scope,
+            author=author,
+            note=note or f"{len(wanted)} link(s)",
+            source=source,
+            links=wanted,
+        )
+
+    async def _restate(
+        self,
+        doc: Document,
+        vmap: dict[str, Version],
+        head: Version,
+        *,
+        scope: str | None,
+        author: str,
+        note: str,
+        source: str,
+        **changes: Any,
+    ) -> Version:
+        """A version that changes no text: the head's, from its effective
+        date, with `changes` (expiry, links) applied; known from now."""
+        return await self._write(
+            doc,
+            vmap,
+            [head.id],
+            [],
+            [],
+            effective_from=head.effective_from,
+            scope=scope,
+            author=author,
+            note=note,
+            source=source,
+            draft=False,
+            metadata=None,
+            expect_head=True,
+            **changes,
+        )
+
+    async def _check_links(self, doc: Document, links: Sequence[Link]) -> None:
+        for link in links:
+            if link.target == doc.key:
+                raise InvalidOps(f"{doc.key!r} cannot link to itself")
+            if link.pinned_version is None:
+                continue
+            pinned = await self._store.get_version(link.pinned_version)
+            target = pinned and await self._store.get_document(pinned.document_id)
+            if target is None or target.key != link.target:
+                raise InvalidOps(
+                    f"version {link.pinned_version!r} is not a version of "
+                    f"{link.target!r}"
+                )
+
     @traced(
         "recensio.withdraw",
         attrs=lambda self, version_id, *a, **kw: {
@@ -1060,10 +1229,14 @@ class Ledger:
         if cached is not None:
             return cached
         bounds = boundaries(vmap, scope, known_at)
-        intervals: list[tuple[date, Version, State]] = []
+        intervals: list[tuple[date, Version | None, State]] = []
         for d in bounds:
             choice = choose(vmap, d, scope, known_at)
             if choice is None:
+                # nothing in force (before the first version, or after an
+                # expiry with nothing to fall back to): every run ends here
+                if intervals:
+                    intervals.append((d, None, {}))
                 continue
             state, _ = await self._choice_state(doc.id, vmap, choice)
             intervals.append((d, choice.primary, state))
@@ -1097,8 +1270,8 @@ class Ledger:
             ended = {sid: close(sid, d) for sid in list(open_runs) if sid not in state}
             started_ids = [sid for sid in state if sid not in open_runs]
             for sid in started_ids:
-                open_runs[sid] = (d, version, state[sid])
-            if ended:
+                open_runs[sid] = (d, version, state[sid])  # type: ignore[assignment]
+            if ended and started_ids:
                 started = {
                     sid: Record(
                         id=record_id(doc.id, scope, sid, d),
@@ -2044,6 +2217,45 @@ class Ledger:
         oldest first. The `k` best lineages."""
         return await timeline.search_range(self, query, start, end, k, scope, known_at)
 
+    async def links(
+        self,
+        document: str,
+        as_of: date | None = None,
+        scope: str | None = None,
+        known_at: datetime | None = None,
+    ) -> list[Link]:
+        """The links of `document`'s version in force on `as_of` (None: the
+        latest), as known at `known_at`."""
+        return await linkmod.links(self, document, as_of, scope, known_at)
+
+    async def backlinks(
+        self,
+        document: str,
+        as_of: date | None = None,
+        scope: str | None = None,
+        known_at: datetime | None = None,
+    ) -> list[linkmod.Backlink]:
+        """Documents whose version in force on `as_of` links to `document`."""
+        return await linkmod.backlinks(self, document, as_of, scope, known_at)
+
+    @traced(
+        "recensio.stale",
+        attrs=lambda self, as_of=None, scope=None, known_at=None: {
+            "as_of": as_of,
+            "scope": scope,
+        },
+        result=lambda out: {"stale": len(out)},
+    )
+    async def stale(
+        self,
+        as_of: date | None = None,
+        scope: str | None = None,
+        known_at: datetime | None = None,
+    ) -> list[linkmod.StaleLink]:
+        """Links pinned to a version of their target that is no longer the
+        one in force on `as_of`, as known at `known_at`."""
+        return await linkmod.stale(self, as_of, scope, known_at)
+
     @traced(
         "recensio.bisect",
         attrs=lambda self, check, **kw: {
@@ -2294,3 +2506,37 @@ class WrappedRetriever:
         return await self.pipeline.search(
             query, k, corpus=corpus, as_of=as_of, scope=scope, known_at=known_at
         )
+
+
+def _expiry(
+    first: Version | None,
+    effective_from: date,
+    expires_on: date | None,
+    on_expiry: ExpiryFallback | str | None,
+    *,
+    explicit: bool,
+) -> tuple[date | None, str]:
+    """(expires_on, on_expiry) for a new version; see `Ledger._write`."""
+    fallback = ExpiryFallback(on_expiry) if on_expiry is not None else None
+    inherits = (
+        expires_on is None
+        and not explicit
+        and first is not None
+        and first.expires_on is not None
+        and first.expires_on > effective_from
+    )
+    if inherits:
+        expires_on = first.expires_on  # type: ignore[union-attr]
+        fallback = fallback or ExpiryFallback(first.on_expiry)  # type: ignore[union-attr]
+    if expires_on is not None and expires_on <= effective_from:
+        raise InvalidOps(
+            f"expires_on ({expires_on.isoformat()}) must be after effective_from "
+            f"({effective_from.isoformat()})"
+        )
+    return expires_on, (fallback or ExpiryFallback.PREVIOUS).value
+
+
+def _norm_links(links: Sequence[Link | Mapping[str, Any]]) -> list[Link]:
+    """Links as `Link`s, sorted, without duplicates."""
+    parsed = [x if isinstance(x, Link) else Link.model_validate(x) for x in links]
+    return sorted({x.sort_key(): x for x in parsed}.values(), key=Link.sort_key)

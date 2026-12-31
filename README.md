@@ -370,6 +370,7 @@ Using `impact()` and `attest()` from Python is covered in
 | [When do you need Recensio?](docs/when-to-use.md) | When a date filter in your store is enough and when it is not, from the VersionQA benchmark |
 | [Recipes](docs/recipes.md) | Withdraw a wrong version, record a backdated correction, attest an answer |
 | [History and integrity](docs/history.md) | Verify the hash chain, bisect where an answer changed, changes over a date range |
+| [Expiry and links](docs/expiry-and-links.md) | Versions that end on a date of their own, links between documents, stale pins |
 | [Concepts](docs/concepts.md) | Documents, segments, versions, the DAG, resolution, the metadata schema |
 | [Integrating with your RAG](docs/integration.md) | Filter, post-filter or wrap; change sets and sinks; stores; HTTP; LangChain; customising |
 | [Syncing sources](docs/sources.md) | Folders, Git history, web pages, S3 and Notion kept in step, with policies, a CLI and a webhook |

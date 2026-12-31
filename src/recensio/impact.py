@@ -28,9 +28,10 @@ from pydantic import BaseModel, Field
 from recensio import tracing
 from recensio.ledger import Ledger, NotFound
 from recensio.lifecycle import VersionStatus
-from recensio.model import Document, SegmentRecord, SegmentView, Version
+from recensio.links import linking
+from recensio.model import Document, Link, SegmentRecord, SegmentView, Version
 from recensio.records import Record, record_id
-from recensio.resolve import choose, visible
+from recensio.resolve import boundaries, choose
 from recensio.retrieval.corpus import Corpus
 from recensio.retrieval.pipeline import Pipeline, hybrid_graph
 
@@ -92,6 +93,20 @@ class PinImpact(BaseModel):
     )
 
 
+class Dependent(BaseModel):
+    """A document that links to the changed one, on the version's effective date."""
+
+    document_id: str
+    document_key: str
+    version_id: str
+    version_number: int
+    link: Link
+    stale: bool = Field(
+        False,
+        description="Pinned to a version that this one would take out of force",
+    )
+
+
 class SavedQuery(BaseModel):
     """A query a host cares about. `offset_days` shifts both dates it is run at."""
 
@@ -148,6 +163,9 @@ class ImpactReport(BaseModel):
     )
     neighbours: list[Neighbour] = Field(default_factory=list)
     pins: list[PinImpact] = Field(default_factory=list)
+    dependents: list[Dependent] = Field(
+        default_factory=list, description="Documents that link to this one"
+    )
     queries: list[QueryImpact] = Field(default_factory=list)
 
     @property
@@ -196,6 +214,15 @@ class ImpactReport(BaseModel):
                 )
         else:
             lines.append("  No pinned version is superseded.")
+        if self.dependents:
+            stale = sum(d.stale for d in self.dependents)
+            lines.append(
+                f"  {len(self.dependents)} document(s) link here"
+                + (f", {stale} pinned link(s) made stale:" if stale else ":")
+            )
+            for d in self.dependents:
+                mark = " (stale)" if d.stale else ""
+                lines.append(f"    - {d.document_key} {d.link.relation}{mark}")
         for q in self.queries:
             label = q.name or q.query
             if q.changed:
@@ -252,14 +279,7 @@ def _timelines(
 
 
 def _boundaries(vmaps: Iterable[Mapping[str, Version]], scope: str | None) -> list:
-    return sorted(
-        {
-            v.effective_from
-            for vmap in vmaps
-            for v in vmap.values()
-            if visible(v, scope, None)
-        }
-    )
+    return sorted({d for vmap in vmaps for d in boundaries(vmap, scope)})
 
 
 def _pins_superseded(
@@ -629,6 +649,7 @@ async def _impact(
 
     before, after = _timelines(vmap, target, ledger.clock())
     pins = _pins_superseded(await ledger.pins(doc.id), before, after, target, scope)
+    dependents = await _dependents(ledger, doc, after, target, scope)
     queries = await _queries(
         ledger,
         doc,
@@ -656,11 +677,40 @@ async def _impact(
         mentioned=mentioned,
         neighbours=neighbours,
         pins=pins,
+        dependents=dependents,
         queries=queries,
     )
 
 
+async def _dependents(
+    ledger: Ledger,
+    doc: Document,
+    after: Mapping[str, Version],
+    target: Version,
+    scope: str | None,
+) -> list[Dependent]:
+    """Documents linking to `doc` on the target's date; a pinned link is
+    stale when, with the target published, its pin is not the version in force."""
+    on = target.effective_from
+    choice = choose(after, on, scope)
+    now = choice.primary.id if choice else None
+    return [
+        Dependent(
+            document_id=d.id,
+            document_key=d.key,
+            version_id=v.id,
+            version_number=v.number,
+            link=link,
+            stale=link.pinned_version is not None and link.pinned_version != now,
+        )
+        for d, v in await linking(ledger, on, scope, None)
+        for link in v.links
+        if link.target == doc.key
+    ]
+
+
 __all__ = [
+    "Dependent",
     "EntityChange",
     "HitRef",
     "ImpactReport",

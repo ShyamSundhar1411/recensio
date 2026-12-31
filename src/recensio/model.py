@@ -9,13 +9,21 @@ as known at a time".
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime
+from enum import Enum
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 from recensio.chain import ChainEvent
 from recensio.clock import utcnow as _clock_utcnow
-from recensio.lifecycle import OpType, VersionStatus, is_draft, is_live, is_withdrawn
+from recensio.lifecycle import (
+    ExpiryFallback,
+    OpType,
+    VersionStatus,
+    is_draft,
+    is_live,
+    is_withdrawn,
+)
 
 # Kept for compatibility; the values are the lifecycle enums'.
 Status = VersionStatus
@@ -62,6 +70,38 @@ class SegmentRecord(BaseModel):
     key: str | None = None
 
 
+class LinkRelation(str, Enum):
+    """The usual relations of a `Link`; any other string is accepted too."""
+
+    DEPENDS_ON = "depends_on"
+    IMPLEMENTS = "implements"
+    SUPERSEDES = "supersedes"
+    REFERENCES = "references"
+    CITES = "cites"
+
+    def __str__(self) -> str:
+        return self.value
+
+
+class Link(BaseModel):
+    """An explicit link from a version to another document, by key.
+
+    `pinned_version` names the version of the target the link was written
+    against; the link is stale once another version of the target is in
+    force (`Ledger.stale`). Links are versioned with the text: a version's
+    links are its parent's unless it sets its own.
+    """
+
+    model_config = {"frozen": True, "use_enum_values": True}
+
+    target: str = Field(min_length=1, description="The target document's key")
+    relation: LinkRelation | str = LinkRelation.REFERENCES
+    pinned_version: str | None = None
+
+    def sort_key(self) -> tuple[str, str, str]:
+        return (self.target, str(self.relation), self.pinned_version or "")
+
+
 class Version(BaseModel):
     # use_enum_values: `status` is stored as the plain string ("published" ...).
     model_config = {"use_enum_values": True}
@@ -71,6 +111,12 @@ class Version(BaseModel):
     number: int
     parents: list[str] = Field(default_factory=list)
     effective_from: date
+    # In force on [effective_from, expires_on); None: until superseded.
+    # `on_expiry` says what shows from the expiry on (recensio.resolve).
+    expires_on: date | None = None
+    on_expiry: ExpiryFallback = ExpiryFallback.PREVIOUS.value
+    # Links to other documents (sorted, no duplicates; see `Link`).
+    links: list[Link] = Field(default_factory=list)
     recorded_at: datetime = Field(default_factory=utcnow)
     # Transaction time: when the version became visible. None while a draft.
     published_at: datetime | None = None
